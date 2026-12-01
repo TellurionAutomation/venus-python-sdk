@@ -195,3 +195,89 @@ class TestWritePy32BindingConfig:
         ok, msg = _com32.write_py32_binding_config(str(exe), str(tmp_path))
         assert ok is False
         assert "no TransportLayer DLLs found" in msg
+
+
+class TestPrivatePython32:
+    """A driver whose vendor folder ships a different TransportLayer version than the shared
+    32-bit host's config (e.g. STAR Cap 7.2.1.717 vs Heater Cooler 7.0.1.561) gets its own host."""
+
+    def _shared(self, tmp_path, config: str | None = "SHARED-CONFIG"):
+        shared = tmp_path / "py32"
+        shared.mkdir()
+        (shared / "python.exe").write_text("exe")
+        (shared / "lib.txt").write_text("lib")
+        if config is not None:
+            (shared / "python.exe.config").write_text(config)
+        return shared
+
+    def test_copies_host_without_the_shared_config_and_writes_own_redirects(self, monkeypatch, tmp_path):
+        shared = self._shared(tmp_path)
+        monkeypatch.setattr(
+            _com32, "transport_layer_redirects", lambda d: {"Hamilton.Components.TransportLayer.ComLink": "7.2.1.717"}
+        )
+        exe = _com32.private_python32(str(shared / "python.exe"), "star_cap", str(tmp_path))
+        assert exe == str(tmp_path / "py32_star_cap" / "python.exe")
+        assert (tmp_path / "py32_star_cap" / "lib.txt").read_text() == "lib"
+        cfg = (tmp_path / "py32_star_cap" / "python.exe.config").read_text()
+        assert 'newVersion="7.2.1.717"' in cfg
+        assert "SHARED-CONFIG" not in cfg
+        assert (shared / "python.exe.config").read_text() == "SHARED-CONFIG"  # shared host untouched
+
+    def test_config_follows_a_vendor_upgrade_on_the_next_call(self, monkeypatch, tmp_path):
+        shared = self._shared(tmp_path, config=None)
+        versions = {"v": "7.2.1.717"}
+        monkeypatch.setattr(
+            _com32, "transport_layer_redirects", lambda d: {"Hamilton.Components.TransportLayer.ComLink": versions["v"]}
+        )
+        exe = _com32.private_python32(str(shared / "python.exe"), "star_cap", str(tmp_path))
+        versions["v"] = "7.5.0.900"
+        _com32.private_python32(str(shared / "python.exe"), "star_cap", str(tmp_path))
+        with open(exe + ".config", encoding="utf-8") as fh:
+            assert 'newVersion="7.5.0.900"' in fh.read()
+
+    def test_recopies_when_the_shared_python_changes(self, monkeypatch, tmp_path):
+        shared = self._shared(tmp_path, config=None)
+        monkeypatch.setattr(_com32, "transport_layer_redirects", lambda d: {})
+        exe = _com32.private_python32(str(shared / "python.exe"), "star_cap", str(tmp_path))
+        (shared / "python.exe").write_text("a longer, newer interpreter")
+        _com32.private_python32(str(shared / "python.exe"), "star_cap", str(tmp_path))
+        with open(exe) as fh:
+            assert fh.read() == "a longer, newer interpreter"
+
+    def test_candidate_backends_uses_the_private_host(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(_com32, "_IS_64BIT", True)
+        monkeypatch.delenv("SOME_PY32", raising=False)
+        monkeypatch.setattr(_com32, "find_python32", lambda *e: "shared/python.exe")
+        monkeypatch.setattr(_com32, "private_python32", lambda exe, name, tl: f"{name}/python.exe")
+        (backend,) = _com32.candidate_backends(
+            progid="X.Y", tl_bin_dir=str(tmp_path), private_host="star_cap", env_vars=("SOME_PY32",)
+        )
+        assert backend._python32 == "star_cap/python.exe"
+
+    def test_env_override_is_used_as_given(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(_com32, "_IS_64BIT", True)
+        monkeypatch.setenv("SOME_PY32", "mine/python.exe")
+        monkeypatch.setattr(_com32, "find_python32", lambda *e: "mine/python.exe")
+
+        def boom(*a):
+            raise AssertionError("must not build a private host for an explicit override")
+
+        monkeypatch.setattr(_com32, "private_python32", boom)
+        (backend,) = _com32.candidate_backends(
+            progid="X.Y", tl_bin_dir=str(tmp_path), private_host="star_cap", env_vars=("SOME_PY32",)
+        )
+        assert backend._python32 == "mine/python.exe"
+
+    def test_falls_back_to_shared_host_if_the_copy_fails(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(_com32, "_IS_64BIT", True)
+        monkeypatch.delenv("SOME_PY32", raising=False)
+        monkeypatch.setattr(_com32, "find_python32", lambda *e: "shared/python.exe")
+
+        def denied(*a):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(_com32, "private_python32", denied)
+        (backend,) = _com32.candidate_backends(
+            progid="X.Y", tl_bin_dir=str(tmp_path), private_host="star_cap", env_vars=("SOME_PY32",)
+        )
+        assert backend._python32 == "shared/python.exe"

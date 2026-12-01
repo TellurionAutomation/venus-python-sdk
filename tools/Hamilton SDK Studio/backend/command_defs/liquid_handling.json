@@ -1134,6 +1134,155 @@
      "help": "Full LiquidClassDefinition object; see hamilton_venus.models for the schema"
     }
    }
+  },
+  "tip_pick_up_mph384": {
+   "label": "MPH384 Tip Pickup",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Pick up a full 384-tip rack with the MPH384 head.",
+   "params": {
+    "labware_id": {
+     "label": "Labware ID",
+     "order": 0
+    },
+    "tip_pool": {
+     "label": "Tip Pool",
+     "order": 1
+    }
+   }
+  },
+  "tip_eject_mph384": {
+   "label": "MPH384 Tip Eject",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Eject tips from the MPH384 head.",
+   "params": {
+    "eject_mode": {
+     "label": "Eject Mode",
+     "order": 0
+    },
+    "tip_pool": {
+     "label": "Tip Pool",
+     "order": 1
+    },
+    "labware_id": {
+     "label": "Labware ID",
+     "order": 2
+    }
+   }
+  },
+  "aspirate_mph384": {
+   "label": "MPH384 Aspirate",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Aspirate liquid with the MPH384 head.",
+   "params": {
+    "labware_id": {
+     "label": "Labware ID",
+     "order": 0
+    },
+    "volume": {
+     "label": "Volume (uL)",
+     "order": 1
+    },
+    "liquid_class": {
+     "label": "Liquid Class",
+     "order": 2
+    }
+   }
+  },
+  "dispense_mph384": {
+   "label": "MPH384 Dispense",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Dispense liquid with the MPH384 head.",
+   "params": {
+    "labware_id": {
+     "label": "Labware ID",
+     "order": 0
+    },
+    "volume": {
+     "label": "Volume (uL)",
+     "order": 1
+    }
+   }
+  },
+  "get_status_mph384": {
+   "label": "MPH384 Get Status",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Return the MPH384 head's current X/Y/Z position and tip-loaded status."
+  },
+  "mph384_detect_liquid_level": {
+   "label": "MPH384 Detect Liquid Level",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Detect liquid level with the MPH384 head.",
+   "params": {
+    "labware_id": {
+     "label": "Labware ID",
+     "order": 0
+    },
+    "capacitive_lld": {
+     "label": "Capacitive LLD",
+     "order": 1
+    }
+   }
+  },
+  "mph384_move_axis": {
+   "label": "MPH384 Move Axis",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Move an MPH384 axis directly.",
+   "params": {
+    "axis": {
+     "label": "Axis",
+     "order": 0
+    },
+    "value": {
+     "label": "Value",
+     "order": 1
+    },
+    "mode": {
+     "label": "Coordinate Mode",
+     "order": 2
+    },
+    "safety_bypass_token": {
+     "label": "Safety Bypass Token",
+     "order": 3,
+     "help": "Optional. VENUS applies its normal safety checks when left blank. Type 'OVERRIDE_SAFETY_CHECKS' to bypass them."
+    }
+   }
+  },
+  "mph384_park_back": {
+   "label": "MPH384 Park Back",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Park the MPH384 head to the back."
+  },
+  "mph384_park_front": {
+   "label": "MPH384 Park Front",
+   "group": "Liquid Handling",
+   "subgroup": "MPH384",
+   "description": "Park the MPH384 head to the front."
+  },
+  "get_liquid_class_definitions": {
+   "label": "Get Liquid Class Definitions",
+   "group": "Liquid Handling",
+   "subgroup": "Liquid Classes",
+   "description": "Return the full JSON of every liquid class matching the filters (-1 = no filter), in one call."
+  },
+  "import_liquid_class_definitions": {
+   "label": "Import Liquid Class Definitions",
+   "group": "Liquid Handling",
+   "subgroup": "Liquid Classes",
+   "description": "Import liquid class definitions given as JSON into VENUS's database (originals are skipped)."
+  },
+  "delete_liquid_class": {
+   "label": "Delete Liquid Class",
+   "group": "Liquid Handling",
+   "subgroup": "Liquid Classes",
+   "description": "Permanently delete a user-defined liquid class and its TADM bands from VENUS's database."
   }
  }
 }

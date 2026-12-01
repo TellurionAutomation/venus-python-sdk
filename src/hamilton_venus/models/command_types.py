@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pydantic import (
@@ -9,12 +10,20 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     field_serializer,
     field_validator,
     model_validator,
 )
 
 from hamilton_venus.models.commands import CommandResponse
+from hamilton_venus.models.deckwatch import (
+    CameraInfo,
+    CameraStreamProtocol,
+    DeckWatchCameraRef,
+    DeckWatchClip,
+    DeckWatchSettings,
+)
 from hamilton_venus.models.enums import (
     AspirateMode,
     Axis,
@@ -36,6 +45,7 @@ from hamilton_venus.models.enums import (
     PressureLLD,
     QCGType,
     ScanPositions,
+    TadmMode,
     TeachingDirection,
     TeachingMeasureStatus,
     TiltPivotPoint,
@@ -207,6 +217,7 @@ class LayoutAddTipSupportParameters(_WireModel):
 class LayoutAddLiquidWasteParameters(_WireModel):
     track: int | None = Field(None, alias="track")
 
+
 class TipPoolParameters(_WireModel):
     tip_pool: str = Field(..., alias="tipPool")
 
@@ -314,6 +325,21 @@ class FirmwareCommandParameters(_WireModel):
     safety_bypass_token: str = Field(..., alias="safetyBypassToken")
 
 
+class CheckPresence(_WireModel):
+    """Whether the gripper checks that the labware is present after the get (pick up) and the put (place)."""
+
+    get: bool | None = Field(
+        None,
+        title="Check after get",
+        description="Check the labware is present after picking it up. Leave unset for the SDK default.",
+    )
+    put: bool | None = Field(
+        None,
+        title="Check after put",
+        description="Check the labware is present after placing it. Leave unset for the SDK default.",
+    )
+
+
 class TransportHoldLidParameters(_WireModel):
     labware_name: str = Field(..., alias="labwareName")
     grip_height_from_top: float = Field(..., alias="gripHeightFromTop")
@@ -322,7 +348,7 @@ class TransportHoldLidParameters(_WireModel):
     tool_id: int | None = Field(None, alias="toolId")
     front_channel: int | None = Field(None, alias="frontChannel")
     grip_force: int | None = Field(None, alias="gripForce")
-    check_presence: dict[str, bool] | None = Field(None, alias="checkPresence")
+    check_presence: CheckPresence | None = Field(None, alias="checkPresence")
     grip_close_speed: float | None = Field(None, alias="gripCloseSpeed")
     grip_z_speed: float | None = Field(None, alias="gripZSpeed")
     x_acceleration: int | None = Field(None, alias="xAcceleration")
@@ -410,6 +436,27 @@ class DeckSaveParameters(_WireModel):
     overwrite: bool = False
 
 
+class DeckGetSavedParameters(_WireModel):
+    layout_name: str = Field(alias="layoutName")
+
+
+class DeckSetSavedParameters(_WireModel):
+    """A whole saved deck layout. ``sections`` holds the layout's top-level sections
+    (``Layout``, ``Carriers``, ``Racks``, ``Lids``, ``Containers``, ``LayoutTracking``,
+    ``CarrierTracking``, ``TipCounterTracking``, ``ToolTracking``, ``TipSupportTracking``,
+    ``ModelManifest``, ``TaughtLocations``), sent beside the name."""
+
+    layout_name: str = Field(alias="LayoutName")
+    overwrite: bool = False
+    sections: dict[str, Any] = Field(default_factory=dict, exclude=True)
+
+    def wire(self) -> dict[str, Any]:
+        """The command parameters: name, overwrite flag and each section at the top level."""
+        data = self.model_dump(by_alias=True)
+        data.update(self.sections)
+        return data
+
+
 class DeckGetRackIdsFromDeckParameters(_WireModel):
     path: str
     carrier_filter: list[str] | None = Field(None, alias="carrierFilter")
@@ -432,8 +479,15 @@ class LabwareDefinitionParameters(_WireModel):
 class LabwareDefinitionImportParameters(_WireModel):
     """``labware.importLabwareDefinition``: VENUS works out the labware type from the file."""
 
-    labware_definition: str | None = Field(None, alias="labwareDefinition")
-    labware_path: str = Field(..., alias="labwarePath")
+    labware_file_name: str | None = Field(
+        None,
+        alias="labwareDefinition",
+        description=(
+            "File name to give the imported definition. If omitted, the file name from "
+            "labware_path (without its extension) is used."
+        ),
+    )
+    labware_path: str = Field(..., alias="labwarePath", description="Path of the labware file to import.")
 
 
 class LabwareNameParameters(_WireModel):
@@ -686,6 +740,52 @@ class MPH96DetectLiquidLevelParameters(_WireModel):
     capacitive_lld: CapacitiveLLD = Field(CapacitiveLLD.MAX, alias="capacitiveLLD")
 
 
+# NOTE: The MPH384 controller also reads ``mphSelection`` (well subset), but
+# that is not supported yet and is intentionally not exposed. It may be added
+# in a future update.
+
+
+class MPH384TipPickupParameters(_WireModel):
+    labware_id: str | None = Field(None, alias="labwareName", validation_alias=AliasChoices("labwareName", "labwareId"))
+    tip_pool: str | None = Field(None, alias="tipPool")
+
+
+class MPH384TipEjectParameters(_WireModel):
+    eject_mode: EjectMode = Field(EjectMode.WASTE, alias="ejectMode")
+    tip_pool: str | None = Field(None, alias="tipPool")
+    labware_id: str | None = Field(None, alias="labwareName", validation_alias=AliasChoices("labwareName", "labwareId"))
+
+
+class MPH384LiquidHandlingParameters(_WireModel):
+    labware_id: str = Field(..., alias="labwareName", validation_alias=AliasChoices("labwareName", "labwareId"))
+    volume: float = 100.0
+    liquid_class: str | None = Field(None, alias="liquidClass")
+    aspirate_mode: AspirateMode | None = Field(None, alias="aspirateMode")
+    dispense_mode: DispenseMode | None = Field(None, alias="dispenseMode")
+    capacitive_lld: CapacitiveLLD = Field(CapacitiveLLD.OFF, alias="capacitiveLLD")
+    liquid_following: bool = Field(False, alias="liquidFollowing")
+    tip_tracking_factor: float = Field(1.0, alias="tipTrackingFactor")
+    submerge_depth: float = Field(2.0, alias="submergeDepth")
+    fixed_height: float = Field(5.0, alias="fixedHeight")
+    mix_cycles: int = Field(0, alias="mixCycles")
+    mix_position: float = Field(0.0, alias="mixPosition")
+    mix_volume: float = Field(0.0, alias="mixVolume")
+    air_transport_retract_dist: float = Field(5.0, alias="airTransportRetractDist")
+    use_side_touch: bool | None = Field(None, alias="useSideTouch")
+
+
+class MPH384MoveAxisParameters(_WireModel):
+    axis: Axis
+    value: float
+    mode: CoordinateMode = CoordinateMode.ABSOLUTE
+    safety_bypass_token: str | None = Field(None, alias="safetyBypassToken")
+
+
+class MPH384DetectLiquidLevelParameters(_WireModel):
+    labware_id: str = Field(..., alias="labwareName", validation_alias=AliasChoices("labwareName", "labwareId"))
+    capacitive_lld: CapacitiveLLD = Field(CapacitiveLLD.MAX, alias="capacitiveLLD")
+
+
 class TransportParameters(_WireModel):
     labware_name: str | None = Field(None, alias="labwareName")
     carrier: str | None = None
@@ -701,7 +801,7 @@ class TransportParameters(_WireModel):
     grip_close_speed: float | None = Field(None, alias="gripCloseSpeed")
     grip_z_speed: float | None = Field(None, alias="gripZSpeed")
     offset_grip: float | None = Field(None, alias="offsetGrip")
-    check_presence: dict[str, bool] | None = Field(None, alias="checkPresence")
+    check_presence: CheckPresence | None = Field(None, alias="checkPresence")
     eject_grip: bool | None = Field(None, alias="ejectGrip")
 
 
@@ -712,7 +812,7 @@ class TransportReturnPlateParameters(_WireModel):
     mode: str = "return"
     carrier: str | None = None
     site: str | None = None
-    check_presence: dict[str, bool] | None = Field(None, alias="checkPresence")
+    check_presence: CheckPresence | None = Field(None, alias="checkPresence")
     grip_z_speed: float | None = Field(None, alias="gripZSpeed")
     x_acceleration: int | None = Field(None, alias="xAcceleration")
     press_distance: float | None = Field(None, alias="pressDistance")
@@ -731,7 +831,7 @@ class TransportToWasteParameters(_WireModel):
     grip_close_speed: float | None = Field(None, alias="gripCloseSpeed")
     grip_z_speed: float | None = Field(None, alias="gripZSpeed")
     offset_grip: float | None = Field(None, alias="offsetGrip")
-    check_presence: dict[str, bool] | None = Field(None, alias="checkPresence")
+    check_presence: CheckPresence | None = Field(None, alias="checkPresence")
     eject_grip: bool | None = Field(None, alias="ejectGrip")
 
 
@@ -749,7 +849,7 @@ class TransportPresentAndScanParameters(_WireModel):
     grip_close_speed: float | None = Field(None, alias="gripCloseSpeed")
     grip_z_speed: float | None = Field(None, alias="gripZSpeed")
     eject_grip: bool | None = Field(None, alias="ejectGrip")
-    check_presence: dict[str, bool] | None = Field(None, alias="checkPresence")
+    check_presence: CheckPresence | None = Field(None, alias="checkPresence")
 
 
 class FrontCoverIsClosedReturnParameters(_ResponseModel):
@@ -781,6 +881,20 @@ class StatusIsConnectedReturnParameters(_ResponseModel):
 
 class StatusIsIdleReturnParameters(_ResponseModel):
     is_idle: bool = Field(False, alias="isIdle")
+
+
+class StatusTadmModeReturnParameters(_ResponseModel):
+    """What ``status.getTADMMode`` reports for one channel type.
+
+    ``mode`` and ``upload`` are only reported while TADM is ``enabled``; otherwise they are
+    ``None``. ``mode`` is ``"recording"`` or ``"monitoring"``; ``upload`` is ``"none"``,
+    ``"error curves only"`` or ``"all curves"``.
+    """
+
+    channel: str = ""  # "1mL Channel", "5mL Channel" or "MPH96"
+    enabled: bool = False
+    mode: str | None = None
+    upload: str | None = None
 
 
 class Gripper(_ResponseModel):
@@ -922,6 +1036,21 @@ class StatusConnectResponse(CommandResponse):
     )
 
 
+class StatusTadmModeResponse(CommandResponse):
+    return_parameters: StatusTadmModeReturnParameters = Field(
+        default_factory=StatusTadmModeReturnParameters,
+        alias="returnParameters",
+    )
+
+    @property
+    def tadm_mode(self) -> TadmMode:
+        """The mode as a :class:`~hamilton_venus.models.enums.TadmMode`: OFF when TADM is disabled."""
+        params = self.return_parameters
+        if not params.enabled:
+            return TadmMode.OFF
+        return TadmMode.RECORDING if params.mode == "recording" else TadmMode.MONITORING
+
+
 class StatusIsConnectedResponse(CommandResponse):
     return_parameters: StatusIsConnectedReturnParameters = Field(
         default_factory=StatusIsConnectedReturnParameters,
@@ -991,6 +1120,12 @@ class DeckAvailableReturnParameters(_ResponseModel):
 
 class SavedDecksReturnParameters(_ResponseModel):
     saved_decks: list[str] = Field(default_factory=list, alias="savedDecks")
+
+
+class SavedDeckReturnParameters(_ResponseModel):
+    """A saved deck layout's sections, as stored (see :class:`DeckSetSavedParameters`)."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
 
 
 class AvailableTracksReturnParameters(_ResponseModel):
@@ -1092,8 +1227,34 @@ class DispenseChannelData(_ResponseModel):
 
 
 class ChannelAspirationReturnParameters(_ResponseModel):
+    """What an aspirate returns. ``definitions`` holds the full definition of each liquid class
+    the aspirate used, each once (empty when VENUS reports none); :meth:`definition_for` gives
+    the one a channel aspirated with."""
+
     channels: list[AspirationChannelData] = Field(default_factory=list)
     tadm: ChannelTADM | None = Field(None, alias="TADM")
+    definitions: list[dict[str, Any]] = Field(default_factory=list)
+
+    # channel -> the liquid class the command asked for; set by the client that sent it.
+    _requested_liquid_classes: dict[int, str] = PrivateAttr(default_factory=dict)
+
+    def set_requested_liquid_classes(self, channels: list[int], names: str | list[str]) -> None:
+        """Record which liquid class each channel was asked to aspirate with: one name for all
+        of *channels*, or one per channel."""
+        per_channel = [names] * len(channels) if isinstance(names, str) else names
+        self._requested_liquid_classes = dict(zip(channels, per_channel, strict=False))
+
+    def definition_for(self, channel: int) -> dict[str, Any] | None:
+        """The definition of the liquid class *channel* aspirated with.
+
+        ``None`` when the channel was not part of the command or VENUS returned no definition
+        for its class. Matched on the definition's ``id``, ignoring case.
+        """
+        name = self._requested_liquid_classes.get(channel)
+        if name is None:
+            return None
+        wanted = name.casefold()
+        return next((d for d in self.definitions if str(d.get("id", "")).casefold() == wanted), None)
 
 
 class ChannelDispenseReturnParameters(_ResponseModel):
@@ -1145,6 +1306,23 @@ class MPH96GetStatusReturnParameters(_ResponseModel):
     mph96_status: MPH96Status = Field(default_factory=MPH96Status, alias="mph96Status")
 
 
+class MPH384Status(_ResponseModel):
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    tip_loaded: int = Field(0, alias="tipLoaded")
+
+
+class MPH384GetStatusReturnParameters(_ResponseModel):
+    # The VENUS MPH384Controller currently returns this block under the key
+    # "mph96Status" (copied from the MPH96 controller); accept both spellings.
+    mph384_status: MPH384Status = Field(
+        default_factory=MPH384Status,
+        alias="mph384Status",
+        validation_alias=AliasChoices("mph384Status", "mph96Status"),
+    )
+
+
 class CarrierSensorStatusItem(_ResponseModel):
     carrier: str = ""
     sensor_track: int = Field(0, alias="sensorTrack")
@@ -1182,6 +1360,7 @@ class LayoutAddNTRReturnParameters(_ResponseModel):
     tip_pool_name: str = Field("", alias="tipPoolName")
     labware_name: str | list[str] = Field("", alias="labwareName")
     tip_type: int = Field(0, alias="tipType")
+
 
 class LayoutAddTipBoxReturnParameters(_ResponseModel):
     total_tips: int = Field(0, alias="totalTips")
@@ -1269,10 +1448,19 @@ class TipCounterSummary(_ResponseModel):
 
 class ShowTipCountersReturnParameters(_ResponseModel):
     tip_counters: list[TipCounterSummary] = Field(default_factory=list, alias="tipCounters")
+    cancel_selected: bool = Field(False, alias="cancelSelected")
 
 
-class LabwareDefinitionSingleReturnParameters(_ResponseModel):
-    labware_name: str = Field("", alias="labwareName")
+class ShowTipCounterReturnParameters(_ResponseModel):
+    total_available_tips: int = Field(0, alias="totalAvailableTips")
+    available_tips: dict[str, TipRackState] = Field(default_factory=dict, alias="availableTips")
+    missing_racks: list[str] = Field(default_factory=list, alias="missingRacks")
+    cancel_selected: bool = Field(False, alias="cancelSelected")
+
+
+class LabwareDefinitionReturnParameters(_ResponseModel):
+    """What ``labware_get_definition`` returns: the definition JSON only."""
+
     definition: dict[str, Any] = Field(default_factory=dict)
 
     def to_labware_definition(self) -> LabwareDefinition:
@@ -1286,6 +1474,12 @@ class LabwareDefinitionSingleReturnParameters(_ResponseModel):
         from hamilton_venus.models.position import LabwareLayoutSpec as _LabwareLayoutSpec
 
         return _LabwareLayoutSpec.from_definition(self.definition)
+
+
+class LabwareDefinitionSingleReturnParameters(LabwareDefinitionReturnParameters):
+    """The definition of a labware instance (``labware_get_params_from_id``), with its name."""
+
+    labware_name: str = Field("", alias="labwareName")
 
 
 class LabwareDefinitionDefinitionsReturnParameters(_ResponseModel):
@@ -1306,6 +1500,13 @@ class DeckAvailableResponse(CommandResponse):
 class SavedDecksResponse(CommandResponse):
     return_parameters: SavedDecksReturnParameters = Field(
         default_factory=SavedDecksReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class SavedDeckResponse(CommandResponse):
+    return_parameters: SavedDeckReturnParameters = Field(
+        default_factory=SavedDeckReturnParameters,
         alias="returnParameters",
     )
 
@@ -1359,6 +1560,23 @@ class ChannelAspirationResponse(CommandResponse):
     )
 
 
+class HeadAspirationResponse(CommandResponse):
+    """The response of an MPH96 or MPH384 aspirate: ``return_parameters`` as VENUS sent it,
+    plus the definition of the liquid class the head aspirated with."""
+
+    @property
+    def definitions(self) -> list[dict[str, Any]]:
+        """The liquid class definitions VENUS returned (empty when it reports none)."""
+        params = self.return_parameters if isinstance(self.return_parameters, dict) else {}
+        found = params.get("definitions") or params.get("definition") or []
+        return [d for d in ([found] if isinstance(found, dict) else found) if isinstance(d, dict) and d]
+
+    @property
+    def definition(self) -> dict[str, Any] | None:
+        """The full definition of the liquid class the head aspirated with, or ``None``."""
+        return next(iter(self.definitions), None)
+
+
 class ChannelDispenseResponse(CommandResponse):
     return_parameters: ChannelDispenseReturnParameters = Field(
         default_factory=ChannelDispenseReturnParameters,
@@ -1390,6 +1608,13 @@ class ChannelGetStatusResponse(CommandResponse):
 class MPH96GetStatusResponse(CommandResponse):
     return_parameters: MPH96GetStatusReturnParameters = Field(
         default_factory=MPH96GetStatusReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class MPH384GetStatusResponse(CommandResponse):
+    return_parameters: MPH384GetStatusReturnParameters = Field(
+        default_factory=MPH384GetStatusReturnParameters,
         alias="returnParameters",
     )
 
@@ -1434,6 +1659,7 @@ class LayoutAddNTRResponse(CommandResponse):
         default_factory=LayoutAddNTRReturnParameters,
         alias="returnParameters",
     )
+
 
 class LayoutAddTipBoxResponse(CommandResponse):
     return_parameters: LayoutAddTipBoxReturnParameters = Field(
@@ -1519,6 +1745,13 @@ class TipPoolMissingRacksResponse(CommandResponse):
     )
 
 
+class ShowTipCounterResponse(CommandResponse):
+    return_parameters: ShowTipCounterReturnParameters = Field(
+        default_factory=ShowTipCounterReturnParameters,
+        alias="returnParameters",
+    )
+
+
 class ShowTipCountersResponse(CommandResponse):
     return_parameters: ShowTipCountersReturnParameters = Field(
         default_factory=ShowTipCountersReturnParameters,
@@ -1556,6 +1789,13 @@ class LabwareDefinitionImportReturnParameters(_ResponseModel):
 class LabwareDefinitionImportResponse(CommandResponse):
     return_parameters: LabwareDefinitionImportReturnParameters = Field(
         default_factory=LabwareDefinitionImportReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class LabwareDefinitionResponse(CommandResponse):
+    return_parameters: LabwareDefinitionReturnParameters = Field(
+        default_factory=LabwareDefinitionReturnParameters,
         alias="returnParameters",
     )
 
@@ -1623,15 +1863,17 @@ class RemoveTransportToolParameters(_WireModel):
     tool_id: int = Field(..., alias="toolId")
 
 
-class TransportToolPosition(_ResponseModel):
-    carrier: str = ""
-    site: str = ""
+class TransportToolPositions(_ResponseModel):
+    count: int = 0
+    positions: list[str] = Field(default_factory=list)
 
 
 class TransportToolReturnParameters(_ResponseModel):
     transport_tool_id: int = Field(0, alias="transportToolID")
     labware_name: str = Field("", alias="labwareName")
-    transport_tool_positions: list[TransportToolPosition] = Field(default_factory=list, alias="transportToolPositions")
+    transport_tool_positions: TransportToolPositions = Field(
+        default_factory=TransportToolPositions, alias="transportToolPositions"
+    )
 
 
 class TransportToolResponse(CommandResponse):
@@ -1667,6 +1909,60 @@ class LiquidClassesParameters(_WireModel):
     dispense_mode: int = Field(-1, alias="dispenseMode")
     is_original: int = Field(-1, alias="isOriginal")
     has_tadm_enabled: int = Field(-1, alias="hasTadmEnabled")
+
+
+class LiquidClassDefinitionsParameters(LiquidClassesParameters):
+    """Filters for :meth:`get_liquid_class_definitions`; the same as ``LiquidClassesParameters``."""
+
+
+class LiquidClassImportParameters(_WireModel):
+    definitions: list[dict[str, Any]]
+
+
+class LiquidClassDeleteParameters(_WireModel):
+    name: str
+
+
+class LiquidClassDeleteReturnParameters(_ResponseModel):
+    # VENUS sends null for both when nothing was deleted.
+    deleted_class: str | None = Field("", alias="deletedClass")
+    tadm_bands_deleted: int | None = Field(0, alias="tadmBandsDeleted")
+
+
+class LiquidClassDeleteResponse(CommandResponse):
+    return_parameters: LiquidClassDeleteReturnParameters = Field(
+        default_factory=LiquidClassDeleteReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class LiquidClassDefinitionsReturnParameters(_ResponseModel):
+    count: int = 0
+    definitions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LiquidClassDefinitionsResponse(CommandResponse):
+    return_parameters: LiquidClassDefinitionsReturnParameters = Field(
+        default_factory=LiquidClassDefinitionsReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class LiquidClassImportReturnParameters(_ResponseModel):
+    files_processed: int = Field(0, alias="filesProcessed")
+    records_updated: int = Field(0, alias="recordsUpdated")
+    imported_classes: list[str] = Field(default_factory=list, alias="importedClasses")
+    skipped_originals: list[str] = Field(default_factory=list, alias="skippedOriginals")
+    failed_imports: list[Any] = Field(default_factory=list, alias="failedImports")
+    validation_errors: list[Any] = Field(default_factory=list, alias="validationErrors")
+    unchanged_classes: list[str] = Field(default_factory=list, alias="unchangedClasses")
+
+
+class LiquidClassImportResponse(CommandResponse):
+    return_parameters: LiquidClassImportReturnParameters = Field(
+        default_factory=LiquidClassImportReturnParameters,
+        alias="returnParameters",
+    )
 
 
 class LiquidDevice(_ResponseModel):
@@ -2918,6 +3214,130 @@ class MediaFillStatusResponse(CommandResponse):
     )
 
 
+# -- Hamilton STAR Cap (STAR_CAP): the enclosure's door, fan, filters, light and climate
+# (hamilton_venus.devices.star_cap_commands). Every reading reports the device_id it came from.
+
+
+class StarCapConnectReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    com_port: int = Field(0, alias="comPort")
+
+
+class StarCapConnectResponse(CommandResponse):
+    return_parameters: StarCapConnectReturnParameters = Field(
+        default_factory=StarCapConnectReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapDoorStateReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    door_state: bool = Field(False, alias="doorState")
+
+
+class StarCapDoorStateResponse(CommandResponse):
+    return_parameters: StarCapDoorStateReturnParameters = Field(
+        default_factory=StarCapDoorStateReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapFanSpeedReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    fan_speed: int = Field(0, alias="fanSpeed")
+
+
+class StarCapFanSpeedResponse(CommandResponse):
+    return_parameters: StarCapFanSpeedReturnParameters = Field(
+        default_factory=StarCapFanSpeedReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapFanStateReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    fan_state: bool = Field(False, alias="fanState")
+
+
+class StarCapFanStateResponse(CommandResponse):
+    return_parameters: StarCapFanStateReturnParameters = Field(
+        default_factory=StarCapFanStateReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapHepaFilterStatusReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    hepa_filter_status: str = Field("", alias="hepaFilterStatus")
+
+
+class StarCapHepaFilterStatusResponse(CommandResponse):
+    return_parameters: StarCapHepaFilterStatusReturnParameters = Field(
+        default_factory=StarCapHepaFilterStatusReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapHumidityReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    humidity: float = 0.0
+
+
+class StarCapHumidityResponse(CommandResponse):
+    return_parameters: StarCapHumidityReturnParameters = Field(
+        default_factory=StarCapHumidityReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapLastErrorMessageReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    last_error_message: str = Field("", alias="lastErrorMessage")
+
+
+class StarCapLastErrorMessageResponse(CommandResponse):
+    return_parameters: StarCapLastErrorMessageReturnParameters = Field(
+        default_factory=StarCapLastErrorMessageReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapLightStateReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    light_state: int = Field(0, alias="lightState")
+
+
+class StarCapLightStateResponse(CommandResponse):
+    return_parameters: StarCapLightStateReturnParameters = Field(
+        default_factory=StarCapLightStateReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapPrefilterStatusReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    prefilter_status: str = Field("", alias="prefilterStatus")
+
+
+class StarCapPrefilterStatusResponse(CommandResponse):
+    return_parameters: StarCapPrefilterStatusReturnParameters = Field(
+        default_factory=StarCapPrefilterStatusReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class StarCapTemperatureReturnParameters(_ResponseModel):
+    device_id: int = Field(0, alias="deviceId")
+    temperature: str = ""
+
+
+class StarCapTemperatureResponse(CommandResponse):
+    return_parameters: StarCapTemperatureReturnParameters = Field(
+        default_factory=StarCapTemperatureReturnParameters,
+        alias="returnParameters",
+    )
+
+
 class WXSTareReturnParameters(_ResponseModel):
     tare_weight: float = Field(0.0, alias="tareWeight")
 
@@ -2939,6 +3359,179 @@ class WXSTareResponse(CommandResponse):
 class WXSGetWeightResponse(CommandResponse):
     return_parameters: WXSGetWeightReturnParameters = Field(
         default_factory=WXSGetWeightReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchEnabledReturnParameters(_ResponseModel):
+    enabled: bool = False
+
+
+class DeckWatchCamerasReturnParameters(_ResponseModel):
+    cameras: list[CameraInfo] = Field(default_factory=list)
+    # Ids of the cameras in the active selection (every camera when nothing is selected).
+    selected_camera_ids: list[str] = Field(default_factory=list, alias="selectedCameraIds")
+
+
+class DeckWatchCameraSelectionReturnParameters(_ResponseModel):
+    # "session" (deckwatch_select_cameras), "machine" (saved selection) or "all" (none).
+    source: str = "all"
+    path: str = ""
+    cameras: list[CameraInfo] = Field(default_factory=list)
+    missing: list[DeckWatchCameraRef] = Field(default_factory=list)
+
+
+class DeckWatchLiveStream(_ResponseModel):
+    camera_id: str = Field("", alias="cameraId")
+    name: str = ""
+    live_stream_url: str | None = Field(None, alias="liveStreamUrl")
+    protocol: CameraStreamProtocol = CameraStreamProtocol.NONE
+
+
+class DeckWatchLiveStreamsReturnParameters(_ResponseModel):
+    streams: list[DeckWatchLiveStream] = Field(default_factory=list)
+
+
+class DeckWatchSavedImage(_ResponseModel):
+    camera_id: str = Field("", alias="cameraId")
+    camera_name: str = Field("", alias="cameraName")
+    path: str = ""
+    size_bytes: int = Field(0, alias="sizeBytes")
+
+
+class DeckWatchSaveImagesReturnParameters(DeckWatchSavedImage):
+    images: list[DeckWatchSavedImage] = Field(default_factory=list)
+
+
+class DeckWatchSettingsReturnParameters(_ResponseModel):
+    config_path: str = Field("", alias="configPath")
+    settings: DeckWatchSettings | None = None
+
+
+class DeckWatchRecordingReturnParameters(_ResponseModel):
+    camera_ids: list[str] = Field(default_factory=list, alias="cameraIds")
+    save_path: str | None = Field(None, alias="savePath")
+    # Set by deckwatch_start_recording when VENUS-managed recordings had to be stopped first.
+    stopped_managed_recording: bool = Field(False, alias="stoppedManagedRecording")
+    timestamp: datetime | None = None
+
+
+class DeckWatchTimestampReturnParameters(_ResponseModel):
+    timestamp: datetime
+
+
+class DeckWatchBookmarkReturnParameters(_ResponseModel):
+    name: str = ""
+    camera_ids: list[str] = Field(default_factory=list, alias="cameraIds")
+    start_time: datetime | None = Field(None, alias="startTime")
+    duration_seconds: float = Field(0.0, alias="durationSeconds")
+
+
+class DeckWatchExportedClip(_ResponseModel):
+    camera_id: str = Field("", alias="cameraId")
+    camera_name: str = Field("", alias="cameraName")
+    path: str = ""
+    size_bytes: int = Field(0, alias="sizeBytes")
+    start_time: datetime | None = Field(None, alias="startTime")
+    end_time: datetime | None = Field(None, alias="endTime")
+
+
+class DeckWatchExportReturnParameters(DeckWatchExportedClip):
+    clips: list[DeckWatchExportedClip] = Field(default_factory=list)
+
+
+class DeckWatchEnabledResponse(CommandResponse):
+    return_parameters: DeckWatchEnabledReturnParameters = Field(
+        default_factory=DeckWatchEnabledReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchCamerasResponse(CommandResponse):
+    return_parameters: DeckWatchCamerasReturnParameters = Field(
+        default_factory=DeckWatchCamerasReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchCameraSelectionResponse(CommandResponse):
+    return_parameters: DeckWatchCameraSelectionReturnParameters = Field(
+        default_factory=DeckWatchCameraSelectionReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchLiveViewReturnParameters(_ResponseModel):
+    open: bool = False
+    url: str | None = None
+    cameras: list[str] = Field(default_factory=list)
+    window_opened: bool = Field(False, alias="windowOpened")
+
+
+class DeckWatchLiveViewResponse(CommandResponse):
+    return_parameters: DeckWatchLiveViewReturnParameters = Field(
+        default_factory=DeckWatchLiveViewReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchLiveStreamsResponse(CommandResponse):
+    return_parameters: DeckWatchLiveStreamsReturnParameters = Field(
+        default_factory=DeckWatchLiveStreamsReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchSaveImagesResponse(CommandResponse):
+    return_parameters: DeckWatchSaveImagesReturnParameters = Field(
+        default_factory=DeckWatchSaveImagesReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchRunClipsReturnParameters(_ResponseModel):
+    run_guid: str = Field("", alias="runGuid")
+    save_dir: str = Field("", alias="saveDir")
+    clips: list[DeckWatchClip] = Field(default_factory=list)
+
+
+class DeckWatchRunClipsResponse(CommandResponse):
+    return_parameters: DeckWatchRunClipsReturnParameters = Field(
+        default_factory=DeckWatchRunClipsReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchSettingsResponse(CommandResponse):
+    return_parameters: DeckWatchSettingsReturnParameters = Field(
+        default_factory=DeckWatchSettingsReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchRecordingResponse(CommandResponse):
+    return_parameters: DeckWatchRecordingReturnParameters = Field(
+        default_factory=DeckWatchRecordingReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchTimestampResponse(CommandResponse):
+    return_parameters: DeckWatchTimestampReturnParameters = Field(
+        alias="returnParameters",
+    )
+
+
+class DeckWatchBookmarkResponse(CommandResponse):
+    return_parameters: DeckWatchBookmarkReturnParameters = Field(
+        default_factory=DeckWatchBookmarkReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class DeckWatchExportResponse(CommandResponse):
+    return_parameters: DeckWatchExportReturnParameters = Field(
+        default_factory=DeckWatchExportReturnParameters,
         alias="returnParameters",
     )
 
@@ -3022,9 +3615,7 @@ class TrackingBarcodeLocation(_ResponseModel):
         return f"{self.labware_id}@{self.well}" if self.well else self.labware_id
 
 
-TrackedLabwareTypeFilter: TypeAlias = (
-    TrackedLabwareType | str | list[TrackedLabwareType | str] | None
-)
+TrackedLabwareTypeFilter: TypeAlias = TrackedLabwareType | str | list[TrackedLabwareType | str] | None
 
 
 class TrackingBarcodeLocationsReturnParameters(_ResponseModel):
@@ -3165,5 +3756,57 @@ class TrackingSetBarcodesReturnParameters(_ResponseModel):
 class TrackingSetBarcodesResponse(CommandResponse):
     return_parameters: TrackingSetBarcodesReturnParameters = Field(
         default_factory=TrackingSetBarcodesReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class MaintenanceProcedure(_ResponseModel):
+    """One VENUS maintenance procedure (``GET .../maintenance/procedures/<instrument>``).
+
+    The id differs per instrument (STAR daily 0 / weekly 1, Vantage daily 1 / weekly 6), so the
+    commands find a procedure by name. ``status`` is ``VALID``, ``EXPIRED`` or ``FAILED``; ``path``
+    is the ``.hsl`` method VENUS runs for it.
+    """
+
+    id: int = 0
+    procedure_name: str = Field("", alias="procedureName")
+    severity_level: str = Field("", alias="severityLevel")
+    due_date: str = Field("", alias="dueDate")
+    last_run_date: str = Field("", alias="lastRunDate")
+    status: str = ""
+    path: str = ""
+
+
+class MaintenanceProceduresReturnParameters(_ResponseModel):
+    procedures: list[MaintenanceProcedure] = Field(default_factory=list)
+
+
+class MaintenanceProceduresResponse(CommandResponse):
+    return_parameters: MaintenanceProceduresReturnParameters = Field(
+        default_factory=MaintenanceProceduresReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class MaintenanceRunReturnParameters(_ResponseModel):
+    """Result of a daily / weekly maintenance run. ``completed``: the method ran to the end (VENUS
+    TERMINATED). ``status`` is ``pass`` / ``fail``: ``pass`` only when VENUS, read again afterwards,
+    reports VALID with a newer last run date, ``"unknown"`` when VENUS's status could not be read
+    afterwards, ``""`` when the run was only started (``wait=False``).
+    ``previous_status`` (``pass`` / ``fail`` / ``expired``) and ``previous_run_date`` are from before."""
+
+    procedure_name: str = Field("", alias="procedureName")
+    completed: bool = False
+    status: str = ""
+    severity_level: str = Field("", alias="severityLevel")
+    last_run_date: str = Field("", alias="lastRunDate")
+    due_date: str = Field("", alias="dueDate")
+    previous_status: str = Field("", alias="previousStatus")
+    previous_run_date: str = Field("", alias="previousRunDate")
+
+
+class MaintenanceRunResponse(CommandResponse):
+    return_parameters: MaintenanceRunReturnParameters = Field(
+        default_factory=MaintenanceRunReturnParameters,
         alias="returnParameters",
     )

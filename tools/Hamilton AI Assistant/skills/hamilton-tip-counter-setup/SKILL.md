@@ -32,7 +32,7 @@ for pool in ("Tips1000", "Tips300"):
 **Live instrument** (`simulate=False`): the racks may be partly used, so don't reset blindly. Ask the user first, for each pool (or all at once):
 
 - **"Are the tip racks full?"** If yes, call `tip_pool_reset_tip_counter(tip_pool=...)` for each pool.
-- **Otherwise, show the tip counter** so the operator can mark which tips are present: `tip_pool_show_tip_counters(tip_pools=[...])` (or `tip_pool_show_tip_counter` for one pool). The dialog appears on VENUS's screen on the instrument PC and the call waits until someone closes it there. Through an MCP spoke or hub nobody at the AI's end can see it, so tell the user to complete it at the instrument.
+- **Otherwise, show the tip counter** so the operator can mark which tips are present: `tip_pool_show_tip_counters(tip_pools=[...])` (or `tip_pool_show_tip_counter` for one pool). The dialog appears on VENUS's screen on the instrument PC and the call waits until someone closes it there; the result's `cancelSelected` / `cancel_selected` says whether they selected Cancel. Through an MCP spoke or hub nobody at the AI's end can see it, so tell the user to complete it at the instrument.
 - If the user can tell you exactly which tips are present, `tip_pool_set_tip_counter` sets them without the dialog (it replaces the pool's state: listed racks hold exactly the listed tips, racks left out are missing).
 
 **In a script**, do both, chosen at run time, right after the last tip rack is added. A script must never rely on the counters left over from an earlier run:
@@ -41,8 +41,12 @@ for pool in ("Tips1000", "Tips300"):
 if star.simulate:
     star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
 else:
-    star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
+    shown = star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
+    if shown.return_parameters.cancel_selected:
+        raise SystemExit("Tip counter dialog cancelled - stopping before any tip pickup.")
 ```
+
+**Cancel is not an error.** Both show commands succeed when the operator closes the dialog with Cancel and set `return_parameters.cancel_selected`. Always check it and don't pick up tips if it is `True` (in an AI session, ask the user how to proceed). See the example script `tip_counter_cancel_check.py`.
 
 The spoke's script validator warns (W035) when a script picks up tips without either. In an AI session, ask in the conversation before the first pickup.
 

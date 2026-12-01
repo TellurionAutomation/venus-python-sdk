@@ -1,5 +1,7 @@
 # Hamilton VENUS Liquid Class & Pipetting Reference (Agentic Method Generation)
 
+**Scope:** Hamilton STAR and Vantage, in simulation and on hardware. Specifications quoted from Hamilton's technical notes are STAR values; Vantage values can differ. Statements are either backed by Hamilton documentation (Liquid Handling Reference Guide, VENUS manuals) or are practical guidance for starting a method - treat guidance as a starting point to verify on your system. Check an SDK call with `describe_sdk_command` before using it.
+
 ## Document set
 
 This guide is one of several kept as **separate files by responsibility**, not merged into one document:
@@ -7,8 +9,8 @@ This guide is one of several kept as **separate files by responsibility**, not m
 | File | Role |
 |---|---|
 | `hamilton-liquid-handling-optimization-guide.md` (this file) | Decision heuristics: liquid → class/tip/settings, parameter directionality, recipes |
-| `JSON_Liquid-Class-Model_sdk.md` | Liquid class JSON structure/field meanings |
-| `JSON_Liquid-Class-Reference-Values.md` | Enums (tip types, dispense modes, devices) and numeric min/max bounds per device |
+| `docs/liquid_class_schema/liquid_class_model_sdk.md` | Liquid class JSON structure/field meanings |
+| `docs/liquid_class_schema/liquid_class_reference_values.md` | Enums (tip types, dispense modes, devices) and numeric min/max bounds per device |
 | SDK command reference / error-handling docs | How to call the SDK, what errors mean |
 
 ## How to use this reference when generating a method
@@ -38,16 +40,16 @@ Decision order:
 
 ### 1.2 Dispense mode selection
 
-1. Need to mix after dispense? → **Surface Empty Tip**.
-2. Low dispense volume (<5% of tip volume)? → **Surface Empty Tip**.
-3. Precision is important?
-   - Not multi-dispensing → **Jet Empty Tip**.
-   - Multi-dispensing → **Jet Part Volume**.
-4. Precision not critical:
-   - Not multi-dispensing → **Surface Empty Tip**.
-   - Multi-dispensing → **Surface Part Volume**.
+Default is **Jet Empty Tip**. Change it when:
 
-Notes: Jet keeps the tip out of existing well liquid but is ineffective on high-viscosity liquids — use Surface for those regardless of the tree above. Surface is required for all volumes ≤20 µL. The schema also defines a `whipip` dispense mode, specific to MagPip channels — see Section 3 for what it does and when to use it instead of standard Jet/Surface modes.
+1. You need to mix after the dispense → **Surface Empty Tip**.
+2. The dispense volume is low (under 5% of the tip volume, and always for 20 µL or less) → **Surface Empty Tip**.
+3. Precision is important → **Surface** (Empty Tip for a single dispense; Part Volume for a multi-dispense into liquid-filled wells).
+4. The liquid is viscous → **Surface**.
+5. Multi-dispensing → **Part Volume**: Jet Part Volume into empty containers, Surface Part Volume only when the target is liquid-filled or the target is empty with no cross-contamination risk and the tip can be reused.
+6. Everything else (higher volumes into empty containers, or tips that cannot touch liquid already in the well) → **Jet Empty Tip**.
+
+Notes: Jet keeps the tip out of existing well liquid but is ineffective on high-viscosity liquids — use Surface for those regardless of the tree above. Surface is recommended for all volumes ≤20 µL. The schema also defines a `whipip` dispense mode, specific to MagPip channels — see Section 3 for what it does and when to use it instead of standard Jet/Surface modes.
 
 ### 1.3 Multi-dispense go/no-go
 
@@ -69,7 +71,7 @@ Prefer a **single aspirate/dispense** instead of multi-dispense if any of the fo
 | Surface tension | High (e.g. glycerin) | Air transport volume, Swap speed | Decrease air transport; use high swap speed; consider side touch |
 | Contact angle | Low (spreads thin) | Aspirate/dispense position | Use bottom touch-off; caution at low volumes |
 | Contact angle | High (liquid beads up) | Aspirate/dispense position | Ensure proper tip entry; consider side touch on dispense |
-| Vapor pressure / volatility | High (e.g. acetone, methanol, ethanol) | ADC, blowout volume, pre-wet | Enable Anti-Droplet Control; larger blowout volume; pre-wet tip |
+| Vapor pressure / volatility | High (e.g. acetone, methanol, ethanol) | Blowout volume, pre-wet, ADC (last resort) | Set the class first (larger blowout, faster aspirate, larger air transport) and pre-wet the tip; add ADC only if drops still form (and then don't pre-wet) |
 | Vapor pressure / volatility | Low | — | No special adjustment needed |
 
 Liquid classes are conditions-specific: if a class was developed at a materially different temperature, elevation, or humidity than the current run environment, flag it for re-verification rather than trusting stored parameters blindly.
@@ -97,7 +99,7 @@ These directional rules were derived from 1000 µL/5 mL/300 µL channel behavior
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | cLLD | ✓ | ✓ | ✓ | ✓ | ✓ ¹ | ✓ ² |
 | pLLD | ✓ | ✓ | ✓ | ✓ | | |
-| MAD | | ✓ | ✓ | ✓ | | |
+| MAD | ✓ | ✓ | ✓ | ✓ | | |
 | Capacitance-Based Clot Detection | | ✓ | ✓ | ✓ | | |
 | ADC | ✓ | ✓ | ✓ | ✓ | | |
 | TADM ³ | ✓ | ✓ | ✓ | ✓ | ✓ ⁴ | |
@@ -109,9 +111,11 @@ These directional rules were derived from 1000 µL/5 mL/300 µL channel behavior
 
 This confirms ADC **is** available on MagPip channels (resolving the earlier "unconfirmed" flag) and that capacitance-based clot detection is not available on MagPip despite MagPip having cLLD.
 
-Valid `pipettingDevice` / `tipType` identifiers, and the exact numeric bounds for every liquid class parameter by device, are enumerated in `JSON_Liquid-Class-Reference-Values.md` — treat that file as canonical (it's generated from SDK source) and this section as the reasoning layer on top of it, not a substitute.
+Valid `pipettingDevice` / `tipType` identifiers, and the exact numeric bounds for every liquid class parameter by device, are enumerated in `liquid_class_reference_values.md` — treat that file as canonical (it's generated from SDK source) and this section as the reasoning layer on top of it, not a substitute.
 
 ### 2.2 Trueness (|R|%) / Precision (CV%) by Tip Size — Individual 1000 µL Channels
+
+Values are STAR specifications (Hamilton technical note TN-1405); Vantage can differ.
 
 | Tip size | Volume | Trueness | Precision |
 |---|---|---|---|
@@ -136,7 +140,7 @@ Valid `pipettingDevice` / `tipType` identifiers, and the exact numeric bounds fo
 
 **50 µL CO-RE 384-Probe Head (precision CV%)**: Surface 0.1 µL→8.0%, Surface 0.5 µL→6.0%, Surface 1 µL→3.5%, Jet 1 µL→15.0%, Surface 5 µL→3.0%, Jet 5 µL→4.0%, Surface 10 µL→2.0%, Jet 10 µL→3.0%, Surface/Jet 50 µL→2.0%. As a 96-head with 300 µL Rocket Tips: 2 µL→4.0%, 5–300 µL→2.0%.
 
-**MagPip Pipetting Specifications** (accuracy/precision % by tip size and volume):
+**MagPip Pipetting Specifications** (typical values - check your instrument's specification) (accuracy/precision % by tip size and volume):
 
 | Tip size | Volume (µL) | Accuracy (%) | Precision CV (%) |
 |---|---|---|---|
@@ -169,7 +173,7 @@ Which tip sizes a given channel/head can physically use:
 | 1000 µL | ✓ | | ✓ | ✓ | ✓ | |
 | 5 mL | | ✓ | | | | |
 
-Notably, MagPip (750 µL nominal channel) is compatible with 10/50/300/1000 µL tips, not just a dedicated MagPip-specific tip — the tip caps the achievable max volume, but MagPip's plunger can still address its full 350 nL–750 µL range through a compatible tip. Confirm the exact `tipType` enum values valid per device in `JSON_Liquid-Class-Reference-Values.md`.
+Notably, MagPip (750 µL nominal channel) is compatible with 10/50/300/1000 µL tips, not just a dedicated MagPip-specific tip — the tip caps the achievable max volume, but MagPip's plunger can still address its full 350 nL–750 µL range through a compatible tip. Confirm the exact `tipType` enum values valid per device in `liquid_class_reference_values.md`.
 
 ### 2.4 Tip Selection Factors
 
@@ -178,7 +182,7 @@ Notably, MagPip (750 µL nominal channel) is compatible with 10/50/300/1000 µL 
 - **Wide bore**: use for viscous liquids, liquids containing cells, or liquids containing clots — larger orifice, but reduced max volume and shorter tip. Prefer wide bore over shrinking the volume-to-capacity ratio when clot/cell risk is present. The schema exposes specific orifice sizes as distinct tip types (e.g. `tip_300ul_wide_bore_0p71mm` vs. `tip_300ul_wide_bore_1p55mm`) — pick the smallest orifice that still clears the expected clot/cell size, not the largest available.
 - **Piercing tips** (e.g. `tip_250ul_piercing`, `tip_150ul_filter_piercing`) exist in the schema for penetrating a sealed labware foil/septum — not covered in the source Reference Guide at all. Use these only when the method explicitly targets sealed labware; they aren't a substitute for a normal tip on open labware.
 - **Legacy tip and dispense-mode values** (anything prefixed `old_` in the schema, e.g. `old_needle_50ul`, `old_jet`, `old_surface`) are for predefined/historical liquid classes only — never select these when generating a **new** custom liquid class.
-- The full tip type enum (including slim and clear variants, 384-head-specific tips, and the Rocket Tip) and its exact `volumeRange.max` per type are in `JSON_Liquid-Class-Reference-Values.md` — this section covers selection logic, that file has the authoritative identifier list.
+- The full tip type enum (including slim and clear variants, 384-head-specific tips, and the Rocket Tip) and its exact `volumeRange.max` per type are in `liquid_class_reference_values.md` — this section covers selection logic, that file has the authoritative identifier list.
 
 ---
 
@@ -187,12 +191,12 @@ Notably, MagPip (750 µL nominal channel) is compatible with 10/50/300/1000 µL 
 These are set per transfer step in the method, as opposed to liquid class parameters (Section 4), which travel with the liquid class across methods.
 
 - **Aspiration mode**: `Aspiration` (default, first aspirate in a cycle) / `Consecutive Aspiration` (repeated aspirates with the same tip before dispensing — no blowout volume aspirated on these steps; time-saving but harder to tune) / `Aspirate All` (aspirates entire available volume without volume-insufficient errors, following the falling liquid level to the container bottom; monitoring and volume estimation are disabled — use when requested volume may exceed what's present, or to combine LLD height-following with tolerance for a false insufficient-volume reading).
-- **Liquid Level Detection (LLD)**: `cLLD` (capacitive — requires conductive liquid + conductive tip; needs a minimum liquid volume to signal reliably, e.g. ~30 µL in a 384-well plate; cannot detect involatile organic solvents; usable on dispense; tip reuse OK) vs. `pLLD` (pressure-based — broader liquid compatibility but requires sufficient resistance; **always use unused/dry tips** — residual liquid degrades low-volume precision). If neither is reliable (e.g. insufficient liquid volume), use **fixed height** instead. Combining cLLD+pLLD can flag foam if the two readings diverge beyond a threshold. In the schema this is `detection.lld.pressureSensitivity` (numeric sensitivity setting) and `lldMaxHeightDifference` (the foam-detection threshold) — neither has a documented valid range in `JSON_Liquid-Class-Reference-Values.md`, so treat these as needing empirical tuning/testing rather than a known-good default.
+- **Liquid Level Detection (LLD)**: `cLLD` (capacitive — requires conductive liquid + **black (conductive) tip** - it fails with clear tips; needs a minimum liquid volume to signal reliably, minimum volumes depend on the container: about 50 µL in a 384-well plate, 50 µL in Eppendorf tubes and 96-well PCR plates, 75 µL in 96-well flat plates, 150 µL in deep-well plates and 150 - 200 µL in tubes; cannot detect involatile organic solvents; usable on dispense; tip reuse OK) vs. `pLLD` (pressure-based — broader liquid compatibility, works with black and clear tips, but requires sufficient resistance; **always use unused/dry tips** — a wet (used or pre-wetted) tip gives false detections; **not supported with Consecutive Aspiration**). If neither is reliable (e.g. insufficient liquid volume), use **fixed height** instead. Combining cLLD+pLLD can flag foam if the two readings diverge beyond a threshold. In the schema this is `detection.lld.pressureSensitivity` (numeric sensitivity setting) and `lldMaxHeightDifference` (the foam-detection threshold) — neither has a documented valid range in `liquid_class_reference_values.md`, so treat these as needing empirical tuning/testing rather than a known-good default.
 - **Fixed height**: required when LLD can't work reliably; minimizes dead volume and improves speed. Optional sub-settings: `Touch Off` (finds the container bottom mechanically before rising to a set height — compensates for labware warping) and `Side Touch` (dispenses at the container wall — helps with liquids prone to residual droplets/foam).
-- **Anti-Droplet Control (ADC)**: enable for volatile, low-viscosity, high-vapor-pressure liquids (acetone, methanol). When enabled, also set: air transport volume ≈ 0, stop back volume < 10 µL, swap speed low (~2 mm/s). Do **not** enable if the liquid has low vapor pressure or the tip will be reused multiple times (e.g. multi-dispense) — can introduce precision errors. Available on 1000 µL, 1000 µL X1, 5 mL, and MagPip channels — not available on CO-RE 96/384 Multi-Probe Heads (see the feature table in Section 2.1).
+- **Anti-Droplet Control (ADC)**: enable for volatile, low-viscosity, high-vapor-pressure liquids (acetone, methanol). When enabled, also set: air transport volume ≈ 0, stop back volume < 10 µL, swap speed low (~2 mm/s). Do **not** enable if the liquid has low vapor pressure or the tip will be reused multiple times (e.g. multi-dispense) — can introduce precision errors. Do **not** pre-wet when ADC is on. A larger transport air gap (over about 3 µL) can cause ADC errors. ADC stays on for the next step unless you turn it off: set `adc=False` on the following aspirate/dispense (default is off for both). Available on 1000 µL, 1000 µL X1, 5 mL, and MagPip channels — not available on CO-RE 96/384 Multi-Probe Heads (see the feature table in Section 2.1).
 - **Tip reuse**: default to single-use tips (new tip per transfer) to avoid carryover. Reuse only when carryover is not a concern; a reused tip carries slightly more residual volume than intended.
 - **Pre-wetting**: aspirate-then-immediately-dispense mixing step that saturates vapor pressure and reduces drop formation; also useful before serial dilution transfers. May interfere with pLLD (residual liquid), transfers slightly more volume than intended, and typically needs its own correction curve (different from an unused tip).
-- **Liquid following**: tip tracks the liquid level (down on aspirate, up on dispense) based on volume and known container geometry — reduces submersion depth and carryover. Turn **off** for low-volume 1000 µL-channel transfers (Section 8.1).
+- **Liquid following**: tip tracks the liquid level (down on aspirate, up on dispense) based on volume and known container geometry — reduces submersion depth and carryover. Turn **off** for low-volume 1000 µL-channel transfers (Section 8.1). It needs LLD on: with LLD off the tip starts at the fixed height and follows further down into the bottom (insufficient liquid level error). From a trough or a container with an unknown level, use cLLD with a submerge depth and liquid following; the detected level gives the volume.
 - **Minimize z-move**: uses a lower traverse height on dispense to speed up multi-dispense sequences. Verify no taller labware sits between the start/end positions, or a collision can occur.
 - **Dispense on the fly**: tip stays at fixed height and dispenses while moving continuously in x — fastest option for multi-dispense but harder to tune (x-speed and x-offset must both match the dispensed volume; start the dispense at the beginning of the well).
 - **WhiPip dispense** (`whipip` in the schema, MagPip channels only): a contact-free jet-dispense technique purpose-built for sub-µL volumes, down to 350 nL. The plunger accelerates downward to impulse the liquid out of the tip orifice, then immediately reverses direction to shear the liquid sphere off the tip — this can repeat immediately for fast repeated aliquoting without touching the target surface. Use `whipip` when: the channel is MagPip, the target volume is well under 1 µL (or otherwise near the low end of MagPip's 350 nL–750 µL range), and contact-free/fast-repeat dispensing is wanted.
@@ -216,9 +220,9 @@ These are set per transfer step in the method, as opposed to liquid class parame
 | Stop flow rate | `stopFlowRate` | Flow rate at which dispense terminates abruptly | — | ✓ |
 | Stop back volume | `stopBackVolume` | Volume re-aspirated immediately after dispense | — | ✓ |
 
-Exact numeric min/max bounds per device (`channels_1000ul`, `channels_5ml`, `channels_magpip`, `head_96`, `head_384`) are in `JSON_Liquid-Class-Reference-Values.md` under "Parameter Ranges by Device" — that table is generated from SDK source and is the authoritative validation reference. The directional rules in Section 4.1 and example values in Section 4.2 tell you *which way* to move a value; the reference-values table tells you the *legal range* to clip it to before writing the JSON. Note the ranges vary substantially by device — e.g. `flowRate` is 1–500 µL/s on `channels_1000ul` but 0.1–10,000 µL/s on `channels_magpip` — so a value that's reasonable for one device can be out of range or absurdly conservative for another.
+Exact numeric min/max bounds per device (`channels_1000ul`, `channels_5ml`, `channels_magpip`, `head_96`, `head_384`) are in `liquid_class_reference_values.md` under "Parameter Ranges by Device" — that table is generated from SDK source and is the authoritative validation reference. The directional rules in Section 4.1 and example values in Section 4.2 tell you *which way* to move a value; the reference-values table tells you the *legal range* to clip it to before writing the JSON. Note the ranges vary substantially by device — e.g. `flowRate` is 1–500 µL/s on `channels_1000ul` but 0.1–10,000 µL/s on `channels_magpip` — so a value that's reasonable for one device can be out of range or absurdly conservative for another.
 
-**Availability by mode**: `Aspirate All` disables mix flow rate (no mix step applies when the entire container is aspirated). `Consecutive Aspiration` disables blowout volume for that step. On dispense, `Stop Flow Rate` and `Stop Back Volume` are only meaningful/editable in modes with a defined stop behavior (jet part volume in particular). When generating a method, only set parameters that are valid for the selected aspirate/dispense mode combination — setting an inapplicable parameter should be treated as a validation error, not silently ignored.
+**Availability by mode**: `Aspirate All` disables mix flow rate (no mix step applies when the entire container is aspirated). `Consecutive Aspiration` disables blowout volume for that step. On dispense, `Stop Flow Rate` and `Stop Back Volume` are only meaningful/editable in modes with a defined stop behavior (jet part volume in particular). When generating a method, only set parameters that are valid for the selected aspirate/dispense mode combination — inactive parameters are ignored by VENUS, so a class can carry values for fields its mode does not use (Hamilton's own Jet classes do this). Don't rely on an inactive field having any effect.
 
 ### 4.1 Directional Best Practices
 
@@ -356,7 +360,7 @@ Use this sequence when a predefined liquid class needs to be adapted for a new l
 
 ### 8.2 Multi-Dispensing (Aliquoting)
 Check Section 1.3's go/no-go logic first.
-- **Method settings**: 50 µL tips or larger; discard the first and last aliquots (least accurate — some liquids need 2 pre-dispenses); limit aliquots per cycle for easier control (e.g. cap at half- or full-plate transfer counts); pre-wet the tip on the first aspirate (can neutralize correction-curve effects); use minimize z-move (set dispense height equal to clearance height) or dispense-on-the-fly for max speed (harder to tune).
+- **Method settings**: typically 6 or 12 aliquots per cycle (more than 8 lowers the success rate); minimum aliquot about >10 µL for 50 µL tips, >15 µL for 300 µL tips and >20 µL for 1000 µL tips; 50 µL tips or larger; discard the first and last aliquots (least accurate — some liquids need 2 pre-dispenses); limit aliquots per cycle for easier control (e.g. cap at half- or full-plate transfer counts); pre-wet the tip on the first aspirate (can neutralize correction-curve effects); use minimize z-move (set dispense height equal to clearance height) or dispense-on-the-fly for max speed (harder to tune).
 - **Liquid class parameters**: increase stop back flow rate to match dispense flow rate; use a small stop back volume (dry dispense only); build the correction curve using a **step-down approach** based on remaining total volume after each aliquot, not the per-aliquot target (e.g. six 50 µL aliquots from a 300 µL tip → correct at 300, 250, 200 µL, etc.); use more correction curve points to raise trueness of each individual transfer.
 
 ### 8.3 Serial Dilution
@@ -378,13 +382,16 @@ These catch execution errors (air aspiration, clots, foam) in real time — they
 | Liquid class dependency | Independent | Dependent |
 | Curve recording | No (most recent only, service-tool access) | Yes — Recording or Monitoring mode |
 | Tip reuse | OK if tip emptied each transfer | OK, may need separate class/tolerance bands |
-| Channel support | 1000 µL, 5 mL only | 1000 µL, 1000 µL X1, 5 mL, MagPip, CO-RE 96 (TADM-hardware variant only — see Section 2.1) |
+| Channel support | 1000 µL, 1000 µL X1, 5 mL, MagPip | 1000 µL, 1000 µL X1, 5 mL, MagPip, CO-RE 96 (TADM-hardware variant only — see Section 2.1) |
 
 - **Use MAD when**: aqueous solutions, unused disposable tips, aspiration-only monitoring is sufficient.
 - **Avoid MAD when**: dispense monitoring is also needed (use TADM); tips/needles are reused (false-error risk); liquid is non-aqueous; volume ≤50 µL (may need threshold re-tuning) or ≤10 µL (pressure delta too small to be reliable).
 - **Use TADM when**: both aspirate and dispense monitoring are needed; transfer/aliquot volumes are >10 µL; liquid type varies beyond aqueous.
 - **Avoid/limit TADM when**: volume <10 µL (unstable pressure profiles); highly variable transfer volumes make per-volume tolerance bands impractical (can still record without monitoring).
 - MAD and TADM **cannot** be active simultaneously.
+- **MAD is an aspiration-only setting and is off by default.** Turn it on with `mad_enabled=True` (and optionally `mad_threshold`) on the aspirate step; it switches itself off on the next aspirate that doesn't set it, and there is no MAD setting on the dispense step. MagPip channels support MAD (firmware S_32_00 and later).
+- **TADM setup**: Hamilton's predefined liquid classes have TADM off and are write-protected, so copy the class before enabling TADM. Bands are only written in Recording or Monitoring mode and only when the liquid class has TADM enabled. In **Monitoring** mode a volume with no recorded band cancels the function; **Recording** mode does not error for a missing band - so record first. Bands are valid only for the volume, class, correction curve, liquid and tip they were recorded with: change any of them (including the correction-curve update in Section 5) and record again.
+- **Check the TADM mode before choosing the class.** `star.instrument_get_tadm_mode(TadmChannelType.CHANNEL_1ML)` (`CHANNEL_5ML` for 5 mL channels, `MPH96` for the 96 head) reports whether TADM is enabled for that channel type and, if so, the mode (`recording` / `monitoring`) and upload setting. It needs no connected instrument. **Off:** any fitting class. **Recording:** any fitting class; a TADM-enabled class records bands. **Monitoring:** use a class with TADM enabled and recorded bands for the volume (`find_liquid_classes` candidates show `tadm_enabled`), because a volume with no band cancels the function; if there is none, record first. The mode is a VENUS setting. `star.instrument_set_tadm_mode(enabled, channel_type, mode=TadmRecordMode.RECORDING | MONITORING, upload=TadmUploadMode.NONE | ERROR_CURVES_ONLY | ALL_CURVES)` changes it, but only **before the instrument is connected** (start with `auto_connect=False`, set, then `instrument_connect()`); it is refused once connected. `mode` and `upload` keep the current setting when omitted.
 - **TADM guardbands**: collect pressure curves across representative transfers, confirm consistency, then set upper/lower tolerance bounds; a curve crossing the guardband trips an error (route to automated or user error recovery as appropriate). In the schema this is the `tadmBands` array (populated only when `tadmEnabled: true`), one entry per (step type, volume) combination captured, each holding `upperCurve`/`lowerCurve` as `{timeMs, pressure}` point arrays. `pressure` is in **raw sensor units**, not a calibrated physical unit — there's no documented conversion, so guardband thresholds must be derived empirically from captured curves for your specific liquid/tip/device combination, not assumed from a spec.
 
 ---

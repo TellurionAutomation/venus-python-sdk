@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 4:28:03 PM
+// Generated at 11/26/2026 11:42:59 AM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -24,4 +24,4 @@ function mph96_tipPickupPartial( device & ML_STAR ) variable {  return (0); }
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:28$$checksum=ec480214$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-26 11:42$$checksum=e582e92d$$length=083$$

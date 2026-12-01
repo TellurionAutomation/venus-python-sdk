@@ -13,6 +13,7 @@ from hamilton_venus.models import (
     LabwareDefinitionImportParameters,
     LabwareDefinitionImportResponse,
     LabwareDefinitionParameters,
+    LabwareDefinitionResponse,
     LabwareDefinitionSingleResponse,
     LabwareDefinitionTypesResponse,
     LabwareFilterParameters,
@@ -69,7 +70,7 @@ class LabwareDefinitionCommandsMixin:
         )
         return self._parse_response(LabwareDefinitionDefinitionsResponse, response)
 
-    def labware_definition_get_definition(self, labware_name: str) -> LabwareDefinitionSingleResponse:
+    def labware_definition_get_definition(self, labware_name: str) -> LabwareDefinitionResponse:
         """Return the definition for the specified labware type."""
         parameters = LabwareNameParameters(labware_definition=labware_name)
         response = self._run(
@@ -79,7 +80,7 @@ class LabwareDefinitionCommandsMixin:
                 parameters=parameters.model_dump(by_alias=True),
             )
         )
-        return self._parse_response(LabwareDefinitionSingleResponse, response)
+        return self._parse_response(LabwareDefinitionResponse, response)
 
     def labware_definition_add_definition(
         self,
@@ -106,7 +107,7 @@ class LabwareDefinitionCommandsMixin:
     def labware_definition_import_definition(
         self,
         labware_path: str,
-        labware_name: str | None = None,
+        labware_file_name: str | None = None,
         *,
         convert_models: bool = True,
     ) -> LabwareDefinitionImportResponse:
@@ -122,18 +123,19 @@ class LabwareDefinitionCommandsMixin:
         ``return_parameters.models`` says what was converted, found already, missing or failed.
 
         Args:
-            labware_path: The labware file to import.
-            labware_name: Name for the new definition; defaults to the file name. A
-                definition replacing another needs a new name.
+            labware_path: Path of the labware file to import.
+            labware_file_name: File name to give the imported definition (the name it is stored
+                and later looked up under). If omitted, the file name from *labware_path*
+                (without its extension) is used. A definition replacing another needs a new name.
             convert_models: Convert the definition's ``.x`` / ``.hxx`` models to glTF.
         """
-        if isinstance(labware_name, LabwareType):
+        if isinstance(labware_file_name, LabwareType):
             raise TypeError(
                 "labware_definition_import_definition no longer takes a labware type: VENUS works it "
-                "out from the file. Call it as (labware_path, labware_name=None)."
+                "out from the file. Call it as (labware_path, labware_file_name=None)."
             )
         parameters = LabwareDefinitionImportParameters(
-            labware_definition=labware_name,
+            labware_file_name=labware_file_name,
             labware_path=labware_path,
         )
         response = self._run(
@@ -144,7 +146,7 @@ class LabwareDefinitionCommandsMixin:
             )
         )
         result = self._parse_response(LabwareDefinitionImportResponse, response)
-        name = labware_name or PureWindowsPath(labware_path).stem
+        name = labware_file_name or PureWindowsPath(labware_path).stem
         result.return_parameters.labware_name = name
         if result.success and not result.return_parameters.definition:
             # A VENUS method that doesn't send the definition back: read the stored one.

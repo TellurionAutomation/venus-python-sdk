@@ -1090,6 +1090,215 @@
     }
    }
   },
+  "star_cap_abort_remote_control": {
+   "label": "Abort STAR Cap Remote Control",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Abort remote control of the enclosure.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_connect": {
+   "label": "Connect STAR Cap",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Open the enclosure on a COM port; returns its device id.",
+   "params": {
+    "com_port": {
+     "label": "COM Port",
+     "order": 0,
+     "min": 1,
+     "help": "The port number, e.g. 4 for COM4"
+    }
+   }
+  },
+  "star_cap_disconnect": {
+   "label": "Disconnect STAR Cap",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Close the enclosure's connection and forget its device id.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_door_state": {
+   "label": "Get STAR Cap Door State",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Whether the enclosure door is open.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_fan_speed": {
+   "label": "Get STAR Cap Fan Speed",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The fan speed.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_fan_state": {
+   "label": "Get STAR Cap Fan State",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Whether the fan is running.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_hepa_filter_status": {
+   "label": "Get STAR Cap HEPA Filter Status",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The HEPA filter status.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_humidity": {
+   "label": "Get STAR Cap Humidity",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The humidity inside the enclosure.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_last_error_message": {
+   "label": "Get STAR Cap Last Error",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The vendor driver's last error message.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_light_state": {
+   "label": "Get STAR Cap Light State",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Whether the enclosure light is on (1) or off (0).",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_prefilter_status": {
+   "label": "Get STAR Cap Pre-filter Status",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The pre-filter status.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_get_temperature": {
+   "label": "Get STAR Cap Temperature",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "The temperature inside the enclosure (as text).",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    }
+   }
+  },
+  "star_cap_set_fan_speed": {
+   "label": "Set STAR Cap Fan Speed",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Set the fan speed. The enclosure rejects values it doesn't accept.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    },
+    "fan_speed": {
+     "label": "Fan Speed",
+     "order": 1,
+     "help": "e.g. 10 to 100 in steps of 10"
+    }
+   }
+  },
+  "star_cap_set_fan_state": {
+   "label": "Set STAR Cap Fan On/Off",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Turn the fan on or off.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    },
+    "fan_state": {
+     "label": "Fan On",
+     "order": 1
+    }
+   }
+  },
+  "star_cap_set_light_state": {
+   "label": "Set STAR Cap Light On/Off",
+   "group": "Devices",
+   "subgroup": "STAR Cap (SCAP)",
+   "description": "Turn the enclosure light on or off.",
+   "params": {
+    "device_id": {
+     "label": "Device ID",
+     "order": 0,
+     "help": "From Connect STAR Cap"
+    },
+    "light_state": {
+     "label": "Light On",
+     "order": 1
+    }
+   }
+  },
   "tilt_module_connect": {
    "label": "Connect Tilt Module System",
    "group": "Devices",

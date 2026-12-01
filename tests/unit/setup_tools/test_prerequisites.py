@@ -112,6 +112,24 @@ def test_run_executables_uses_msi_headless_command(monkeypatch, tmp_path: Path) 
     assert captured["shell"] is False
 
 
+def test_run_executables_msi_interactive_goes_through_msiexec(monkeypatch, tmp_path: Path) -> None:
+    """An .msi can't be launched directly (WinError 193); the interactive path must use msiexec with its UI."""
+    msi = tmp_path / "setup.msi"
+    msi.write_text("", encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    def _fake_run(cmd: list[str], *args, **kwargs):
+        captured["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(prerequisites.subprocess, "run", _fake_run)
+
+    success, failed = prerequisites.run_executables([msi], dry_run=False, silent=False)
+
+    assert (success, failed) == (1, [])
+    assert captured["cmd"] == ["msiexec", "/i", str(msi), "/norestart"]
+
+
 def test_run_executables_nonzero_exit_not_counted(monkeypatch, tmp_path: Path) -> None:
     exe = tmp_path / "tool.exe"
     exe.write_text("", encoding="utf-8")

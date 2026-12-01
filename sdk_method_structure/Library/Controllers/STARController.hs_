@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/19/2026 5:39:42 PM
+// Generated at 11/20/2026 6:41:22 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -31,4 +31,4 @@ function status_init( device & ML_STAR ) variable {  return (0); }
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-19 17:39$$checksum=1809389f$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-20 18:41$$checksum=a82e2cac$$length=083$$

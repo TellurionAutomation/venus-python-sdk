@@ -1,0 +1,52 @@
+{
+ "version": 1,
+ "commands": {
+  "venus_maintenance_get_procedures": {
+   "label": "Get Maintenance Status",
+   "group": "Instrument",
+   "subgroup": "Maintenance",
+   "description": "List the daily and weekly maintenance with their status, due date and last run. Reads VENUS live; needs no session.",
+   "params": {}
+  },
+  "venus_maintenance_run_daily": {
+   "label": "Run Daily Maintenance",
+   "group": "Instrument",
+   "subgroup": "Maintenance",
+   "description": "Run VENUS's daily maintenance on the real instrument. It cannot be simulated and cannot run with an active session: VENUS must be idle (no session, no method). Answer the dialogs in VENUS.",
+   "params": {
+    "wait": {
+     "label": "Wait until finished",
+     "help": "Wait for the maintenance to end. It shows VENUS dialogs you must answer.",
+     "order": 0
+    },
+    "timeout_s": {
+     "label": "Timeout (s)",
+     "help": "Leave empty to wait indefinitely. A timeout aborts the maintenance.",
+     "min": 1,
+     "advanced": true,
+     "order": 1
+    }
+   }
+  },
+  "venus_maintenance_run_weekly": {
+   "label": "Run Weekly Maintenance",
+   "group": "Instrument",
+   "subgroup": "Maintenance",
+   "description": "Run VENUS's weekly maintenance on the real instrument. It cannot be simulated and cannot run with an active session: VENUS must be idle (no session, no method). Answer the dialogs in VENUS.",
+   "params": {
+    "wait": {
+     "label": "Wait until finished",
+     "help": "Wait for the maintenance to end. It shows VENUS dialogs you must answer.",
+     "order": 0
+    },
+    "timeout_s": {
+     "label": "Timeout (s)",
+     "help": "Leave empty to wait indefinitely. A timeout aborts the maintenance.",
+     "min": 1,
+     "advanced": true,
+     "order": 1
+    }
+   }
+  }
+ }
+}

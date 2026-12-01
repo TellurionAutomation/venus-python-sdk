@@ -4,7 +4,7 @@ Comprehensive guide for advanced transport workflows using both CO-RE grippers a
 
 ## Overview
 
-The transport system allows you to move plates between locations using various gripper types: the CO-RE gripper (a pair of grip tools picked up by two pipetting channels; the QCG is its Fluid Motion counterpart) and the iSWAP (a dedicated plate-handling arm). This guide covers:
+The transport system allows you to move plates between locations using various gripper types: the CO-RE gripper (a pair of grip tools picked up by two pipetting channels; the QCG, or Quad CO-RE Grip, picked up by four channels, is its Fluid Motion counterpart) and the iSWAP (a dedicated plate-handling arm). This guide covers:
 
 **CO-RE Gripper Workflows:**
 - Basic transport operations

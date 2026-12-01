@@ -1380,8 +1380,8 @@ private variable l_arrLabware[];
 private variable l_arrDevices[];
 // {{ 5 "CheckAndInitializeTipCounters" "InitLocals"
 // }} ""
-// {{{ 7 1 0 "b0fe8426_0a07_4cec_9593df270f662e74" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
-TipCounterTracking::StartLogging_ATML();
+// {{{ 7 1 0 "7bbbaff5_6030_45ec_86199ce71915506c" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+TipCounterTracking::ResetTipCounterEvent();
 // }} ""
 // {{{ 8 1 0 "6847fd26_3d8a_4e13_abe36c668177cb34" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 TipCounterTracking::GetTipCounters(l_arrTipCounters);
@@ -1624,4 +1624,4 @@ HSLJsonLib::Release(l_objManifest);
 // {{{ 2 "LibraryNamespace" "End"
 } // library namespace
 // }} ""
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:02$$checksum=5a88915d$$length=085$$
+// $$author=Bare_B$$valid=0$$time=2026-11-25 12:23$$checksum=55002610$$length=085$$

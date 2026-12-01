@@ -243,6 +243,31 @@ class TadmRecording(IntEnum):
     ALL_CURVES = 2
 
 
+class TadmChannelType(IntEnum):
+    """Channel type for ``instrument_get_tadm_mode`` -- which pipetting device's TADM
+    mode to read. The default is ``CHANNEL_1ML``."""
+
+    CHANNEL_1ML = 0  # 1 mL channels (also Fluid Motion 1 mL)
+    CHANNEL_5ML = 1  # 5 mL channels
+    MPH96 = 2  # 96 multi-probe head
+
+
+class TadmRecordMode(IntEnum):
+    """Instrument TADM mode for ``instrument_set_tadm_mode`` (the ``mode`` setting). Default RECORDING."""
+
+    RECORDING = 0
+    MONITORING = 1
+
+
+class TadmUploadMode(IntEnum):
+    """Which TADM curves the instrument uploads, for ``instrument_set_tadm_mode`` (the ``upload``
+    setting). Default ALL_CURVES."""
+
+    NONE = 0
+    ERROR_CURVES_ONLY = 1
+    ALL_CURVES = 2
+
+
 class EjectMode(Enum):
     """Tip eject mode options."""
 
@@ -518,6 +543,11 @@ __all__ = [
     "SideTouch",
     "SplitChannelType",
     "SplitWellFit",
+    "TadmChannelType",
+    "TadmMode",
+    "TadmRecordMode",
+    "TadmRecording",
+    "TadmUploadMode",
     "TeachingDirection",
     "TeachingMeasureStatus",
     "TiltPivotPoint",

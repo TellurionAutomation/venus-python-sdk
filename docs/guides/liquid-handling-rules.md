@@ -1,1058 +1,275 @@
 # Liquid Handling Rules and Constraints
 
-**Audience:** This document defines fundamental operational rules and constraints for Hamilton STAR and Vantage liquid handling systems. These rules apply to both manual scripting and automated code generation.
+**Scope:** Hamilton STAR and Vantage liquid handling with the `hamilton_venus` SDK (`StarClient` / `VantageClient`), in simulation and on hardware. Calls and parameters below are the SDK's own names; check any call with `describe_sdk_command` before using it. Rules marked *(VENUS)* describe behavior VENUS enforces; everything else is practice that prevents common failures.
 
-**Purpose:** Prevent common operational errors, invalid command sequences, and volume constraint violations that lead to runtime failures, wasted reagents, or hardware errors.
-
----
-
-## ⚠️ Critical Rule: State Tracking is Manual
-
-**The Hamilton VENUS system does NOT automatically track pipetting state or validate command sequences.** The Python SDK and VENUS runtime will execute commands as issued, even if they result in errors. **You must explicitly manage tip state, liquid state, and command ordering in your scripts.**
+**Purpose:** Prevent invalid command sequences, volume violations and liquid class mismatches that lead to runtime failures, wasted reagents or hardware errors. For choosing and tuning liquid classes (dispense mode, LLD, mixing, MAD / ADC / TADM, 384 head) use the liquid class optimization guide; for carriers and labware heights use the labware compatibility guide; for plate transport use the gripper transport guide.
 
 ---
 
-## Rule 1: Tip Pickup Prerequisites
+## Critical Rule: State Tracking is Manual
 
-### Rule Statement
-**A tip MUST be picked up before calling aspirate or dispense commands.**
+The SDK and VENUS execute commands as issued. They do not track tip or liquid state or validate sequences for you, and some mistakes are not caught in simulation (for example dispensing more than was aspirated). **Track tip state, liquid state and command order in the script.**
 
-### Applies To
-- 1 mL channels: `aspirate()`, `dispense()`, `dispense_on_the_fly()`
-- 5 mL channels: `aspirate_5ml()`, `dispense_5ml()`, `dispense_on_the_fly_5ml()`
-- MagPip channels (Vantage): `aspirate_magpip()`, `dispense_magpip()`, `dispense_on_the_fly_magpip()`
-- MPH96 head: `aspirate_mph96()`, `dispense_mph96()`
+---
 
-### Valid Sequence
+## Rule 1: Tip Pickup Before Aspirate or Dispense
+
+A tip must be on the channel before it aspirates or dispenses.
+
+- 1 mL channels: `tip_pickup`, `aspirate`, `dispense`, `tip_eject`
+- 5 mL channels: `tip_pickup_5ml`, `aspirate_5ml`, `dispense_5ml`, `tip_eject_5ml`
+- MagPip channels (Vantage): `tip_pickup_magpip`, `aspirate_magpip`, `dispense_magpip`
+- MPH96 head: `tip_pick_up_mph96`, `aspirate_mph96`, `dispense_mph96`, `tip_eject_mph96`
+
 ```python
-# ✅ CORRECT
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.aspirate(positions=plate["A1:H1"], volumes=50.0, liquid_class="Water")
-star.dispense(positions=plate["A2:H2"], volumes=50.0)
+# Positions are selector strings: "<labware id>@<wells>"
+star.tip_pickup(positions="TipRack1@A1:H1")
+star.aspirate(positions="Plate1@A1:H1", volumes=50.0, liquid_class=lc)
+star.dispense(positions="Plate2@A1:H1", volumes=50.0)
 star.tip_eject()
 ```
 
-### Invalid Sequence
-```python
-# ❌ WRONG - No tip pickup before aspirate
-star.aspirate(positions=plate["A1:H1"], volumes=50.0, liquid_class="Water")
-# Runtime error: channels have no tips loaded
-```
-
-### Why This Matters
-Pipetting channels and the MPH96 head are **hollow probes** that require disposable tips to create the sealed air column necessary for aspiration and dispensing. Without a tip, the command will fail or produce undefined behavior.
+Aspirating with no tip loaded fails. To check which channels hold tips: `star.tip_check().return_parameters.active_channels`.
 
 ---
 
-## Rule 2: Aspirate Must Precede Dispense
+## Rule 2: Aspirate Before Dispense
 
-### Rule Statement
-**You MUST aspirate liquid before calling a dispense command.**
-
-### Constraint
-The dispense command **reuses the liquid class from the most recent aspirate** for the same channel(s). You cannot dispense without a prior aspirate in the same tip lifecycle.
-
-### Valid Sequence
-```python
-# ✅ CORRECT - Aspirate, then dispense
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.aspirate(positions=source["A1:H1"], volumes=100.0, liquid_class="Water")
-star.dispense(positions=dest["A1:H1"], volumes=100.0)
-star.tip_eject()
-```
-
-### Invalid Sequence
-```python
-# ❌ WRONG - Dispense without aspirate
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.dispense(positions=dest["A1:H1"], volumes=100.0)
-# Runtime error: no liquid class set, no liquid in tips
-```
-
-### Multi-Step Pipetting
-You can aspirate once and dispense multiple times (multi-dispense pattern):
+Dispense uses the liquid class of the most recent aspirate on that channel, so a dispense with nothing aspirated fails with *"Cannot dispense before aspiration"* *(VENUS, 0x28-0x2-0x80a)*.
 
 ```python
-# ✅ CORRECT - One aspirate, multiple dispenses
-star.tip_pickup(positions=tip_rack["A1"])
-star.aspirate(positions=source["A1"], volumes=200.0, liquid_class="Water", channels=[1])
-star.dispense(positions=dest["A1"], volumes=100.0, channels=[1])
-star.dispense(positions=dest["A2"], volumes=100.0, channels=[1])
+star.tip_pickup(positions="TipRack1@A1")
+star.aspirate(positions="Source@A1", volumes=200.0, liquid_class=lc, channels=[1])
+star.dispense(positions="Dest@A1", volumes=100.0, channels=[1])
+star.dispense(positions="Dest@A2", volumes=100.0, channels=[1])
 star.tip_eject(channels=[1])
 ```
 
-But you **cannot dispense more liquid than you aspirated**:
-
-```python
-# ❌ WRONG - Dispensing more than aspirated volume
-star.aspirate(positions=source["A1"], volumes=100.0, liquid_class="Water", channels=[1])
-star.dispense(positions=dest["A1"], volumes=150.0, channels=[1])
-# Runtime error or undefined behavior: insufficient liquid in tip
-```
+- Total dispensed must not exceed what was aspirated. This is **not caught in simulation**, so check it in the script.
+- A multi-dispense needs a **Part-volume** liquid class (`..._DispenseJet_Part` or `..._DispenseSurface_Part`) and an aspirate large enough for all aliquots plus the pre- and post-dispense volumes. See the optimization guide (multi-dispense).
 
 ---
 
-## Rule 3: Tip Eject Prerequisites
+## Rule 3: Eject Only Loaded Tips
 
-### Rule Statement
-**You can only eject tips that are currently loaded on the channels/MPH96 head.**
-
-### Invalid Sequences
-```python
-# ❌ WRONG - Eject without pickup
-star.tip_eject()  # Runtime error: no tips loaded
-
-# ❌ WRONG - Double eject
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.tip_eject()
-star.tip_eject()  # Runtime error: tips already ejected
-```
-
-### Valid Pattern
-```python
-# ✅ CORRECT
-star.tip_pickup(positions=tip_rack["A1:H1"])
-# ... perform pipetting ...
-star.tip_eject()
-```
-
-### Tip State Tracking
-If you need to check tip state programmatically:
+Don't eject without a pickup, and don't eject twice. Use `tip_check()` when the state is uncertain, for example in a script that may be re-run or branches.
 
 ```python
-# Query current tip status
 status = star.tip_check()
-print(status.tips_loaded)  # [True, True, True, True, True, True, True, True]
-
-# Or for MPH96
-status = star.get_status_mph96()
-print(status.tip_loaded)  # True/False
+if not status.return_parameters.active_channels:
+    star.tip_pickup(positions="TipRack1@A1", channels=[1])
 ```
 
 ---
 
-## Rule 4: Volume Constraints (No Auto-Splitting)
+## Rule 4: Volume Must Fit the Tip (No Auto-Splitting)
 
-### Rule Statement
-**The system does NOT automatically split volumes larger than the tip capacity into multiple operations.** If you request a volume that exceeds the tip's maximum capacity, **the command will be rejected with an error.**
+The system does not split a volume that is larger than the tip. Check the volume against the tip before issuing the command, and split the transfer yourself or use a larger tip.
 
-### Tip Capacity Reference
+**Don't hardcode tip capacities or tip type ids.** Read them from the installed system:
 
-| Tip Type | Maximum Volume |
-|----------|----------------|
-| 50 µL tips | 50 µL |
-| 300 µL tips | 300 µL |
-| 1000 µL (1 mL) tips | 1000 µL |
-| 5 mL tips | 5000 µL |
-
-### Invalid Command
 ```python
-# ❌ WRONG - Volume exceeds 1 mL tip capacity
-star.tip_pickup(positions=tip_rack_1ml["A1"])
-star.aspirate(
-    positions=source["A1"],
-    volumes=1500.0,  # Exceeds 1000 µL maximum!
-    liquid_class="Water",
-    channels=[1]
-)
-# Runtime error: requested volume exceeds tip capacity
+tips = star.get_registered_tip_types()        # {tip type id: TipTypeInfo}
+info = tips[4]                                 # example id: 1000 µL tip
+info.max_liquid_volume, info.max_tip_volume, info.filter, info.conductive, info.tip_length
 ```
 
-### Manual Volume Splitting Required
-
-If you need to transfer volumes larger than tip capacity, **you must explicitly split the operation** into multiple aspirate/dispense cycles:
+- `max_liquid_volume` is the most liquid the tip may hold (10 / 50 / 300 / 1000 µL for the standard 10 / 50 / 300 / 1000 µL tips; 5000 µL for the 5 mL tip). `max_tip_volume` is the total tip volume including air (for example 15 / 65 / 400 / 1250 µL), and is smaller for filter tips.
+- Example ids on a typical STAR installation: 0 = 300 µL, 1 = 300 µL filter, 2 = 10 µL, 4 = 1000 µL, 22 = 50 µL, 25 = 5 mL. Ids and the clear (non-conductive) variants vary with the system, so query them.
+- MagPip: keep the total aspirated volume (including air and blowout) under the channel's limit, 912 µL.
+- A tip type that doesn't match the liquid class stops the step with *"Tip type mismatch"* *(VENUS, 0x28-0x1-0x827)* and a volume outside the class's correction curve gives *"Volume is not in the range of the correction curve"* *(VENUS, 0x6f-0x2-0x55)*.
+- Pick the tip so the volume is within roughly 5 - 100 % of its capacity (see the optimization guide), and larger tips are better than splitting a transfer.
+- The tip must also be long enough for the container: check with `check_tip_reach` (the tip's `length_below_channel` must cover how deep it pipettes, otherwise the channel itself goes into the well).
 
 ```python
-# ✅ CORRECT - Manually split 1500 µL transfer using 1 mL tips
-total_volume = 1500.0
-tip_capacity = 1000.0
-cycles = math.ceil(total_volume / tip_capacity)  # 2 cycles
-
-star.tip_pickup(positions=tip_rack_1ml["A1"], channels=[1])
-
-for i in range(cycles):
-    volume_this_cycle = min(tip_capacity, total_volume - (i * tip_capacity))
-    
-    star.aspirate(
-        positions=source["A1"],
-        volumes=volume_this_cycle,
-        liquid_class="Water",
-        channels=[1]
-    )
-    star.dispense(
-        positions=dest["A1"],
-        volumes=volume_this_cycle,
-        channels=[1]
-    )
-
-star.tip_eject(channels=[1])
-```
-
-### Volume Best Practices
-
-1. **Always validate volume against tip capacity before issuing commands**
-2. **Use the appropriate tip type for your volume range**:
-   - < 50 µL → 50 µL tips
-   - 50-300 µL → 300 µL tips  
-   - 300-1000 µL → 1 mL tips
-   - 1000-5000 µL → 5 mL tips
-3. **For large volumes, consider using larger tips** instead of splitting operations (better accuracy, fewer cycles)
-
----
-
-## Rule 5: Liquid Class Must Be Specified on Aspirate
-
-### Rule Statement
-**The `liquid_class` parameter is REQUIRED on every aspirate command.** It cannot be omitted or set to `None`.
-
-### Why This Matters
-The liquid class defines:
-- Aspiration/dispense speeds
-- Air gaps and pre/post-dispense volumes
-- Over-aspiration settings
-- Flow rates and acceleration profiles
-
-Without a liquid class, the system cannot execute the pipetting operation.
-
-### Valid Command
-```python
-# ✅ CORRECT
-star.aspirate(
-    positions=plate["A1"],
-    volumes=100.0,
-    liquid_class="Water",  # Required!
-    channels=[1]
-)
-```
-
-### Invalid Command
-```python
-# ❌ WRONG
-star.aspirate(
-    positions=plate["A1"],
-    volumes=100.0,
-    # Missing liquid_class parameter!
-    channels=[1]
-)
-# Error: liquid_class is required
-```
-
-### Dispense Inherits Liquid Class
-The `dispense` command **automatically uses the liquid class from the most recent aspirate** for that channel. You do not (and cannot) specify a different liquid class on dispense.
-
----
-
-## Rule 6: Channel/Probe Coordination
-
-### Rule Statement
-**Commands apply only to the specified channels or head.** You cannot mix channel types in a single command.
-
-### Channel Types
-- **1 mL channels (1-8)**: Independent channels, use `channels=[1,2,3...]`
-- **5 mL channels**: Independent channels, use `channels=[1,2,3...]` with `*_5ml()` methods
-- **MagPip channels (Vantage only)**: Independent channels, use `channels=[1,2,3...]` with `*_magpip()` methods
-- **MPH96 head**: Single 96-probe unit, no channel selection (operates on all 96 probes or a defined pattern)
-
-### Invalid Mixed Command
-```python
-# ❌ WRONG - Cannot mix 1 mL and 5 mL channels
-star.tip_pickup(positions=tip_rack["A1:H1"], channels=[1, 2, 3, 4, 5, 6, 7, 8])
-# There is no way to pick up 1 mL tips on some channels and 5 mL tips on others in one call
-```
-
-### Valid Separate Commands
-```python
-# ✅ CORRECT - Separate commands for different channel types
-star.tip_pickup(positions=tip_rack_1ml["A1:D1"], channels=[1, 2, 3, 4])
-star.tip_pickup_5ml(positions=tip_rack_5ml["A1:A4"], channels=[1, 2, 3, 4])
+total, cap = 1500.0, tips[4].max_liquid_volume
+for i in range(math.ceil(total / cap)):
+    v = min(cap, total - i * cap)
+    star.aspirate(positions="Source@A1", volumes=v, liquid_class=lc, channels=[1])
+    star.dispense(positions="Dest@A1", volumes=v, channels=[1])
 ```
 
 ---
 
-## Rule 7: Position Sequences Must Match Channel Count
+## Rule 5: Liquid Class on Every Aspirate
 
-### Rule Statement
-**The number of positions provided must match the number of channels executing the command.**
+`liquid_class` is a required argument of `aspirate`, `aspirate_5ml`, `aspirate_magpip` and `aspirate_mph96`. Dispense takes no liquid class and uses the aspirate's.
 
-### Valid Patterns
+The aspirate and dispense also have settings objects: `AspirateSettings` and `DispenseSettings` (LLD, submerge depth, fixed height, mixing, dispense mode, touch-off, and so on). Choose them for the liquid and the labware; don't leave the defaults. See the optimization guide.
 
-#### Option 1: One position per channel
 ```python
-# ✅ CORRECT - 4 channels, 4 positions
-star.tip_pickup(
-    positions=tip_rack["A1:D1"],  # A1, B1, C1, D1
-    channels=[1, 2, 3, 4]
+from hamilton_venus.models import DispenseSettings
+from hamilton_venus.models.enums import DispenseMode
+
+star.dispense(
+    positions="Dest@A1:H1", volumes=50.0,
+    settings=DispenseSettings(dispense_mode=DispenseMode.SURFACE_EMPTY_TIP),
 )
 ```
 
-#### Option 2: One position for all channels (broadcast)
-```python
-# ✅ CORRECT - All 8 channels use the same labware, expanded in well order
-star.tip_pickup(
-    positions=tip_rack,  # Uses well_order to assign A1→chan1, A2→chan2, etc.
-    channels=[1, 2, 3, 4, 5, 6, 7, 8],
-    well_order=WellOrder.COL_ASC
-)
-```
+`DispenseMode` values: `JET_PART_VOLUME` 0, `JET_EMPTY_TIP` 1, `SURFACE_PART_VOLUME` 2, `SURFACE_EMPTY_TIP` 3, `DRAIN_TIP_JET_MODE` 4, `FROM_LIQUID_CLASS` 8 (default), `BLOWOUT_TIP` 9. Leave it at `FROM_LIQUID_CLASS` unless the liquid class mode needs overriding.
 
-### Invalid Pattern
+**MAD and ADC settings:** MAD (`mad_enabled=True`, `mad_threshold=...`) exists only on the aspirate step and is off by default; it switches off again on the next aspirate that doesn't set it. ADC (`adc=True`) exists on both steps; if you enabled it, set `adc=False` on the next step that should not use it. ADC needs a liquid class with little or no transport air gap (0 - 3 µL).
+
+**LLD and tips:** cLLD works only with black (conductive) tips; pLLD works with black and clear tips but needs fresh, dry tips (a pre-wetted or reused tip gives false detections) and cannot be used with Consecutive Aspiration.
+
+---
+
+## Rule 6: Don't Mix Channel Types in One Command
+
+Each command acts on one kind of channel: 1 mL channels, 5 mL channels, MagPip channels (Vantage) or the MPH96 head. Use the matching command family from Rule 1, and pick channel numbers from `instrument_get_configuration`.
+
 ```python
-# ❌ WRONG - 8 channels, only 4 positions
-star.tip_pickup(
-    positions=tip_rack["A1:D1"],  # Only 4 positions
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]  # 8 channels
-)
-# Runtime error: position count mismatch
+star.tip_pickup(positions="TipRack1@A1:D1", channels=[1, 2, 3, 4])
+star.tip_pickup_5ml(positions="TipRack5ml@A1:D1", channels=[1, 2, 3, 4])   # only on systems with 5 mL channels
 ```
 
 ---
 
-## Rule 8: MPH96 Patterns Must Match Operation
+## Rule 7: Position Count Must Match Channel Count
 
-### Rule Statement
-**When using the MPH96 head with partial tip pickups, you must use a matching `mph_pattern` for subsequent aspirate/dispense operations.**
+Give one position per channel, or a single selector that expands to the same number of positions.
 
-### Example: 8-channel column pattern
 ```python
-# ✅ CORRECT - Pattern matches across all operations
-from hamilton_venus.mph96_pattern import create_column_pattern
+star.tip_pickup(positions="TipRack1@A1:D1", channels=[1, 2, 3, 4])    # 4 positions, 4 channels
+star.aspirate(positions="Plate1@col:1", volumes=50.0, liquid_class=lc)  # a column = 8 wells = 8 channels
+```
 
-pattern = create_column_pattern(column=1)
+Selectors: `"Plate1@A1:H1"`, `"Plate1@col:1"`, `"Plate1@all"`. Use `well_order=` to control how a selector is assigned to channels. 8 positions with 4 channels (or the reverse) fails.
 
-star.tip_pick_up_mph96_partial(mode="columns", count=1, mph_pattern=pattern)
-star.aspirate_mph96(
-    labware_id=plate,
-    volume=50.0,
-    liquid_class="Water",
-    mph_pattern=pattern  # Same pattern!
-)
-star.dispense_mph96(
-    labware_id=plate2,
-    volume=50.0,
-    mph_pattern=pattern  # Same pattern!
-)
+---
+
+## Rule 8: Use Consistent MPH96 Patterns
+
+The MPH96 head picks up a full set of tips from fixed tip racks (`add_tip_rack`), nested tip racks (`add_ntr`) and tip boxes (`add_tip_box`). A partial pickup (some columns or rows) needs a tip support on the carrier site, added to the layout first with `add_tip_support(carrier_id, site)`; `mph96_clear_tip_support(tip_pool)` clears it.
+
+```python
+from hamilton_venus.models.enums import MphPickupMode
+
+star.tip_pick_up_mph96_partial(mode=MphPickupMode.COLUMNS, count=1, tip_pool="Tips96")
+star.aspirate_mph96("Plate1", mph_pattern=pattern, volume=50.0, liquid_class=lc)
+star.dispense_mph96("Plate2", mph_pattern=pattern, volume=50.0)
 star.tip_eject_mph96(mph_pattern=pattern)
 ```
 
-### Invalid Pattern Mismatch
-```python
-# ❌ WRONG - Picked up column pattern, aspirating with row pattern
-pattern_col = create_column_pattern(column=1)
-pattern_row = create_row_pattern(row=1)
+Use the same pattern (`mph_pattern`) for the aspirate, dispense and eject that belongs to a partial pickup. A mismatch accesses the wrong wells. Check the values `MphPickupMode` offers with `describe_sdk_command("tip_pick_up_mph96_partial")`.
 
-star.tip_pick_up_mph96_partial(mode="columns", count=1, mph_pattern=pattern_col)
-star.aspirate_mph96(
-    labware_id=plate,
-    volume=50.0,
-    liquid_class="Water",
-    mph_pattern=pattern_row  # WRONG PATTERN!
-)
-# Undefined behavior: pattern mismatch
+---
+
+## Rule 9: Add Labware to the Layout Before Using It
+
+Add carriers and labware to the deck layout first; referencing an unknown id fails with "labware not found". Ids come from the SDK catalog (`search_labware`); VENUS stores labware ids in lower case.
+
+```python
+star.add_carrier("PLT_CAR_L5AC", left_track=10, labware_id="plates")   # check width_tracks with search_labware first
+star.add_carrier("TIP_CAR_480BC", left_track=17, labware_id="tips")
+star.add_plate("Cos_96_Rd", "plates", site="1", plate_id="plate1")
+star.add_tip_rack("Tip_Rack_50ul", "tips", site="1", tip_pool="Tips50")
+```
+
+For tubes use `add_tube_carrier` with an `SMP_CAR_*` carrier. After adding tip racks, reset the tip counters (Rule 10). Use `describe_sdk_command` for the exact parameters, and the labware compatibility guide for which carrier fits which labware.
+
+---
+
+## Rule 10: Tip Pools and Tip Counters
+
+A tip pool is named when a rack is added (`add_tip_rack(..., tip_pool="Name")`); there is no separate create call. After the last rack is added, initialize the counter with `tip_pool_initialize_tip_counter("Name")` (also `tip_pool_reset_tip_counter`, `tip_pool_show_tip_counters`): in simulation reset it, on a live instrument confirm the rack contents with the user first. Without it, the first pickup fails with "Rack transport is not possible". See the tip counter setup guide.
+
+```python
+star.add_tip_rack("Tip_Rack_50ul", "tips", site="1", tip_pool="Tips50")
+star.tip_pool_reset_tip_counter("Tips50")        # simulation
+star.tip_pickup(tip_pool="Tips50", channels=[1, 2, 3, 4])
 ```
 
 ---
 
-## Rule 9: Deck Layout Must Be Defined Before Use
+## Rule 11: Liquid Class Must Match the Device, Tip, Dispense Mode and Liquid
 
-### Rule Statement
-**Labware must be added to the deck layout before it can be used in pipetting or movement commands.**
+A liquid class is defined for one combination of liquid, tip type and dispense mode, and VENUS rejects a class that doesn't match the tip. Pick the class with `find_liquid_classes` (device, tip pool or tip type, dispense mode, volume), never by guessing a name.
 
-### Valid Sequence
+Hamilton's naming pattern is `<TipPrefix>_<Liquid>_Dispense<Jet|Surface>_<Empty|Part>`, for example `StandardVolume_Water_DispenseJet_Empty`, `LowVolume_Water_DispenseSurface_Part`. The prefix names the tip (for example `LowVolume` = 10 µL, `StandardVolume` = 300 µL, `HighVolume` = 1000 µL, `...Filter` for filter tips). Judge a class by its summary and numbers, not only its name. To list the classes installed: `star.get_liquid_classes(tip_type=...).return_parameters.liquid_class_names`.
+
 ```python
-# ✅ CORRECT - Add to layout first
-carrier_id = star.add_carrier("PLT_CAR_L5AC_A00", left_track=10, labware_id="carrier1")
-plate = star.add_plate("Cos_96_Rd", carrier_id, site=1, labware_id="plate1")
-tip_rack = star.add_tip_rack("TIP_50ul_L5", carrier_id, site=2, labware_id="tips1")
-
-# Now we can use the labware
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.aspirate(positions=plate["A1:H1"], volumes=50.0, liquid_class="Water")
+tip_id = star.tip_pool_get_tip_counter("Tips50").return_parameters.tip_type
+matches = star.find_liquid_classes("water", tip_type=tip_id, volume=30.0)
 ```
 
-### Invalid Sequence
-```python
-# ❌ WRONG - Using labware before adding to deck
-star.tip_pickup(positions="tips1")  # Runtime error: labware not found
-```
+Dispense modes (Jet / Surface, Empty / Part) and how to choose them are in the optimization guide. A class that doesn't exist, or one for another tip, fails the step; a class made for another liquid runs but gives inaccurate volumes. Ask the user what the liquid is if it isn't stated. To adapt a class, copy it and edit the copy (predefined classes are write-protected). If TADM is in use, read the mode first with `instrument_get_tadm_mode` (no instrument connection needed): in Monitoring mode pick a TADM-enabled class that has bands for the volume (see the optimization guide, section 9).
 
 ---
 
-## Rule 10: Tip Pools Require Initialization
+## Rule 12: Plate Transport
 
-### Rule Statement
-**If using managed tip pools (automatic tip tracking), the tip pool must be initialized before use.**
+On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG on a Vantage) is for off-deck moves, rotations, extended reach, or when no CO-RE grips are fitted. The full guidance and command list is in the gripper transport guide. The points that matter for pipetting scripts:
 
-### Valid Sequence
-```python
-# ✅ CORRECT - Initialize tip pool
-tip_pool = star.create_tip_pool("STF 50µL tips", tip_type="50µL", labware_type="TIP_50ul_L5")
-star.initialize_tip_pool(tip_pool)
-
-# Add tip racks to the pool
-star.add_tip_rack("TIP_50ul_L5", carrier_id, site=1, tip_pool=tip_pool)
-star.add_tip_rack("TIP_50ul_L5", carrier_id, site=2, tip_pool=tip_pool)
-
-# Use the pool
-star.tip_pickup(tip_pool=tip_pool, channels=[1, 2, 3, 4])
-```
-
-### Invalid Sequence
-```python
-# ❌ WRONG - Using uninitialized tip pool
-tip_pool = star.create_tip_pool("STF 50µL tips", tip_type="50µL", labware_type="TIP_50ul_L5")
-star.tip_pickup(tip_pool=tip_pool)  # Error: tip pool not initialized
-```
+- **Eject tips first.** CO-RE grips and the QCG use the 1 mL channels, so tips must be ejected before a CO-RE / QCG move and the grips must be ejected (`core_eject_grips()`) before pipetting again.
+- **Park the iSWAP before pipetting** (`iswap_park()`); pipetting with the iSWAP unparked gives a C0 error 24.
+- Commands: `core_transport(...)`, `core_transport_return_plate(...)`, `core_hold_lid(...)`, `core_eject_grips()`; `iswap_transport(...)`, `iswap_get_labware(...)` / `iswap_put_labware(...)`, `iswap_park()`. Add the CO-RE grip tool to the layout first (`add_1ml_core_grip()`, or `add_qcg()` for Fluid Motion channels and Vantage).
 
 ---
 
-## Rule 11: Liquid Class Must Match Tip Type and Dispense Mode
+## Errors You Will Actually See
 
-### Rule Statement
-**Liquid classes are defined for a specific combination of liquid type, tip type, and dispense mode.** You must use a liquid class that matches:
-1. The **liquid type** you are pipetting (e.g., Water, DMSO, Serum, Ethanol)
-2. The **tip type** loaded on the channels (e.g., 50 µL, 300 µL, 1 mL, 5 mL)
-3. The **dispense mode** you intend to use (e.g., surface dispense, jet dispense, wet contact)
-
-### Why This Matters
-Liquid classes contain pipetting parameters (speeds, air gaps, over-aspiration volumes, etc.) that are **calibrated and validated** for a specific liquid-tip-mode combination. Using a mismatched liquid class will result in:
-- **Inaccurate volumes** (under/over-dispensing)
-- **Runtime errors** (system rejects incompatible combinations)
-- **Poor liquid handling performance** (dripping, aerosols, bubbles)
-
-### Liquid Class Naming Convention
-Liquid classes typically follow a naming pattern that encodes this information:
-
-```
-<Liquid>_<TipType>_<DispenseMode>[_<Modifier>]
-```
-
-**Examples:**
-- `Water_50ulTip_Surface` - Water, 50 µL tips, surface dispense
-- `DMSO_1000ulTip_Jet` - DMSO, 1 mL tips, jet dispense
-- `Serum_300ulTip_WetContact` - Serum, 300 µL tips, wet contact dispense
-- `Ethanol_1000ulTip_DispenseSurface_Part` - Ethanol, 1 mL tips, partial volume surface dispense
-
-### Querying Available Liquid Classes
-Use the SDK to find liquid classes that match your requirements:
-
-```python
-# Get all available liquid classes for 1 mL tips
-response = star.get_liquid_classes(tip_type=1)  # 1 = 1mL tips
-print(response.liquid_classes)
-
-# Get liquid class details
-lc_response = star.get_liquid_class("Water_1000ulTip_DispenseSurface")
-print(lc_response.definition)
-```
-
-### Valid Usage Pattern
-```python
-# ✅ CORRECT - Liquid class matches tip type and liquid
-from hamilton_venus.catalog import LIQUID_CLASSES
-
-# Using 1 mL (1000 µL) tips
-star.tip_pickup(positions=tip_rack_1ml["A1:H1"])
-
-# Water liquid class designed for 1000 µL tips
-star.aspirate(
-    positions=source["A1:H1"],
-    volumes=500.0,
-    liquid_class=LIQUID_CLASSES.WATER_1000UL_TIP,  # Matches 1 mL tip type
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-
-star.dispense(
-    positions=dest["A1:H1"],
-    volumes=500.0,
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-
-star.tip_eject()
-```
-
-### Invalid Usage Patterns
-
-#### ❌ Wrong: Tip type mismatch
-```python
-# Using 50 µL tips
-star.tip_pickup(positions=tip_rack_50ul["A1:H1"])
-
-# But using a liquid class designed for 1000 µL tips!
-star.aspirate(
-    positions=source["A1:H1"],
-    volumes=30.0,
-    liquid_class=LIQUID_CLASSES.WATER_1000UL_TIP,  # WRONG! Should use WATER_50UL_TIP
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-# Result: Inaccurate volumes, possible runtime error
-```
-
-#### ❌ Wrong: Liquid type mismatch
-```python
-# Pipetting DMSO (organic solvent)
-star.tip_pickup(positions=tip_rack_1ml["A1:H1"])
-
-# But using a liquid class designed for Water!
-star.aspirate(
-    positions=dmso_source["A1:H1"],
-    volumes=500.0,
-    liquid_class=LIQUID_CLASSES.WATER_1000UL_TIP,  # WRONG! Should use DMSO_1000UL_TIP
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-# Result: Inaccurate volumes due to different viscosity/surface tension
-```
-
-#### ❌ Wrong: Dispense mode mismatch
-```python
-# Using a "Surface" dispense liquid class
-star.tip_pickup(positions=tip_rack_1ml["A1:H1"])
-star.aspirate(
-    positions=source["A1:H1"],
-    volumes=500.0,
-    liquid_class="Water_1000ulTip_Surface",
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-
-# But trying to override with Jet dispense settings
-star.dispense(
-    positions=dest["A1:H1"],
-    volumes=500.0,
-    settings={"dispenseMode": 2},  # Attempting Jet mode with Surface LC
-    channels=[1, 2, 3, 4, 5, 6, 7, 8]
-)
-# Result: Unpredictable behavior, settings mismatch with liquid class expectations
-```
-
-### Best Practices
-
-#### 1. Always verify liquid class compatibility before pipetting
-```python
-def validate_liquid_class(liquid_class_name, expected_tip_size):
-    """Validate that liquid class name matches expected tip size."""
-    tip_size_map = {
-        50: "50ul",
-        300: "300ul", 
-        1000: "1000ul",
-        5000: "5000ul"
-    }
-    
-    expected_pattern = tip_size_map.get(expected_tip_size, "")
-    if expected_pattern not in liquid_class_name.lower():
-        raise ValueError(
-            f"Liquid class '{liquid_class_name}' does not match "
-            f"expected tip size {expected_tip_size} µL"
-        )
-
-# Usage
-validate_liquid_class("Water_1000ulTip_Surface", expected_tip_size=1000)  # ✅ OK
-validate_liquid_class("Water_50ulTip_Surface", expected_tip_size=1000)    # ❌ Raises error
-```
-
-#### 2. Match liquid type to your reagent
-```python
-# Define liquid-to-class mapping
-LIQUID_CLASS_MAP = {
-    "water": {
-        50: "Water_50ulTip_Surface",
-        300: "Water_300ulTip_Surface",
-        1000: "Water_1000ulTip_DispenseSurface",
-        5000: "Water_5000ulTip_Surface"
-    },
-    "dmso": {
-        50: "DMSO_50ulTip_Surface",
-        300: "DMSO_300ulTip_Surface",
-        1000: "DMSO_1000ulTip_DispenseSurface",
-        5000: "DMSO_5000ulTip_Surface"
-    },
-    "serum": {
-        50: "Serum_50ulTip_Surface",
-        300: "Serum_300ulTip_Surface",
-        1000: "Serum_1000ulTip_DispenseSurface",
-    }
-}
-
-def get_liquid_class(liquid_type, tip_size_ul):
-    """Get appropriate liquid class for liquid type and tip size."""
-    liquid_classes = LIQUID_CLASS_MAP.get(liquid_type.lower())
-    if not liquid_classes:
-        raise ValueError(f"No liquid classes defined for liquid type '{liquid_type}'")
-    
-    liquid_class = liquid_classes.get(tip_size_ul)
-    if not liquid_class:
-        raise ValueError(
-            f"No liquid class for {liquid_type} with {tip_size_ul} µL tips"
-        )
-    
-    return liquid_class
-
-# Usage
-lc = get_liquid_class("water", tip_size_ul=1000)
-print(lc)  # "Water_1000ulTip_DispenseSurface"
-```
-
-#### 3. Consider creating custom liquid classes for unique liquids
-If you're working with a liquid that doesn't have a pre-defined liquid class, you may need to:
-1. Clone an existing liquid class with similar properties
-2. Calibrate it for your specific liquid
-3. Save it with a descriptive name
-
-```python
-# Example: Clone and modify for a custom buffer
-base_lc = star.get_liquid_class("Water_1000ulTip_DispenseSurface")
-custom_lc = base_lc.definition.copy()
-custom_lc.name = "CustomBuffer_1000ulTip_DispenseSurface"
-# ... modify parameters as needed ...
-star.update_liquid_class(custom_lc)
-```
-
-### Tip Type Codes Reference
-
-When querying with `get_liquid_classes(tip_type=...)`:
-
-| Tip Size | Tip Type Code | Common Tip Names |
-|----------|---------------|------------------|
-| 50 µL | `0` or specific code | STF tips, 50 µL filtered/standard |
-| 300 µL | `1` or specific code | 300 µL standard/filtered |
-| 1000 µL (1 mL) | `2` or specific code | 1000 µL standard/filtered/wide-bore |
-| 5000 µL (5 mL) | `3` or specific code | 5 mL standard/filtered |
-
-*(Exact codes may vary by system configuration - check your instrument's liquid class database)*
-
-### Dispense Mode Reference
-
-Common dispense modes referenced in liquid class names:
-
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| **Surface** | Tip touches liquid surface during dispense | Standard aqueous solutions, reduces splashing |
-| **Jet** | Dispense from above surface | Fast dispense, empty wells, volatile liquids |
-| **Wet Contact** | Tip pre-wet, then dispense at surface | Viscous liquids, serum, protein solutions |
-| **Empty** | Blowout all liquid from tip | Ensure complete transfer, viscous liquids |
-| **Part** | Partial volume dispense | Multi-dispense, aliquoting |
-
-### Error Messages Related to Liquid Class Mismatch
-
-If you see errors like:
-- `"Liquid class not found"`
-- `"Invalid liquid class for tip type"`
-- `"Dispense mode incompatible with liquid class"`
-- `"Volume settings exceed liquid class limits"`
-
-**Solution:** Verify that:
-1. The liquid class exists in your instrument's database
-2. The liquid class name matches the loaded tip type
-3. The liquid class is appropriate for the liquid you're pipetting
-4. Your volume and settings are within the liquid class's validated range
+| Message | Cause | Fix |
+|---|---|---|
+| Cannot dispense before aspiration (0x28-0x2-0x80a) | Dispense with nothing aspirated | Aspirate first (Rule 2) |
+| Tip type mismatch (0x28-0x1-0x827) | Liquid class made for another tip | Pick the class for the loaded tip (Rule 11) |
+| Volume is not in the range of the correction curve (0x6f-0x2-0x55) | Volume outside what the class covers | Use a class / tip for that volume (Rule 4) |
+| Rack transport is not possible | Tip counter not initialized | Rule 10 |
+| Labware not found | Id not in the layout | Rule 9 |
+| `AspirateError`, `DispenseError`, `TipPickupError`, `GripperError` | SDK exceptions carrying the VENUS error | Read the error text; abort and report to the operator on a real run |
+| `VenusCommandAbortedError` | Operator aborted in the VENUS dialog; the SDK has already stopped the client | Don't send more commands |
 
 ---
 
-## Rule 12: Plate Transport Capabilities Depend on Hardware
+## Robust Scripts
 
-### Rule Statement
-**Different plate transport mechanisms have different capabilities:**
-- **CO-RE Gripper and QCG** (using 1 mL pipetting channels): Can move plates **within the deck only** (on-deck transports)
-- **iSWAP/IPG**: Required for **off-deck transports** (e.g., to/from incubators, stackers, readers) and **plate orientation rotations** (90°/180° turns)
-
-### Why This Matters
-Attempting to use the wrong transport mechanism will result in:
-- **Runtime errors** (hardware not capable of the requested operation)
-- **Method failures** (command rejected by the system)
-- **Invalid deck positions** (trying to move plates to locations the hardware cannot reach)
-
-### Hardware Capabilities Summary
-
-| Transport Hardware | On-Deck Moves | Off-Deck Moves | Rotations | Uses Channels |
-|-------------------|---------------|----------------|-----------|---------------|
-| **CO-RE Gripper** | ✅ Yes | ❌ No | ❌ No | Yes (1 mL channels) |
-| **QCG (Quad Core Gripper)** | ✅ Yes | ❌ No | ❌ No | Yes (1 mL channels) |
-| **iSWAP** | ✅ Yes | ✅ Yes | ✅ Yes | No (independent arm) |
-| **IPG (Integrated Plate Gripper)** | ✅ Yes | ✅ Yes | ✅ Yes | No (independent arm) |
-
-### CO-RE Gripper and QCG Constraints
-
-#### What They Can Do
-- Move plates **between deck positions** (carrier to carrier)
-- Pick up and place plates on the deck
-- Transfer plates within the autoload area
-
-#### What They CANNOT Do
-- ❌ Move plates **off the deck** (to external devices like incubators, readers, stackers)
-- ❌ Rotate plate orientation (90° or 180° turns)
-- ❌ Operate when **tips are loaded** on the 1 mL channels (they use the same pipetting arm)
-
-#### Valid Usage: CO-RE Gripper (On-Deck)
-```python
-# ✅ CORRECT - Moving plate between two deck positions
-star.core_gripper_get(
-    labware_id="source_plate",
-    grip_width=123.0,
-    grip_height=8.0
-)
-
-star.core_gripper_place(
-    labware_id="dest_carrier",
-    site=1,
-    grip_width=123.0
-)
-```
-
-#### Invalid Usage: CO-RE Gripper (Off-Deck)
-```python
-# ❌ WRONG - Cannot move to off-deck device with CO-RE gripper
-star.core_gripper_get(labware_id="plate_on_deck")
-star.core_gripper_place(labware_id="external_incubator")  
-# Runtime error: CO-RE gripper cannot reach off-deck positions
-```
-
-#### Channel Conflict
-```python
-# ❌ WRONG - CO-RE gripper uses 1 mL channels; tips must be empty
-star.tip_pickup(positions=tip_rack["A1:H1"])  # Tips loaded on channels 1-8
-
-star.core_gripper_get(labware_id="plate1")  
-# Runtime error: Cannot use CO-RE gripper while tips are loaded
-```
-
-**Solution:** Always eject tips before using CO-RE gripper/QCG:
-```python
-# ✅ CORRECT
-star.tip_pickup(positions=tip_rack["A1:H1"])
-star.aspirate(positions=plate["A1:H1"], volumes=50.0, liquid_class="Water")
-star.dispense(positions=plate2["A1:H1"], volumes=50.0)
-star.tip_eject()  # Eject tips first!
-
-# Now safe to use CO-RE gripper
-star.core_gripper_get(labware_id="plate1")
-star.core_gripper_place(labware_id="carrier2", site=1)
-```
-
-### iSWAP and IPG Capabilities
-
-#### What They Can Do
-- ✅ Move plates **on-deck** (carrier to carrier)
-- ✅ Move plates **off-deck** (to/from external devices)
-- ✅ **Rotate plate orientation** (90°, 180°, 270°)
-- ✅ Operate **independently** (do not interfere with pipetting channels)
-
-#### Valid Usage: iSWAP (Off-Deck Transport)
-```python
-# ✅ CORRECT - iSWAP can move to off-deck locations
-star.iswap_get(
-    labware_id="plate_on_deck",
-    grip_mode="plate",
-    open_position=85.0
-)
-
-star.iswap_place(
-    labware_id="external_reader_nest",  # Off-deck device
-    grip_mode="plate"
-)
-```
-
-#### Valid Usage: iSWAP (Plate Rotation)
-```python
-# ✅ CORRECT - iSWAP can rotate plates
-star.iswap_get(labware_id="plate1", grip_mode="plate")
-
-# Rotate 180° before placing
-star.iswap_place(
-    labware_id="carrier2",
-    site=1,
-    grip_mode="plate",
-    rotation=180  # Rotate the plate 180°
-)
-```
-
-#### Concurrent Operation
-```python
-# ✅ CORRECT - iSWAP operates independently of pipetting channels
-# Can use iSWAP while tips are loaded (unlike CO-RE gripper)
-star.tip_pickup(positions=tip_rack["A1:H1"])  # Tips loaded
-
-# iSWAP can still operate
-star.iswap_get(labware_id="plate1", grip_mode="plate")
-star.iswap_place(labware_id="carrier2", site=1)
-
-# Continue pipetting
-star.aspirate(positions=plate2["A1:H1"], volumes=50.0, liquid_class="Water")
-```
-
-### Choosing the Right Transport Method
-
-#### Decision Tree
-
-```
-Do you need to move a plate off-deck OR rotate it?
-├─ YES → Use iSWAP or IPG (if available)
-└─ NO → On-deck only?
-    ├─ Do you have iSWAP/IPG available?
-    │   ├─ YES → Prefer iSWAP/IPG (no channel conflict, more flexibility)
-    │   └─ NO → Use CO-RE Gripper or QCG
-    └─ Are tips currently loaded on 1 mL channels?
-        ├─ YES → Must use iSWAP/IPG OR eject tips first
-        └─ NO → Can use CO-RE Gripper or QCG
-```
-
-#### Best Practice: Check Available Hardware
-```python
-# Query instrument configuration to determine available hardware
-config = star.instrument_get_configuration()
-
-# Check for transport options
-has_iswap = "iSWAP" in str(config)  # Check config for iSWAP
-has_core_gripper = "CO-RE Gripper" in str(config)
-
-if requires_off_deck_transport or requires_rotation:
-    if not has_iswap:
-        raise RuntimeError(
-            "Off-deck transport or rotation requested but iSWAP/IPG not available"
-        )
-    # Use iSWAP
-else:
-    # On-deck only - prefer iSWAP if available, otherwise CO-RE gripper
-    if has_iswap:
-        # Use iSWAP (no tip conflicts)
-        pass
-    elif has_core_gripper:
-        # Ensure tips are ejected first
-        pass
-    else:
-        raise RuntimeError("No plate transport hardware available")
-```
-
-### Common Patterns
-
-#### Pattern 1: Off-Deck Incubation (Requires iSWAP/IPG)
-```python
-# ✅ Move plate to off-deck incubator
-star.iswap_get(labware_id="assay_plate", grip_mode="plate")
-star.iswap_place(labware_id="incubator_nest_1", grip_mode="plate")
-
-# ... wait for incubation ...
-time.sleep(300)  # 5 min incubation
-
-# Retrieve from incubator
-star.iswap_get(labware_id="incubator_nest_1", grip_mode="plate")
-star.iswap_place(labware_id="deck_carrier", site=1, grip_mode="plate")
-```
-
-#### Pattern 2: On-Deck Reorganization (Can Use CO-RE Gripper)
-```python
-# ✅ Move plates around on deck with CO-RE gripper
-# Make sure no tips are loaded
-star.tip_eject()  # Just in case
-
-# Reorganize deck
-star.core_gripper_get(labware_id="plate1", grip_width=123.0)
-star.core_gripper_place(labware_id="carrier3", site=1, grip_width=123.0)
-
-star.core_gripper_get(labware_id="plate2", grip_width=123.0)
-star.core_gripper_place(labware_id="carrier1", site=1, grip_width=123.0)
-```
-
-#### Pattern 3: Plate Rotation for Barcode Reading (Requires iSWAP/IPG)
-```python
-# ✅ Rotate plate so barcode faces the reader
-star.iswap_get(labware_id="plate1", grip_mode="plate")
-
-# Rotate 90° to orient barcode toward reader
-star.iswap_place(
-    labware_id="carrier_with_reader",
-    site=1,
-    grip_mode="plate",
-    rotation=90
-)
-```
-
-### Hardware-Specific Command References
-
-#### CO-RE Gripper Commands (STAR)
-- `core_gripper_get()` - Pick up plate/carrier
-- `core_gripper_place()` - Place plate/carrier
-- See [Transport Guide](../examples/transport.md) for full details
-
-#### QCG Commands (STAR)
-- `qcg_get()` - Pick up plate/carrier
-- `qcg_place()` - Place plate/carrier
-
-#### iSWAP Commands (STAR & Vantage)
-- `iswap_get()` - Pick up plate/carrier
-- `iswap_place()` - Place plate/carrier
-- `iswap_park()` - Park the iSWAP arm
-- Supports `rotation` parameter for plate orientation changes
-
-#### IPG Commands (Vantage)
-- Similar to iSWAP commands
-- Integrated into Vantage instrument design
-
-### Error Messages Related to Transport
-
-| Error Message | Likely Cause | Solution |
-|--------------|--------------|----------|
-| "CO-RE gripper cannot reach position" | Attempting off-deck move with CO-RE gripper | Use iSWAP/IPG instead |
-| "Transport hardware conflict" | Tips loaded while trying to use CO-RE gripper/QCG | Eject tips first |
-| "Rotation not supported" | Attempting rotation with CO-RE gripper/QCG | Use iSWAP/IPG instead |
-| "iSWAP not available" | Calling iSWAP commands without iSWAP hardware | Check hardware config; use available transport |
-| "Invalid labware position" | Target position not accessible to the transport hardware | Verify labware is on-deck for CO-RE gripper, or off-deck device is configured for iSWAP |
+1. Check `tip_check()` before pickup when a script may be re-run.
+2. Validate volume against `get_registered_tip_types()` before issuing commands.
+3. Say in a comment what state you assume (tips on, liquid in the channel).
+4. Validate generated scripts (`validate_script`) before running them.
 
 ---
 
-## Common Error Patterns and Solutions
+## Checklist for Generated Code
 
-### Error: "No tips loaded"
-**Cause:** Attempted to aspirate/dispense without picking up tips first.
-
-**Solution:** Add `tip_pickup()` before the pipetting command.
-
-### Error: "No liquid class set" or "Cannot dispense"
-**Cause:** Attempted to dispense without aspirating first.
-
-**Solution:** Ensure `aspirate()` is called before `dispense()`.
-
-### Error: "Volume exceeds tip capacity"
-**Cause:** Requested volume is larger than the tip's maximum capacity.
-
-**Solution:** Either use larger tips or manually split the transfer into multiple cycles (see Rule 4).
-
-### Error: "Position count mismatch"
-**Cause:** Number of positions doesn't match the number of active channels.
-
-**Solution:** Provide one position per channel, or one position for all channels to broadcast (see Rule 7).
-
-### Error: "Tips already loaded"
-**Cause:** Attempted to pick up tips when channels already have tips loaded.
-
-**Solution:** Eject current tips with `tip_eject()` before picking up new ones, or check tip state with `tip_check()`.
-
-### Error: "Labware not found"
-**Cause:** Referenced a labware ID that hasn't been added to the deck layout.
-
-**Solution:** Use `add_carrier()`, `add_plate()`, `add_tip_rack()`, etc. to add labware before referencing it.
-
-### Error: "Liquid class not found" or "Invalid liquid class for tip type"
-**Cause:** The specified liquid class doesn't exist or doesn't match the loaded tip type.
-
-**Solution:** 
-- Verify the liquid class name is correct and exists in the instrument database
-- Check that the liquid class is designed for the tip type you're using (e.g., use `Water_1000ulTip` with 1 mL tips, not 50 µL tips)
-- Query available liquid classes: `star.get_liquid_classes(tip_type=...)`
-
-### Error: Inaccurate pipetting volumes (over/under-dispensing)
-**Cause:** Using a liquid class that doesn't match the actual liquid properties (viscosity, surface tension, volatility).
-
-**Solution:** Use a liquid class specifically calibrated for your liquid type (e.g., use DMSO liquid classes for DMSO, not Water liquid classes).
-
-### Error: "CO-RE gripper cannot reach position" or "Transport hardware conflict"
-**Cause:** Attempting to use CO-RE Gripper/QCG for off-deck transport, or trying to use it while tips are loaded.
-
-**Solution:**
-- For off-deck moves or rotations: Use iSWAP/IPG instead
-- For on-deck moves with loaded tips: Either use iSWAP/IPG, or eject tips first with `tip_eject()`
-
-### Error: "Rotation not supported" or "iSWAP not available"
-**Cause:** Attempting plate rotation with CO-RE Gripper, or calling iSWAP commands when hardware is not installed.
-
-**Solution:**
-- Check instrument configuration to verify available transport hardware
-- Use iSWAP/IPG for plate rotations
-- Redesign method if required hardware is not available
+1. Every aspirate / dispense follows a pickup in the same tip lifecycle.
+2. Every dispense follows an aspirate with enough volume.
+3. Volumes fit the tip; no hardcoded tip ids.
+4. Eject only when tips are loaded.
+5. Labware is in the layout; tip counters are reset or confirmed.
+6. `liquid_class` on every aspirate, chosen with `find_liquid_classes`; settings chosen for the liquid.
+7. Position count equals channel count.
+8. MPH96 patterns are consistent.
+9. Transport: CO-RE grips on-deck, iSWAP only where needed, tips ejected first, iSWAP parked.
 
 ---
 
-## Best Practices for Robust Scripts
+## Summary
 
-1. **Always check tip state before pickup** if your script may run multiple times or has complex branching:
-   ```python
-   status = star.tip_check()
-   if not status.tips_loaded[0]:  # Channel 1
-       star.tip_pickup(positions=tip_rack["A1"], channels=[1])
-   ```
-
-2. **Validate volumes against tip capacity** before issuing commands:
-   ```python
-   def validate_volume(volume, tip_type):
-       capacities = {"50µL": 50, "300µL": 300, "1mL": 1000, "5mL": 5000}
-       if volume > capacities[tip_type]:
-           raise ValueError(f"Volume {volume}µL exceeds {tip_type} capacity")
-   ```
-
-3. **Use try-finally for tip cleanup** to avoid orphaned tips on errors:
-   ```python
-   star.tip_pickup(positions=tip_rack["A1:H1"])
-   try:
-       star.aspirate(positions=source["A1:H1"], volumes=50.0, liquid_class="Water")
-       star.dispense(positions=dest["A1:H1"], volumes=50.0)
-   finally:
-       star.tip_eject()  # Always eject, even if pipetting fails
-   ```
-
-4. **Document your liquid handling sequences** with comments explaining the state at each step:
-   ```python
-   # State: channels empty, no tips
-   star.tip_pickup(positions=tip_rack["A1:H1"])
-   # State: tips loaded on channels 1-8
-   
-   star.aspirate(positions=source["A1:H1"], volumes=100.0, liquid_class="Water")
-   # State: channels have 100µL of water
-   
-   star.dispense(positions=dest["A1:H1"], volumes=100.0)
-   # State: channels empty, tips still loaded
-   
-   star.tip_eject()
-   # State: channels empty, no tips
-   ```
-
-5. **For generated code, always validate the command sequence** before execution to catch state errors early.
-
----
-
-## For LLM Code Generators
-
-If you are an LLM generating Hamilton liquid handling scripts, **always**:
-
-1. ✅ Validate that every `aspirate`/`dispense` is preceded by `tip_pickup` in the same tip lifecycle
-2. ✅ Validate that every `dispense` is preceded by `aspirate` with sufficient volume
-3. ✅ Check that requested volumes do not exceed tip capacity
-4. ✅ Ensure `tip_eject` is only called when tips are loaded
-5. ✅ Verify labware is added to the deck before being referenced
-6. ✅ Confirm that `liquid_class` is specified on every aspirate
-7. ✅ Verify the liquid class matches the tip type being used (e.g., don't use `Water_1000ulTip` with 50 µL tips)
-8. ✅ Ensure the liquid class is appropriate for the liquid being pipetted (e.g., don't use `Water` LC for DMSO)
-9. ✅ Match position count to channel count
-10. ✅ Use consistent MPH96 patterns across pickup, aspirate, dispense, and eject
-11. ✅ Choose the correct transport hardware:
-    - Use iSWAP/IPG for off-deck moves or plate rotations
-    - CO-RE Gripper/QCG only for on-deck moves, and only when tips are NOT loaded
-12. ✅ Eject tips before using CO-RE Gripper or QCG (they share the 1 mL pipetting arm)
-
-**When in doubt, explicitly comment your assumptions about system state in the generated code.**
-
----
-
-## Summary Table
-
-| Rule | Constraint | Violation Consequence |
-|------|-----------|----------------------|
-| 1 | Tip pickup before aspirate/dispense | Runtime error: no tips loaded |
-| 2 | Aspirate before dispense | Runtime error: no liquid class set |
-| 3 | Only eject loaded tips | Runtime error: no tips to eject |
-| 4 | Volume ≤ tip capacity | Runtime error: volume exceeds capacity |
-| 5 | Liquid class required on aspirate | Runtime error: missing required parameter |
-| 6 | No mixing channel types in one command | Runtime error: invalid channel configuration |
-| 7 | Position count = channel count | Runtime error: position mismatch |
-| 8 | Consistent MPH96 patterns | Undefined behavior or wrong wells accessed |
-| 9 | Add labware to deck before use | Runtime error: labware not found |
-| 10 | Initialize tip pools before use | Runtime error: tip pool not found |
-| 11 | Liquid class must match tip type, liquid, and mode | Inaccurate volumes, runtime error, poor performance |
-| 12 | Use appropriate transport for operation | Runtime error: hardware cannot perform operation |
+| Rule | Constraint | If violated |
+|---|---|---|
+| 1 | Pickup before aspirate / dispense | No tip loaded |
+| 2 | Aspirate before dispense | Cannot dispense before aspiration |
+| 3 | Eject only loaded tips | No tip to eject |
+| 4 | Volume fits the tip | Tip type / volume error |
+| 5 | Liquid class on every aspirate; settings chosen | Missing parameter; poor accuracy |
+| 6 | One channel type per command | Invalid channel configuration |
+| 7 | Positions match channels | Position mismatch |
+| 8 | Consistent MPH96 pattern | Wrong wells |
+| 9 | Labware in the layout first | Labware not found |
+| 10 | Tip pool counter initialized | Rack transport is not possible |
+| 11 | Liquid class matches tip, mode and liquid | Tip type mismatch; inaccurate volumes |
+| 12 | Right transport hardware, tips ejected, iSWAP parked | Collision or hardware error |
 
 ---
 
 ## Document Version
 
-- **Version:** 1.1
-- **Last Updated:** 2026-09-29
-- **Applies To:** Hamilton STAR and Vantage systems via Python SDK
+- **Version:** 1.2
+- **Last Updated:** 2026-11-09
+- **Applies To:** Hamilton STAR and Vantage via the Python SDK
 - **Changelog:**
-  - v1.1: Added Rule 12 (Plate Transport Capabilities)
+  - v1.2: Examples use the SDK's call names and position selectors; tip capacities come from the installed tip types; liquid class naming and error messages match VENUS; plate transport moved to the gripper transport guide; MAD / ADC / LLD notes.
+  - v1.1: Added Rule 12 (plate transport)
   - v1.0: Initial release with Rules 1-11

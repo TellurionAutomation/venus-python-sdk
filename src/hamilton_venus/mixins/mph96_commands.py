@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from hamilton_venus.models import (
     CommandResponse,
+    HeadAspirationResponse,
     MPH96AspirateSettings,
     MPH96ClearTipSupportParameters,
     MPH96ClearTipSupportResponse,
@@ -129,8 +130,11 @@ class MPH96CommandsMixin:
         volume: float,
         liquid_class: str,
         settings: MPH96AspirateSettings | None = None,
-    ) -> CommandResponse:
-        """Aspirate liquid with the MPH96 head from the specified labware."""
+    ) -> HeadAspirationResponse:
+        """Aspirate liquid with the MPH96 head from the specified labware.
+
+        The response's ``definition`` is the full definition of the liquid class used.
+        """
         resolved_settings = settings or MPH96AspirateSettings()
         parameters = MPH96LiquidHandlingParameters(
             labware_id=labware_id,
@@ -139,13 +143,14 @@ class MPH96CommandsMixin:
             liquid_class=liquid_class,
             **resolved_settings.model_dump(),
         )
-        return self._run(
+        response = self._run(
             self._connected_instrument.venus.send_command(
                 category="Instrument",
                 action_name="mph96.aspirate",
                 parameters=parameters.model_dump(by_alias=True, exclude_none=True),
             )
         )
+        return HeadAspirationResponse.model_validate(response.model_dump(by_alias=True))
 
     def dispense_mph96(
         self,

@@ -27,7 +27,14 @@ from hamilton_venus.config import (
     load_config,
 )
 from hamilton_venus.constants import OVERRIDE_SAFETY_CHECKS
-from hamilton_venus.devices import HeaterCoolerClient, InhecoTECClient, MediaFillClient, ODTCClient, TiltModuleClient
+from hamilton_venus.devices import (
+    HeaterCoolerClient,
+    InhecoTECClient,
+    MediaFillClient,
+    ODTCClient,
+    StarCapClient,
+    TiltModuleClient,
+)
 from hamilton_venus.error_handling import (
     ALLOWED_ACTIONS,
     STANDARD_PROFILE,
@@ -42,16 +49,18 @@ from hamilton_venus.error_handling.recovery_builder import (
     resolve_per_channel_recovery,
 )
 from hamilton_venus.exceptions import (
+    DeckPositionError,
+    DeckWatchNotConfiguredError,
     HeaterCoolerError,
     InhecoTECError,
     LabwareTiltedError,
     LiquidClassMismatchError,
-    LiquidClassPushError,
     MediaFillError,
     MethodError,
     ODTCError,
     OperatorCancelledError,
     SplitWellCapacityError,
+    StarCapError,
     TiltModuleError,
     VenusApiContractError,
     VenusAuthenticationError,
@@ -62,6 +71,7 @@ from hamilton_venus.exceptions import (
     VenusError,
     VenusTimeoutError,
 )
+from hamilton_venus.layout_positions import DeckPosition, parse_layout_positions, positions_from_saved_layout
 from hamilton_venus.models import (
     ActionKind,
     AddReagentIterationResult,
@@ -144,6 +154,7 @@ from hamilton_venus.taught_locations import (
 from hamilton_venus.teaching import TeachingError, TeachWellResult
 from hamilton_venus.vantage_client import VantageClient
 from hamilton_venus.venus_client import VenusClient
+from hamilton_venus.venus_maintenance import MaintenanceError, VenusMaintenanceClient
 
 
 def recover_run_log(jsonl_path: str) -> str:
@@ -197,6 +208,9 @@ __all__ = [
     "ConnectionState",
     "CopyPlateResult",
     "CoverError",
+    "DeckPosition",
+    "DeckPositionError",
+    "DeckWatchNotConfiguredError",
     "DispenseError",
     "DispenseFlyError",
     "EasyAspirateError",
@@ -220,10 +234,10 @@ __all__ = [
     "LabwareTiltedError",
     "LastDilutionWaste",
     "LiquidClassMismatchError",
-    "LiquidClassPushError",
     "LiquidReloadPromptCallback",
     "LiquidReloadPromptContext",
     "MagPipError",
+    "MaintenanceError",
     "MediaFillClient",
     "MediaFillError",
     "MethodConfig",
@@ -253,6 +267,8 @@ __all__ = [
     "SerialDilutionSeriesResult",
     "SerialDilutionStepResult",
     "SplitWellCapacityError",
+    "StarCapClient",
+    "StarCapError",
     "StarClient",
     "StarClientConfig",
     "TaughtLocationsFile",
@@ -278,6 +294,7 @@ __all__ = [
     "VenusCommandUnsupportedError",
     "VenusConnectionError",
     "VenusError",
+    "VenusMaintenanceClient",
     "VenusTimeoutError",
     "WellOrder",
     "XLAspirateError",
@@ -299,6 +316,8 @@ __all__ = [
     "get_taught_position",
     "get_taught_positions",
     "load_config",
+    "parse_layout_positions",
+    "positions_from_saved_layout",
     "recover_run_log",
     "register_taught_offset",
     "register_taught_position",

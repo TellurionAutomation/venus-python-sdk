@@ -25,11 +25,14 @@ another driver's entries already there.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import subprocess
 import sys
 
 _IS_64BIT = sys.maxsize > 2**32
+
+_logger = logging.getLogger(__name__)
 
 #: Where a private 32-bit CPython is looked up when one is bundled with the SDK.
 _BUNDLED_PY32 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_com32_py32", "python.exe")
@@ -263,6 +266,63 @@ class InProcBackend32:
         self._obj = None
 
 
+def private_python32(shared_exe: str, name: str, tl_bin_dir: str) -> str:
+    """A private copy of the 32-bit Python at *shared_exe* for one driver, with its own
+    ``python.exe.config`` redirecting the TransportLayer assemblies to the versions in
+    *tl_bin_dir*. Returns the copy's ``python.exe``.
+
+    The .NET runtime reads binding redirects from ``<host exe>.config`` and applies them to
+    every assembly the host loads, so two drivers whose vendor folders ship different
+    TransportLayer versions (Heater Cooler 7.0.1.561, STAR Cap 7.2.1.717, ...) cannot share
+    one config: the redirect written for one makes the other fail with "Could not load file
+    or assembly ... ComLink". A driver that needs its own versions gets its own host.
+
+    The copy lives next to the shared one (``py32_<name>``), is refreshed when the shared
+    ``python.exe`` changes, and its config is rewritten every call so a vendor upgrade is
+    picked up. Raises ``OSError`` if the copy or config cannot be written.
+    """
+    import shutil
+
+    src_dir = os.path.dirname(os.path.abspath(shared_exe))
+    dst_dir = os.path.join(os.path.dirname(src_dir), f"py32_{name}")
+    dst_exe = os.path.join(dst_dir, os.path.basename(shared_exe))
+
+    def _stamp(path: str) -> tuple[int, int] | None:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        return st.st_size, int(st.st_mtime)
+
+    if _stamp(dst_exe) is None or _stamp(dst_exe) != _stamp(shared_exe):
+        tmp_dir = f"{dst_dir}.tmp{os.getpid()}"
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        # The shared config belongs to the other drivers: never copy it.
+        shutil.copytree(src_dir, tmp_dir, ignore=shutil.ignore_patterns("*.config", "__pycache__"))
+        shutil.rmtree(dst_dir, ignore_errors=True)
+        os.replace(tmp_dir, dst_dir)
+
+    redirects = transport_layer_redirects(tl_bin_dir)
+    if redirects:
+        blocks = "\n".join(_dependent_assembly_block(n, v) for n, v in redirects.items())
+        text = (
+            '<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <runtime>\n'
+            f'  {_REDIRECT_MARKER_PREFIX}{",".join(sorted(redirects))} -->\n'
+            f'  <assemblyBinding xmlns="urn:schemas-microsoft-com:asm.v1">\n{blocks}\n  </assemblyBinding>\n'
+            "  </runtime>\n</configuration>\n"
+        )
+        cfg_path = dst_exe + ".config"
+        try:
+            with open(cfg_path, encoding="utf-8") as fh:
+                unchanged = fh.read() == text
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+    return dst_exe
+
+
 def candidate_backends(
     *,
     progid: str,
@@ -271,12 +331,29 @@ def candidate_backends(
     env_vars: tuple[str, ...] = (),
     error_cls: type[Exception] = RuntimeError,
     diagnosis: str = "",
+    private_host: str | None = None,
 ) -> list[object]:
     """The backend to use for creating *progid*: in-process on 32-bit Python,
-    otherwise the 32-bit worker bridge."""
+    otherwise the 32-bit worker bridge.
+
+    *private_host* (a short name, needs *tl_bin_dir*): run the worker under a private copy of
+    the 32-bit Python with its own binding redirects (see :func:`private_python32`) instead
+    of the shared one. An interpreter chosen with one of *env_vars* is used as given.
+    """
     if not _IS_64BIT:
         return [InProcBackend32(progid, bin_dirs=bin_dirs, error_cls=error_cls, diagnosis=diagnosis)]
     py32 = find_python32(*env_vars)
+    overridden = any(os.environ.get(v, "").strip() for v in env_vars)
+    if py32 is not None and private_host and tl_bin_dir and not overridden:
+        try:
+            py32 = private_python32(py32, private_host, tl_bin_dir)
+        except OSError as exc:
+            _logger.warning(
+                "%s: could not set up a private 32-bit host (%s); using the shared one, "
+                "which may load the wrong TransportLayer version.",
+                progid,
+                exc,
+            )
     if py32 is not None:
         return [
             Bridge32Backend(

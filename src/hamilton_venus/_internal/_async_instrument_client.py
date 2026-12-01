@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
+import socket
 from contextlib import AbstractContextManager
+from dataclasses import replace
+from pathlib import PureWindowsPath
 from typing import Any, TextIO
+from urllib.parse import urlparse
 
 from hamilton_venus._internal._asyncio_compat import _wait_with_timeout
 from hamilton_venus._internal._auth import _AccessTokenProvider
+from hamilton_venus._internal._deckwatch_error_clips import CameraFilter, DeckWatchErrorClipExporter
 from hamilton_venus._internal._error_classifier import ErrorClassifier
 from hamilton_venus._internal._error_profile_resolver import ErrorProfileResolver, OperatorEscalationCallback
-from hamilton_venus._internal._liquid_class_sync import _LiquidClassSync, liquid_class_names_in
+from hamilton_venus._internal._liquid_class_names import liquid_class_names_in
 from hamilton_venus._internal._method_file_manager import MethodFileManager
 from hamilton_venus._internal._run_log import RunLog
-from hamilton_venus._internal._sdk_paths import get_sdk_executor_hsl_path, get_sdk_liquid_class_path
 from hamilton_venus._internal._signalr_listener import _SignalRListener
-from hamilton_venus.config import RunLogConfig, SdkConfig, load_config
+from hamilton_venus.config import RunLogConfig, SdkConfig, load_config, resolve_base_url
 from hamilton_venus.error_handling import STANDARD_PROFILE
 from hamilton_venus.error_handling.profile import ErrorProfile
 from hamilton_venus.exceptions import (
@@ -24,6 +29,7 @@ from hamilton_venus.exceptions import (
     MethodError,
     VenusAuthenticationError,
     VenusCommandAbortedError,
+    VenusCommandFailedError,
     VenusTimeoutError,
 )
 from hamilton_venus.liquid_class_library import (
@@ -34,8 +40,9 @@ from hamilton_venus.liquid_class_library import (
     parse_tip_types,
 )
 from hamilton_venus.models import (
-    CommandResponse,
     ConnectionState,
+    DeckGetSavedParameters,
+    DeckSetSavedParameters,
     ErrorData,
     ExecutorEvent,
     InstrumentErrorHandled,
@@ -43,6 +50,7 @@ from hamilton_venus.models import (
     ProgressChangedEvent,
     RunState,
     RuntimeStatusEvent,
+    SavedDeckResponse,
 )
 from hamilton_venus.tip_reach import assess_tip_reach, container_depth, lowest_tip_heights, rack_tip_type
 from hamilton_venus.venus_client import VenusClient
@@ -56,6 +64,25 @@ _AUTH_MODE_NONE = "none"
 # This key persists across client instances so users can always identify and
 # recover handlers even if the SDK client wasn't properly cleaned up.
 _ERROR_HANDLER_KEY = "hamiltonvenussdk"
+# The executor method the SDK installs on the VENUS PC, under <SDK>\Method.
+_EXECUTOR_FILE_NAME = "VENUS_SDK_Executor.hsl"
+
+
+def is_local_venus_url(base_url: str) -> bool:
+    """True when *base_url* points at the VENUS on this PC (loopback or this machine's own name).
+
+    Only then can the SDK write a per-session copy of the executor under its own name (see
+    :class:`MethodFileManager`); a VENUS on another PC is loaded as installed.
+    """
+    host = (urlparse(base_url).hostname or "").lower()
+    if not host or host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        pass
+    own = {socket.gethostname().lower(), socket.getfqdn().lower()}
+    return host in own
 
 #: Run-message channels cleared before the executor method starts: what an earlier run
 #: may have left that the new run could mistake for its own (see _reset_run_message_channels).
@@ -103,6 +130,9 @@ class _AsyncInstrumentClient:
         error_profile: ErrorProfile | None = None,
         on_operator_error_escalation: OperatorEscalationCallback | None = None,
         instrument_type: InstrumentType = InstrumentType.STAR,
+        deckwatch_error_clips: bool | None = None,
+        deckwatch_camera_filter: CameraFilter | None = None,
+        deckwatch_clip_viewer: bool | None = None,
     ) -> None:
         self._config = config or load_config()
         self._simulate = simulate
@@ -122,18 +152,13 @@ class _AsyncInstrumentClient:
         self._listener = _SignalRListener(
             base_url=self._config.base_url,
         )
-        # The method does not import liquid classes itself; custom ones a command uses
-        # are pushed first (once per session, and again after their JSON changes).
-        self._liquid_class_sync = _LiquidClassSync(
-            get_sdk_liquid_class_path(),
+        # What each liquid class applies to (device, tip, liquid, mode), read from VENUS's
+        # database, for the device check before pipetting commands and for find_liquid_classes.
+        self._liquid_class_library = LiquidClassLibrary(
             instrument_type.value.upper(),
-            self._push_liquid_classes,
-        )
-        # What each liquid class applies to (device, tip, liquid, mode), for the device check
-        # before pipetting commands and for find_liquid_classes.
-        self._liquid_class_library = LiquidClassLibrary(get_sdk_liquid_class_path(), instrument_type.value.upper())
-        self._other_instrument_library = LiquidClassLibrary(
-            get_sdk_liquid_class_path(), "STAR" if instrument_type.value.upper() == "VANTAGE" else "VANTAGE"
+            self._list_liquid_class_names,
+            self._fetch_liquid_classes,
+            self._list_liquid_class_definitions,
         )
         # Tip reach check: which tip type each channel holds ((device, channel) -> tip type id;
         # channel 0 stands for the whole 96 head), and per-session caches of what it needs.
@@ -156,12 +181,20 @@ class _AsyncInstrumentClient:
             self._listener.set_run_log_config(rl_config)
 
         self._status_event = asyncio.Event()
-        self._seen_events: dict[ExecutorEvent, RuntimeStatusEvent] = {}
         self._method_file_manager = MethodFileManager()
+        self._local_venus = is_local_venus_url(self._config.base_url)
+        self._seen_events: dict[ExecutorEvent, RuntimeStatusEvent] = {}
         # Stable across start/stop cycles — the same key is reused so
         # VENUS always identifies this client instance as the registered handler.
         self._error_handler_key: str = _ERROR_HANDLER_KEY
         self._error_handler_registered = False
+
+        self._deckwatch_error_clips = DeckWatchErrorClipExporter(
+            self._venus,
+            mode=deckwatch_error_clips,
+            camera_filter=deckwatch_camera_filter,
+            viewer=deckwatch_clip_viewer,
+        )
 
         dispatcher = self._venus._command_dispatcher
         self._error_resolver: ErrorProfileResolver = ErrorProfileResolver(
@@ -171,6 +204,7 @@ class _AsyncInstrumentClient:
             classifier=ErrorClassifier(),
             error_handler_key=self._error_handler_key,
             on_operator_error_escalation=on_operator_error_escalation,
+            on_operator_involved=self._deckwatch_error_clips.on_operator_involved,
         )
         _logger.info(
             "_AsyncInstrumentClient init: operator escalation callback provided=%s",
@@ -259,6 +293,11 @@ class _AsyncInstrumentClient:
         return self._venus
 
     @property
+    def deckwatch_error_clips(self) -> DeckWatchErrorClipExporter:
+        """The SDK-side DeckWatch error clip exporter."""
+        return self._deckwatch_error_clips
+
+    @property
     def error_resolver(self) -> ErrorProfileResolver:
         """The active error-profile resolver used for instrument error handling."""
         return self._error_resolver
@@ -269,31 +308,69 @@ class _AsyncInstrumentClient:
         return self._listener.state
 
     @property
-    def liquid_class_sync(self) -> _LiquidClassSync:
-        """This session's record of the custom liquid classes pushed to VENUS."""
-        return self._liquid_class_sync
-
-    @property
     def liquid_class_library(self) -> LiquidClassLibrary:
-        """This instrument's local liquid class library (what each class applies to)."""
+        """The connected VENUS's liquid classes (what each class applies to)."""
         return self._liquid_class_library
 
-    async def _push_liquid_classes(self, names: list[str]) -> CommandResponse:
-        return await self._venus.send_command(
-            category="System",
-            action_name="liquidClass.pushLiquidClasses",
-            parameters={"names": names},
+    async def _list_liquid_class_names(self, filters: dict[str, int]) -> list[str]:
+        parameters = {"tipType": -1, "device": -1, "dispenseMode": -1, "isOriginal": -1, "hasTadmEnabled": -1}
+        parameters.update(filters)
+        response = await self._venus.send_command(
+            category="System", action_name="liquidClass.getLiquidClasses", parameters=parameters
         )
+        params = response.return_parameters if isinstance(response.return_parameters, dict) else {}
+        return [str(name) for name in params.get("liquidClassNames") or []]
+
+    async def _list_liquid_class_definitions(self, filters: dict[str, int]) -> list[dict[str, Any]]:
+        parameters = {"tipType": -1, "device": -1, "dispenseMode": -1, "isOriginal": -1, "hasTadmEnabled": -1}
+        parameters.update(filters)
+        response = await self._venus.send_command(
+            category="System", action_name="liquidClass.getLiquidClassDefinitions", parameters=parameters
+        )
+        params = response.return_parameters if isinstance(response.return_parameters, dict) else {}
+        return [d for d in params.get("definitions") or [] if isinstance(d, dict)]
+
+    async def _fetch_liquid_classes(self, names: list[str]) -> dict[str, dict[str, Any] | None]:
+        found: dict[str, dict[str, Any] | None] = {}
+        for name in names:
+            try:
+                response = await self._venus.send_command(
+                    category="System", action_name="liquidClass.getLiquidClass", parameters={"name": name}
+                )
+            except VenusCommandFailedError:
+                _logger.debug("Could not read liquid class %r from VENUS", name, exc_info=True)
+                continue
+            params = response.return_parameters if isinstance(response.return_parameters, dict) else {}
+            definition = params.get("definition")
+            # VENUS answers an unknown name with success and no definition.
+            found[name] = definition if isinstance(definition, dict) and definition else None
+        return found
 
     async def _before_command(self, category: str, action_name: str, parameters: dict[str, Any]) -> None:
         names = liquid_class_names_in(parameters)
         if names:
-            self._check_liquid_class_devices(action_name, names)
-            await self._liquid_class_sync.ensure(names)
+            if action_name.rsplit(".", 1)[-1] == "aspirate":
+                # Before the device check: reading a class can export it over its JSON file,
+                # which would overwrite an edit that has not been imported yet.
+                await self._push_aspirate_liquid_classes(list(dict.fromkeys(names)))
+            await self._check_liquid_class_devices(action_name, names)
         try:
             await self._track_tips_and_check_reach(action_name, parameters)
         except Exception:  # a failed check must never stop the command itself
             _logger.debug("Tip reach check skipped for %s", action_name, exc_info=True)
+
+    async def _push_aspirate_liquid_classes(self, names: list[str]) -> None:
+        """Have VENUS import the classes an aspirate is about to use, on every aspirate.
+
+        A failed push only warns: the aspirate is still sent, and VENUS reports it if it
+        cannot use a class.
+        """
+        try:
+            await self._venus.send_command(
+                category="System", action_name="liquidClass.pushLiquidClasses", parameters={"names": names}
+            )
+        except Exception as exc:
+            self._warn(f"Could not push liquid class(es) {', '.join(names)} to VENUS: {exc}", {"names": names})
 
     # -- tip reach ---------------------------------------------------------------
 
@@ -403,24 +480,15 @@ class _AsyncInstrumentClient:
                 self._warn(reach.message, {"action": action_name, "labware": reach.labware,
                                            "tipType": tip_type, "channelInsideMm": reach.channel_inside_mm})
 
-    def _check_liquid_class_devices(self, action_name: str, names: list[str]) -> None:
+    async def _check_liquid_class_devices(self, action_name: str, names: list[str]) -> None:
         """Refuse a pipetting command whose liquid class is for another pipetting device (a
-        MagPip class on the 1 mL channels, a 1 mL class on the 96 head, ...) or only exists in
-        the other instrument's library. Classes not in the local library are left to VENUS."""
+        MagPip class on the 1 mL channels, a 1 mL class on the 96 head, ...). Classes VENUS
+        has no definition for are left to VENUS."""
         device = device_for_action(action_name)
-        if device is None or not self._liquid_class_library.available:
+        if device is None:
             return
-        for name in dict.fromkeys(names):
-            info = self._liquid_class_library.get(name)
-            if info is None:
-                if self._other_instrument_library.get(name) is not None:
-                    raise LiquidClassMismatchError(
-                        f"Liquid class {name!r} is a {self._other_instrument_library.instrument_folder} class; "
-                        f"this is a {self._liquid_class_library.instrument_folder}. "
-                        "Use find_liquid_classes to pick one for this instrument. The command was not sent."
-                    )
-                continue
-            if info.pipetting_device and info.pipetting_device != device:
+        for name, info in (await self._liquid_class_library.get_many(names)).items():
+            if info is not None and info.pipetting_device and info.pipetting_device != device:
                 class_device = DEVICE_LABELS.get(info.pipetting_device, info.pipetting_device)
                 raise LiquidClassMismatchError(
                     f"Liquid class {name!r} is for the {class_device}, "
@@ -447,7 +515,8 @@ class _AsyncInstrumentClient:
         2. Starts the SignalR listener and waits for ``CONNECTED`` state.
         3. Sets VENUS's system-wide simulation mode to the *simulate* flag (so
            the instrument or the firmware simulator answers accordingly), loads
-           the method from the fixed SDK install location with the same flag,
+           the executor from the SDK install on the VENUS PC (see
+           :meth:`_executor_path`) with the same flag,
            waits for ``ExecutorEvent.INITIALIZED``, clears the ``ready`` /
            ``action`` / ``action-response`` channels an earlier run may have left,
            then starts it.
@@ -479,7 +548,7 @@ class _AsyncInstrumentClient:
                 raise VenusTimeoutError(f"SignalR connection did not reach CONNECTED state within {timeout}s") from exc
             _logger.info("_AsyncInstrumentClient connected to %s", self._config.base_url)
 
-            method_path = str(get_sdk_executor_hsl_path())
+            method_path = await self._executor_path()
             await self._cleanup_stale_method()
             self._seen_events.clear()
             # Any ABORTED/TERMINATED event received during stale cleanup must
@@ -498,10 +567,11 @@ class _AsyncInstrumentClient:
                     detail,
                 )
                 _logger.debug("Error handler registration failed", exc_info=True)
-            method_path = self._method_file_manager.prepare(
-                method_path,
-                self._config.method.method_display_name,
-            )
+            if self._local_venus:
+                # Own copy of the executor, so each session shows under its own name in run
+                # control and run history (and the MCP run tracking can match it). A VENUS on
+                # another PC can't be given a copy: its runs all show as the installed executor.
+                method_path = self._method_file_manager.prepare(method_path, self._config.method.method_display_name)
             # The simulate flag on load_method only sets how VENUS executes the
             # method; the system-wide setting picks the device it talks to (the
             # instrument or the firmware simulator), so set both to match.
@@ -527,9 +597,18 @@ class _AsyncInstrumentClient:
 
             await self._wait_for_ready(stale_message_id=stale_ready_id)
 
+            run_data: dict[str, Any] = {}
+            try:
+                run_data = await self._venus.get_current_run_data()
+            except Exception:
+                _logger.warning("Failed to fetch VENUS current run data", exc_info=True)
+            await self._deckwatch_error_clips.configure()
+            self._deckwatch_error_clips.set_run(
+                str(run_data.get("methodName") or ""), str(run_data.get("runGuid") or "")
+            )
+
             if self._run_log is not None:
                 try:
-                    run_data = await self._venus.get_current_run_data()
                     run_guid = str(run_data.get("runGuid") or "")
                     method_name = str(run_data.get("methodName") or "")
                     if run_guid:
@@ -548,6 +627,8 @@ class _AsyncInstrumentClient:
                     )
 
             if deck_name:
+                if not self._local_venus:
+                    await self._copy_local_deck_to_remote(deck_name)
                 _logger.info("Loading saved deck: %s", deck_name)
                 await self._venus.send_command(
                     category="Deck Layout",
@@ -572,6 +653,52 @@ class _AsyncInstrumentClient:
             if listener_started:
                 await self._listener.stop()
             raise
+
+    async def _copy_local_deck_to_remote(self, deck_name: str) -> None:
+        """Write the layout *deck_name* saved on this PC to the remote VENUS, replacing one of that name.
+
+        Lets ``StarClient(base_url=remote, deck_name="MyDeck")`` run a layout built on this PC
+        with no code to copy it. When this PC has no such layout (or no VENUS to read it from),
+        nothing is copied and the remote's own layout of that name is loaded.
+        """
+        local = _AsyncInstrumentClient(
+            replace(self._config, base_url=resolve_base_url("localhost")),
+            simulate=self._simulate,
+            instrument_type=self._instrument_type,
+            deckwatch_error_clips=False,
+        )
+        layout: dict[str, Any] | None = None
+        try:
+            await local.start(auto_connect=False)
+            response = await local._venus.send_command(
+                category="Deck Layout",
+                action_name="deck.getSavedDeck",
+                parameters=DeckGetSavedParameters(layout_name=deck_name).model_dump(by_alias=True),
+            )
+            result = SavedDeckResponse.model_validate(response.model_dump(by_alias=True))
+            layout = result.return_parameters.model_dump(by_alias=True)
+        except Exception as exc:
+            _logger.warning(
+                "Could not read saved deck %r from this PC (%s); loading the one on %s as it is",
+                deck_name, exc, self._config.base_url,
+            )
+        finally:
+            try:
+                await local.stop()
+            except Exception:
+                _logger.debug("Stopping the local VENUS session after reading %r failed", deck_name, exc_info=True)
+        if not layout or not layout.get("Layout"):
+            if layout is not None:
+                _logger.warning(
+                    "Saved deck %r on this PC has no layout; loading the one on %s", deck_name, self._config.base_url
+                )
+            return
+        _logger.info("Copying saved deck %r from this PC to %s (overwriting)", deck_name, self._config.base_url)
+        await self._venus.send_command(
+            category="Deck Layout",
+            action_name="deck.setSavedDeck",
+            parameters=DeckSetSavedParameters(layout_name=deck_name, overwrite=True, sections=layout).wire(),
+        )
 
     async def _inject_instrument_type(self) -> None:
         """Push the instrument type into the loaded method as a variable.
@@ -646,6 +773,24 @@ class _AsyncInstrumentClient:
             _logger.debug("Injected bearerToken into method variables")
         except Exception:
             _logger.warning("Failed to inject bearerToken into method variables", exc_info=True)
+
+    async def _executor_path(self) -> str:
+        """The executor ``.hsl`` on the VENUS PC, which may not be this one.
+
+        VENUS loads a method by a path on its own disk, so the path comes from VENUS
+        (``system/paths``), never from this machine's registry: the SDK is installed
+        beside VENUS's ``Bin`` folder, as ``SDK\\Method\\VENUS_SDK_Executor.hsl``. The
+        executor is loaded as installed when VENUS is on another PC, because a client there
+        can't write a per-session copy; for a VENUS on this PC the copy is made from this path.
+        """
+        paths = await self._venus.get_system_paths()
+        bin_path = next((v for k, v in paths.items() if k.lower() == "bin" and v.strip()), None)
+        if bin_path is None:
+            raise MethodError(
+                f"VENUS at {self._config.base_url} reported no Bin folder in system/paths, "
+                "so the SDK executor can't be located"
+            )
+        return str(PureWindowsPath(bin_path.strip()).parent / "SDK" / "Method" / _EXECUTOR_FILE_NAME)
 
     async def _cleanup_stale_method(self) -> None:
         """Abort and unload any method left over from a previous session."""
@@ -722,6 +867,10 @@ class _AsyncInstrumentClient:
 
         await self._venus._command_dispatcher.stop_communication_worker()
         await self._listener.stop()
+        try:
+            await self._deckwatch_error_clips.drain()
+        except Exception:
+            _logger.warning("DeckWatch error clips: waiting for pending exports failed", exc_info=True)
         await self._venus.aclose()
         if self._trace_handler is not None:
             _trace_logger.removeHandler(self._trace_handler)
@@ -811,6 +960,10 @@ class _AsyncInstrumentClient:
         _logger.debug("Progress: %.1f%% — %s", event.progress_percentage, event.method_name)
 
     async def _on_instrument_error(self, error: ErrorData) -> None:
+        try:
+            self._deckwatch_error_clips.on_instrument_error(error)
+        except Exception:
+            _logger.warning("DeckWatch error clips: scheduling failed for uuid=%s", error.uuid, exc_info=True)
         await self._error_resolver.on_instrument_error(error)
 
     async def _on_instrument_error_notification(self, notification: str) -> None:
@@ -818,6 +971,7 @@ class _AsyncInstrumentClient:
         await self._error_resolver.on_instrument_error_notification(notification)
 
     async def _on_device_error_handled(self, handled: InstrumentErrorHandled) -> None:
+        self._deckwatch_error_clips.on_error_resolved(handled.uuid)
         await self._error_resolver.on_device_error_handled(handled)
 
     async def _on_runtime_trace(self, arguments: list[Any]) -> None:

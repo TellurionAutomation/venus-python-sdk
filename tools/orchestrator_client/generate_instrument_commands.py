@@ -30,11 +30,13 @@ from pathlib import Path
 from typing import Any
 
 from hamilton_venus.models import InstrumentType
+from hamilton_venus.standalone_devices import STANDALONE_DEVICES
 from hamilton_venus_mcp.catalog import (
     CATALOG_BY_INSTRUMENT,
     CommandSpec,
     ParamInfo,
     _annotation_name,
+    _build_catalog,
     _json_schema_for,
 )
 
@@ -68,6 +70,12 @@ def _merge_catalogs() -> dict[str, tuple[CommandSpec, set[InstrumentType]]]:
         for name, spec in catalog.items():
             _, present = merged.get(name, (spec, set()))
             merged[name] = (spec, present | {instrument_type})
+    # The spoke's catalog leaves out a device whose vendor driver isn't installed on the PC it runs
+    # on. The orchestrator drives remote spokes, which may have it, and this file must not depend on
+    # the PC that generates it, so every registered device is included.
+    for device in STANDALONE_DEVICES:
+        for name, spec in _build_catalog(device.client_cls, InstrumentType.STAR).items():
+            merged.setdefault(name, (spec, set(CATALOG_BY_INSTRUMENT)))
     return merged
 
 

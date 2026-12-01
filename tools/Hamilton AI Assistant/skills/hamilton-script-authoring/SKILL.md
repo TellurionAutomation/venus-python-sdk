@@ -15,8 +15,7 @@ A script is plain Python that opens a `StarClient` / `VantageClient`, builds the
 4. **Deck:** carriers first (`add_carrier(..., labware_id="TipCarrier")`), then labware on them with your own names (`plate_id=`, `labware_id=`, `tip_pool=`). Or load a saved layout with `StarClient(deck_name=...)`.
 5. **Tip counters** in the script itself, after the last tip rack: `if star.simulate:` reset, `else:` show the tip counters (see the template). Never rely on a counter reset in an earlier session. Nested tip racks: `add_ntr(..., stack=N)`, after asking the user whether they have single racks or stacks. See `hamilton-tip-counter-setup`.
 6. **Liquid class:** ask the user what the liquid is when they haven't said (aqueous buffer, viscous, foaming, volatile, ...), then call `find_liquid_classes(liquid, dispense_mode=..., volume=..., tip_pool=...)` in the script and use `candidates[0].name`. Never hard-code a class name. Judge a candidate by its `summary` (device, tip type, volume range, liquid, mode) and its aspirate / dispense numbers (flow rate, blow-out, air transport ...), never by its name: `1000ul` in a 96-head class name is the head, not the tip. `liquid_match: fallback` is about the liquid, not the tip. The 96 head's dispense uses the class it aspirated with.
-7. **Steps:** `tip_pickup` → `aspirate` → `dispense` → `tip_eject`, with `tip_eject` in `finally` so a failed step doesn't leave tips on, except after a VENUS abort (below). Or a compound command (`add_reagent`, `replicate_samples`, `serial_dilution_by_volume`, ...) when it fits the job.
-   **A VENUS abort cannot be cleaned up after.** When the operator aborts from the VENUS error dialog, the command raises `VenusCommandAbortedError` and the SDK has already stopped the client. A `finally: tip_eject()` then raises `RuntimeError("Client is not started...")`, hides the abort, and the tips stay on the channels (remove them by hand or at the next initialization). There is no supported way to eject after an abort. Don't call the client in `finally` once it was aborted: set a flag in `except VenusCommandAbortedError` and skip the eject (the template does this). Tell the user the tips are still on.
+7. **Steps:** `tip_pickup` → `aspirate` → `dispense` → `tip_eject`. Or a compound command (`add_reagent`, `replicate_samples`, `serial_dilution_by_volume`, ...) when it fits the job.
 8. **`print`** progress lines: they show up in `get_run_events` as `stdout`.
 
 **Settings, always.** Every aspirate and dispense gets a settings object built at the top for this liquid and labware, passed as `settings=`: `AspirateSettings` / `DispenseSettings` for the channels, `MPH96AspirateSettings` / `MPH96DispenseSettings` for the 96 head. The defaults (LLD off, 5 mm fixed height, no mixing) are a placeholder, not a choice. Decide and state:
@@ -33,7 +32,7 @@ Tell the user which liquid class and settings you chose and why. The validator w
 
 Before handing over or running a script, check:
 
-- [ ] Carriers and labware fit together and stay under 145 mm (`hamilton-labware-compatibility`).
+- [ ] Carriers and labware fit together and stay under the 140 mm clearance limit (`hamilton-labware-compatibility`).
 - [ ] Every command in order, volumes within tip capacity, channel and position counts match (`hamilton-liquid-handling-rules`).
 - [ ] Tip counters reset (simulation) or shown (instrument) in the script, after the last tip rack (W035).
 - [ ] Every aspirate and dispense has settings chosen for the liquid and labware (W036); liquid following only with LLD on (W037).
@@ -47,7 +46,7 @@ Before handing over or running a script, check:
 
 `run_script` runs the script on the spoke with nobody at its console, so the validator refuses:
 
-- **GUI or console input:** `tkinter`, `input()` (V012). For live tip counters use `tip_pool_show_tip_counters`: VENUS shows its own dialog on the instrument PC.
+- **GUI or console input:** `tkinter`, `input()` (V012). For live tip counters use `tip_pool_show_tip_counters`: VENUS shows its own dialog on the instrument PC. Stop if `return_parameters.cancel_selected` is `True`.
 - **Unsafe modules and calls:** `subprocess`, `socket`, `requests`, `eval`/`exec`, deleting files, ... (V010, V011).
 
 A script meant only for the Script Manager may use dialogs. Say so in its docstring, and don't send it to `run_script`.
@@ -64,6 +63,6 @@ A script meant only for the Script Manager may use dialogs. Say so in its docstr
 
 ## Where to look for more
 
-- [reference/example_scripts.md](reference/example_scripts.md): what each script in the SDK's `example_scripts/` folder shows. Read the closest one before writing something new.
+- [reference/example_scripts.md](reference/example_scripts.md): what each script in the SDK's `example_scripts/` folder shows (`star/`, `vantage/` and `devices/` subfolders). Read the closest one for the instrument in hand before writing something new.
 - SDK docs through `list_sdk_docs` / `read_sdk_doc`: `examples/liquid_handling.md`, `examples/compound-commands/*`, `examples/position_and_well_selection.md`, `error_handling.md`, `examples/advanced/run_log.md`.
 - `describe_sdk_command(name)` for any command's exact parameters.

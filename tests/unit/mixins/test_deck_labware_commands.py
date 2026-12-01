@@ -176,7 +176,7 @@ class TestDeckLabwareCommands:
             )
 
         assert result.success is True
-        star.venus.send_command.assert_awaited_once_with(
+        star.venus.send_command.assert_awaited_with(
             category="Deck Layout",
             action_name="labware.addTipRack",
             parameters={
@@ -184,6 +184,7 @@ class TestDeckLabwareCommands:
                 "labwareDefinition": "ST_L",
                 "carrier": "Carrier1",
                 "site": "1",
+                "labwareName": "st_l_0001",
             },
         )
 
@@ -198,13 +199,42 @@ class TestDeckLabwareCommands:
             )
 
         assert result.success is True
-        star.venus.send_command.assert_awaited_once_with(
+        star.venus.send_command.assert_awaited_with(
             category="Deck Layout",
             action_name="labware.addTipRack",
             parameters={
                 "labwareDefinition": "ST_L",
                 "carrier": "Carrier1",
                 "site": "1",
+                "labwareName": "st_l_0001",
+            },
+        )
+
+    def test_deck_add_tip_rack_default_name_skips_names_in_use(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            side_effect=[
+                CommandResponse(
+                    return_status="Success",
+                    return_code=0,
+                    return_parameters={"tipRacksAdded": ["st_l_0001", "ST_L_0002"]},
+                ),
+                CommandResponse(return_status="Success", return_code=0, return_parameters={}),
+            ]
+        )
+
+        with StarClient(config) as client:
+            client.add_tip_rack(labware_definition="ST_L", carrier_id="Carrier1", site="3", tip_pool="Other")
+
+        star.venus.send_command.assert_awaited_with(
+            category="Deck Layout",
+            action_name="labware.addTipRack",
+            parameters={
+                "tipPool": "Other",
+                "labwareDefinition": "ST_L",
+                "carrier": "Carrier1",
+                "site": "3",
+                "labwareName": "st_l_0003",
             },
         )
 
@@ -245,7 +275,7 @@ class TestDeckLabwareCommands:
             )
 
         assert result.success is True
-        star.venus.send_command.assert_awaited_once_with(
+        star.venus.send_command.assert_awaited_with(
             category="Deck Layout",
             action_name="labware.addTipBox",
             parameters={
@@ -253,6 +283,35 @@ class TestDeckLabwareCommands:
                 "labwareDefinition": "ST_L",
                 "carrier": "Carrier1",
                 "site": "5",
+                "labwareName": "st_l_0001",
+            },
+        )
+
+    def test_deck_add_tip_box_default_name_skips_names_in_use(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            side_effect=[
+                CommandResponse(
+                    return_status="Success",
+                    return_code=0,
+                    return_parameters={"tipRacksAdded": ["st_l_0001"]},
+                ),
+                CommandResponse(return_status="Success", return_code=0, return_parameters={}),
+            ]
+        )
+
+        with StarClient(config) as client:
+            client.add_tip_box(labware_definition="ST_L", carrier_id="Carrier1", site="2", tip_pool="Other")
+
+        star.venus.send_command.assert_awaited_with(
+            category="Deck Layout",
+            action_name="labware.addTipBox",
+            parameters={
+                "tipPool": "Other",
+                "labwareDefinition": "ST_L",
+                "carrier": "Carrier1",
+                "site": "2",
+                "labwareName": "st_l_0002",
             },
         )
 

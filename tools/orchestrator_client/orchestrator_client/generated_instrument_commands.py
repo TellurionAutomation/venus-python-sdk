@@ -601,7 +601,8 @@ class _GeneratedCommands:
 
     def detect_liquid_level_magpip(self, *, positions: Any, channels: list[int] | None = None, capacitive_lld: Literal[0, 1, 2, 3, 4, 5] = 1, pressure_lld: Literal[0, 1, 2, 3, 4, 5] = 0, well_order: Literal['col-asc', 'col-desc', 'row-asc', 'row-desc', 'custom'] = 'col-asc') -> Any:
         """Detect liquid level with the MagPip channels. See
-        :meth:`ChannelCommandsMixin.detect_liquid_level <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.detect_liquid_level>`.
+        :meth:`ChannelCommandsMixin.detect_liquid_level
+        <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.detect_liquid_level>`.
 
         Vantage only -- not available on STAR.
 
@@ -662,7 +663,8 @@ class _GeneratedCommands:
 
     def move_axis_magpip(self, *, channels: list[int] | int, x: float | None = None, y: float | list[float] | None = None, z: float | list[float] | None = None, safety_bypass_token: str | None = None) -> Any:
         """Move MagPip channels directly to absolute X/Y/Z coordinates. See
-        :meth:`ChannelCommandsMixin.move_axis <hamilton_venus.mixins.channel_commands._ChannelCommandsBase.move_axis>`.
+        :meth:`ChannelCommandsMixin.move_axis
+        <hamilton_venus.mixins.channel_commands._ChannelCommandsBase.move_axis>`.
 
         Vantage only -- not available on STAR.
         """
@@ -690,7 +692,8 @@ class _GeneratedCommands:
 
     def tip_eject_magpip(self, *, channels: list[int] | None = None, eject_mode: Literal['waste', 'return', 'positions', 'tipPool'] = 'waste', positions: Any = None, well_order: Literal['col-asc', 'col-desc', 'row-asc', 'row-desc', 'custom'] = 'col-asc', tip_pool: str | None = None) -> Any:
         """Eject tips from the MagPip channels. See
-        :meth:`ChannelCommandsMixin.tip_eject <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.tip_eject>`.
+        :meth:`ChannelCommandsMixin.tip_eject
+        <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.tip_eject>`.
 
         Vantage only -- not available on STAR.
 
@@ -700,7 +703,8 @@ class _GeneratedCommands:
 
     def tip_pickup_magpip(self, *, channels: list[int] | None = None, positions: Any = None, well_order: Literal['col-asc', 'col-desc', 'row-asc', 'row-desc', 'custom'] = 'col-asc', tip_pool: str | None = None, optimized_pickup: bool = True) -> Any:
         """Pick up tips on the MagPip channels. See
-        :meth:`ChannelCommandsMixin.tip_pickup <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.tip_pickup>`.
+        :meth:`ChannelCommandsMixin.tip_pickup
+        <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.tip_pickup>`.
 
         Vantage only -- not available on STAR.
 
@@ -754,6 +758,16 @@ class _GeneratedCommands:
         """Delete a previously saved deck layout by name."""
         return self.call("deck_delete_saved", deck_name=deck_name)
 
+    def deck_get_current_layout(self) -> Any:
+        """Return the layout of the deck as it is now, in the same JSON as :meth:`deck_get_saved_layout`.
+
+        Carriers and labware added while the session runs (``add_carrier``, ``add_plate``, ...) are
+        included, so a deck built in a script can be read back, saved elsewhere with
+        :meth:`deck_set_saved_layout`, or used for :meth:`get_deck_positions`. Needs the
+        instrument connected.
+        """
+        return self.call("deck_get_current_layout")
+
     def deck_get_previous(self) -> Any:
         """Check whether a previous deck layout is available to restore."""
         return self.call("deck_get_previous")
@@ -766,6 +780,18 @@ class _GeneratedCommands:
         """Return the list of saved deck layout names."""
         return self.call("deck_get_saved")
 
+    def deck_get_saved_layout(self, *, layout_name: str) -> Any:
+        """Return the full JSON of a saved deck layout, as stored on the VENUS PC.
+
+        The sections are ``Layout``, ``Carriers``, ``Racks``, ``Lids``, ``Containers``,
+        ``LayoutTracking``, ``CarrierTracking``, ``TipCounterTracking``, ``ToolTracking``,
+        ``TipSupportTracking``, ``ModelManifest`` and ``TaughtLocations``. Works before
+        connecting and against a VENUS on another PC, so a layout can be copied from one
+        VENUS to another with :meth:`deck_set_saved_layout`. Use :meth:`deck_get_saved` for
+        the names.
+        """
+        return self.call("deck_get_saved_layout", layout_name=layout_name)
+
     def deck_import(self, *, path: str) -> Any:
         """Import a deck layout from a ``.lay`` file path.
 
@@ -775,6 +801,15 @@ class _GeneratedCommands:
         so the instrument must already be connected -- it is a lifecycle
         step 4 operation, unlike :meth:`deck_load` (step 2), which loads a
         saved-by-name layout and can run before connecting.
+
+        The labware the layout places on carrier sites is not added, but its names are kept as
+        deck positions: :meth:`get_deck_position` gives the carrier and site a name such as
+        ``FRAG_96_1`` refers to. They are read from the file as VENUS serves it over its Web API
+        (``files/asset``), so VENUS may run on another PC; *path* is a path on the VENUS PC. If
+        the file cannot be fetched or read for them (see
+        :func:`~hamilton_venus.layout_positions.parse_layout_positions`), the import still
+        stands and :meth:`get_deck_position` reports why. Each position also carries the lid
+        the layout covers it with (``lid_name`` / ``lid_file``), or ``None`` when uncovered.
 
         Returns the list of added carriers in ``return_parameters.carriers_added``.
         """
@@ -795,6 +830,85 @@ class _GeneratedCommands:
     def deck_save(self, *, deck_name: str, overwrite: bool = False) -> Any:
         """Save the current deck layout with the specified name."""
         return self.call("deck_save", deck_name=deck_name, overwrite=overwrite)
+
+    def deck_set_saved_layout(self, *, layout_name: str, layout: dict[str, Any], overwrite: bool = False) -> Any:
+        """Write a full saved deck layout under *layout_name* on the connected VENUS.
+
+        *layout* has the sections :meth:`deck_get_saved_layout` returns. Build and test a deck
+        locally, read it with ``deck_get_saved_layout``, then push it to a VENUS on another PC
+        with this and load it there with :meth:`deck_load`. An existing layout of that name is
+        refused unless ``overwrite=True``.
+
+        ``layout["Layout"]`` is required and cannot be empty: it is the deck layout (the
+        converted ``.lay``: ``fileVersion`` and ``dataDefs``) the other sections belong to, and
+        VENUS saves nothing usable without it.
+
+        Raises:
+            ValueError: *layout* has no ``Layout`` section, or it is empty.
+        """
+        return self.call("deck_set_saved_layout", layout_name=layout_name, layout=layout, overwrite=overwrite)
+
+    def get_deck_position(self, *, name: str) -> Any:
+        """The carrier and site the imported or loaded layout names *name*.
+
+        A deck position is a named *site*, not the labware: the layout names each site after the
+        labware it places there (``FRAG_96_1`` on site 4 of ``PLT_CAR_L5MD_A00_0001``), and the
+        name keeps meaning that site wherever plates are moved afterwards. Use it to get the carrier
+        and site to transport *to*; to find where a plate is now, ask the deck tracking.
+        :meth:`deck_import` keeps those names, and after
+        :meth:`deck_load` of a saved layout they are read from its JSON (``CarrierTracking``). Look one up to pass
+        its ``carrier`` and ``site`` to ``core_transport``, ``iswap_transport``, ``add_plate``
+        and the other carrier/site commands::
+
+            position = star.get_deck_position("FRAG_96_1")
+            star.add_plate(definition, carrier_id=position.carrier, site=position.site, plate_id="P1")
+
+        Names are matched case-insensitively. No VENUS command is sent. The position's
+        ``lid_name`` / ``lid_file`` name the lid the layout covers it with (``None`` if uncovered).
+
+        Raises:
+            DeckPositionError: *name* is not a position of the imported layout, no layout was
+                imported or loaded by name (``deck_load(previous=True)`` names none), or the layout
+                could not be read.
+        """
+        return self.call("get_deck_position", name=name)
+
+    def get_deck_positions(self) -> Any:
+        """Every named site of the loaded or imported layout, by name.
+
+        The sites are fixed by the layout; they do not move with the labware (see :meth:`get_deck_position`).
+        When no layout was loaded by name or imported, they are read from the deck's current layout
+        (:meth:`deck_get_current_layout`), so a deck built in the script has positions too; call
+        :meth:`refresh_deck_positions` after adding to it.
+        """
+        return self.call("get_deck_positions")
+
+    def refresh_deck_positions(self) -> Any:
+        """Read the deck positions again from the current layout of the deck, and return them.
+
+        Use it after adding carriers or labware to a deck built in the script. Positions you
+        renamed with :meth:`set_deck_position_name` keep their names while their carrier and
+        site are still on the deck. Needs the instrument connected.
+        """
+        return self.call("refresh_deck_positions")
+
+    def set_deck_position_name(self, *, name: str, new_name: str) -> Any:
+        """Give the deck position *name* a name of your own, and return the renamed position.
+
+        Positions are named ``<carrier>_<site>`` by default; rename one to say what the site is
+        for, then use the new name with :meth:`get_deck_position`::
+
+            star.set_deck_position_name("tip_car_480bc_0001_1", "TIPS_A")
+            position = star.get_deck_position("tips_a")
+
+        *name* is the current name, or a labware ID the layout put on the site. Names are matched
+        case-insensitively and each position needs its own. The old name stops working (the layout's
+        labware IDs still do). The rename lasts until another layout is loaded or imported.
+
+        Raises:
+            DeckPositionError: *name* is not a position, *new_name* is empty or another position's.
+        """
+        return self.call("set_deck_position_name", name=name, new_name=new_name)
 
     # ---- DeckLabware ----
 
@@ -865,6 +979,9 @@ class _GeneratedCommands:
 
         If ``tip_pool``/``labware_id`` are omitted, VENUS assigns names
         automatically; read them back from the response's return_parameters.
+
+        When ``labware_id`` is omitted the SDK picks a name no tip rack or tip box on the
+        deck already uses (``<definition>_0001``, ``_0002``, ...).
         """
         return self.call("add_tip_box", labware_definition=labware_definition, carrier_id=carrier_id, site=site, tip_pool=tip_pool, labware_id=labware_id)
 
@@ -875,6 +992,10 @@ class _GeneratedCommands:
         automatically; read them back from the response's return_parameters.
         Either way, VENUS stores (and reports back) the name lower-cased -- see
         this module's docstring.
+
+        When ``labware_id`` is omitted the SDK picks a name no tip rack on the deck
+        already uses (``<definition>_0001``, ``_0002``, ...), so racks of the same type
+        in different tip pools never collide.
         """
         return self.call("add_tip_rack", labware_definition=labware_definition, carrier_id=carrier_id, site=site, tip_pool=tip_pool, labware_id=labware_id)
 
@@ -1117,6 +1238,249 @@ class _GeneratedCommands:
     def is_track_occupied(self, *, track_id: int) -> Any:
         """Return whether the specified deck track is occupied in the layout."""
         return self.call("is_track_occupied", track_id=track_id)
+
+    # ---- DeckWatchDeviceCommands ----
+
+    def deckwatch_add_bookmark(self, *, name: str, cameras: Any = None, description: str = '', start_time: Any = None, duration_seconds: float = 0.0) -> Any:
+        """Add a bookmark to the cameras' recordings.
+
+        Parameters
+        ----------
+        name:
+            Bookmark name shown in DeckWatch.
+        cameras:
+            Camera ids or names; ``None`` for the selected cameras.
+        description:
+            Optional longer text stored with the bookmark.
+        start_time:
+            When the bookmarked moment starts; ``None`` for now. Accepts a
+            datetime or ISO-8601 string; naive times are interpreted locally.
+        duration_seconds:
+            Length of the bookmarked span; ``0`` marks a single moment.
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_add_bookmark") for its full schema.
+        start_time: real type is 'datetime | str | None' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_add_bookmark") for its full schema.
+        """
+        return self.call("deckwatch_add_bookmark", name=name, cameras=cameras, description=description, start_time=start_time, duration_seconds=duration_seconds)
+
+    def deckwatch_close_live_view(self) -> Any:
+        """Stop serving the live view; its window then stops updating (close the window itself separately)."""
+        return self.call("deckwatch_close_live_view")
+
+    def deckwatch_export_clip(self, *, output_path: str | None = None, camera: Any = None, start_time: Any = None, end_time: Any = None, duration_seconds: float | None = None) -> Any:
+        """Export camera recordings between two times to MP4 files.
+
+        Leave ``camera`` blank to export every selected camera (one file each),
+        or provide an explicit camera id/name. Give a start
+        and end time, a start time (ending now), or a duration (the most recent
+        interval). Times accept Python datetimes or ISO-8601 strings; naive
+        datetimes are local time.
+
+        Parameters
+        ----------
+        output_path:
+            MP4 file to write; parent directories are created. Blank uses the
+            DeckWatch recording folder (``RecordingSavePath``) with the file name
+            ``<camera name>_<start time yyyy-mm-dd-hh-mm-ss>.mp4``. With several
+            cameras, the camera name is added to the given file name.
+        camera:
+            Camera id or name; blank exports all selected cameras.
+        start_time:
+            Beginning of the clip. If omitted, ``duration_seconds`` is required.
+        end_time:
+            End of the clip; blank means now.
+        duration_seconds:
+            Clip length in seconds. With no start time, exports this many seconds
+            ending at ``end_time`` (or now). With a start time, sets the end time.
+
+        camera: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_export_clip") for its full schema.
+        start_time: real type is 'datetime | str | None' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_export_clip") for its full schema.
+        end_time: real type is 'datetime | str | None' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_export_clip") for its full schema.
+        """
+        return self.call("deckwatch_export_clip", output_path=output_path, camera=camera, start_time=start_time, end_time=end_time, duration_seconds=duration_seconds)
+
+    def deckwatch_get_camera_selection(self) -> Any:
+        """Return the cameras that ``cameras=None`` stands for, and where that choice comes from.
+
+        ``source`` is ``"session"`` (set with :meth:`deckwatch_select_cameras`
+        for this client), ``"machine"`` (saved by ``hamilton-deckwatch
+        --configure``) or ``"all"`` (nothing selected). ``missing`` lists
+        selected cameras DeckWatch no longer reports.
+        """
+        return self.call("deckwatch_get_camera_selection")
+
+    def deckwatch_get_cameras(self) -> Any:
+        """Return every camera DeckWatch reports, and which of them are selected.
+
+        Lists the whole recording-software site, cameras of other instruments
+        included; ``selectedCameraIds`` names the ones in the active selection.
+        """
+        return self.call("deckwatch_get_cameras")
+
+    def deckwatch_get_error_clips(self) -> Any:
+        """Return the error clips this client has exported itself so far.
+
+        With ``RecordingMode`` none (or ``deckwatch_error_clips=True``), the
+        client exports clips around every instrument error in the background;
+        this lists the ones finished so far, in export order. Pending exports
+        are waited for when the client stops, and the list stays available
+        after it has stopped (e.g. after an abort shut it down).
+        """
+        return self.call("deckwatch_get_error_clips")
+
+    def deckwatch_get_live_streams(self, *, cameras: Any = None) -> Any:
+        """Return the live stream URL and protocol of each camera.
+
+        Parameters
+        ----------
+        cameras:
+            Camera ids or names; ``None`` for the selected cameras.
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_get_live_streams") for its full schema.
+        """
+        return self.call("deckwatch_get_live_streams", cameras=cameras)
+
+    def deckwatch_get_run_clips(self, *, run_guid: str | None = None, save_dir: str | None = None, all_cameras: bool = False) -> Any:
+        """Return the clips VENUS-managed recording has written for a run.
+
+        With ``RecordingMode`` on error or entire run, VENUS exports one clip
+        per camera of the recording-software site into the DeckWatch
+        ``RecordingSavePath``. This lists the finished and in-progress files of
+        *run_guid* there, oldest first -- of the selected cameras only, unless
+        *all_cameras*.
+
+        Parameters
+        ----------
+        run_guid:
+            VENUS run GUID; ``None`` for the current run.
+        save_dir:
+            Folder to look in; ``None`` for ``RecordingSavePath`` from the
+            DeckWatch settings.
+        all_cameras:
+            Include clips of cameras outside the selection.
+        """
+        return self.call("deckwatch_get_run_clips", run_guid=run_guid, save_dir=save_dir, all_cameras=all_cameras)
+
+    def deckwatch_get_settings(self, *, refresh: bool = False) -> Any:
+        """Return the DeckWatch settings from VENUS's ``HxServices.cfg``.
+
+        The file is read once per client and cached. The VENUS WebAPI itself
+        reads it only at startup, so after editing the settings in the VENUS
+        Configuration Editor, restart VENUS before relying on them.
+
+        Parameters
+        ----------
+        refresh:
+            Read the file again instead of using the cached settings.
+        """
+        return self.call("deckwatch_get_settings", refresh=refresh)
+
+    def deckwatch_get_timestamp(self) -> Any:
+        """Capture the current local time for use as an export or bookmark boundary.
+
+        In Studio, keep ``returnParameters.timestamp`` as a variable and pass it
+        to a later DeckWatch command; ISO-8601 strings are accepted there.
+        """
+        return self.call("deckwatch_get_timestamp")
+
+    def deckwatch_is_enabled(self) -> Any:
+        """Return whether the DeckWatch camera plugin is enabled in VENUS."""
+        return self.call("deckwatch_is_enabled")
+
+    def deckwatch_open_live_view(self, *, cameras: Any = None, urls: list[str] | None = None, refresh_seconds: float = 1.0, app_window: bool = True) -> Any:
+        """Open a browser window showing the live feeds of the cameras.
+
+        No earlier command is needed: leave ``cameras`` blank to show the selected
+        cameras, or name some (ids, names, or the result of an earlier DeckWatch
+        command). The window is a bare app window (no tabs or address bar) in Edge
+        or Chrome when one is installed, else a tab in the default browser. Cameras
+        whose stream a browser can play (WebRTC, HLS) are embedded live; the others
+        show a still image refreshed every ``refresh_seconds``. Calling this again
+        replaces the previous window's feed. Close it with
+        :meth:`deckwatch_close_live_view`, or by closing the window itself.
+
+        Parameters
+        ----------
+        cameras:
+            Camera ids or names; ``None`` for the selected cameras.
+        urls:
+            Stream or page URLs to show instead of cameras.
+        refresh_seconds:
+            How often still images refresh (at least 0.2).
+        app_window:
+            ``True`` for a bare app window; ``False`` for a normal browser tab.
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_open_live_view") for its full schema.
+        """
+        return self.call("deckwatch_open_live_view", cameras=cameras, urls=urls, refresh_seconds=refresh_seconds, app_window=app_window)
+
+    def deckwatch_save_camera_images(self, *, output_path: str | None = None, camera: Any = None) -> Any:
+        """Save a current still image (JPEG) from each camera.
+
+        Leave ``camera`` blank to save every selected camera. Leave ``output_path``
+        blank to save into the DeckWatch recording folder (``RecordingSavePath``)
+        as ``<camera name>_<yyyy-mm-dd-hh-mm-ss>.jpg``.
+
+        Parameters
+        ----------
+        output_path:
+            JPEG file to write; parent directories are created. With several
+            cameras, the camera name is added to the file name.
+        camera:
+            Camera id or name; blank saves all selected cameras.
+
+        camera: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_save_camera_images") for its full schema.
+        """
+        return self.call("deckwatch_save_camera_images", output_path=output_path, camera=camera)
+
+    def deckwatch_select_cameras(self, *, cameras: Any, save: bool = False) -> Any:
+        """Choose the cameras that ``cameras=None`` stands for.
+
+        Parameters
+        ----------
+        cameras:
+            Camera ids or names. ``None`` drops this client's choice, so the
+            machine's saved selection applies again.
+        save:
+            Also save the choice as the machine's selection, used by every
+            client on this PC (``None`` with *save* removes the saved selection).
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_select_cameras") for its full schema.
+        """
+        return self.call("deckwatch_select_cameras", cameras=cameras, save=save)
+
+    def deckwatch_start_recording(self, *, cameras: Any = None) -> Any:
+        """Start recording on the given cameras.
+
+        When VENUS manages recording (``RecordingMode`` on error or entire
+        run), its recording on these cameras is stopped first -- saved to the
+        DeckWatch default location -- so this recording can start.
+
+        Parameters
+        ----------
+        cameras:
+            Camera ids or names; ``None`` for the selected cameras.
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_start_recording") for its full schema.
+        """
+        return self.call("deckwatch_start_recording", cameras=cameras)
+
+    def deckwatch_stop_recording(self, *, cameras: Any = None, save_path: str | None = None) -> Any:
+        """Stop recording on the given cameras and save the recordings.
+
+        Parameters
+        ----------
+        cameras:
+            Camera ids or names; ``None`` for the selected cameras.
+        save_path:
+            Where DeckWatch saves the recordings: ``None`` for its default
+            location, a directory to save there with generated file names, or a
+            bare file name to save under that name (suffixed with the camera
+            name) in the default location.
+
+        cameras: real type is 'Annotated' -- not representable as a plain type hint here; see describe_sdk_command("deckwatch_stop_recording") for its full schema.
+        """
+        return self.call("deckwatch_stop_recording", cameras=cameras, save_path=save_path)
 
     # ---- ErrorSimulator ----
 
@@ -1570,7 +1934,7 @@ class _GeneratedCommands:
         """Return the list of available labware type names."""
         return self.call("labware_definition_get_types")
 
-    def labware_definition_import_definition(self, *, labware_path: str, labware_name: str | None = None, convert_models: bool = True) -> Any:
+    def labware_definition_import_definition(self, *, labware_path: str, labware_file_name: str | None = None, convert_models: bool = True) -> Any:
         """Import a labware definition from a VENUS labware file (``.rck``, ``.tml``, ...).
 
         VENUS works out the labware type from the file, converts it to the SDK's JSON format,
@@ -1583,12 +1947,13 @@ class _GeneratedCommands:
         ``return_parameters.models`` says what was converted, found already, missing or failed.
 
         Args:
-            labware_path: The labware file to import.
-            labware_name: Name for the new definition; defaults to the file name. A
-                definition replacing another needs a new name.
+            labware_path: Path of the labware file to import.
+            labware_file_name: File name to give the imported definition (the name it is stored
+                and later looked up under). If omitted, the file name from *labware_path*
+                (without its extension) is used. A definition replacing another needs a new name.
             convert_models: Convert the definition's ``.x`` / ``.hxx`` models to glTF.
         """
-        return self.call("labware_definition_import_definition", labware_path=labware_path, labware_name=labware_name, convert_models=convert_models)
+        return self.call("labware_definition_import_definition", labware_path=labware_path, labware_file_name=labware_file_name, convert_models=convert_models)
 
     def labware_definition_update_definition(self, *, labware_name: str, labware_definition: Any) -> Any:
         """Update an existing labware definition.
@@ -1619,6 +1984,20 @@ class _GeneratedCommands:
         """
         return self.call("check_tip_reach", labware_name=labware_name, tip_pool=tip_pool, tip_type=tip_type, device=device, height_from_bottom=height_from_bottom)
 
+    def delete_liquid_class(self, *, name: str) -> Any:
+        """Delete a user-defined liquid class, with its TADM bands, from VENUS's database.
+
+        Hamilton's own (original) classes cannot be deleted, and an unknown or empty name deletes
+        nothing: the command fails (:class:`~hamilton_venus.exceptions.VenusCommandFailedError`
+        with VENUS's reason, or :class:`~hamilton_venus.exceptions.VenusError` when VENUS answers
+        success but names no deleted class). The
+        class's exported JSON file is not touched; remove it from the ``Liquid Class`` folder
+        too if it should not be imported again. ``return_parameters.deleted_class`` and
+        ``tadm_bands_deleted`` say what was removed. Works against a VENUS on another PC.
+        Deleting is permanent: there is no undo.
+        """
+        return self.call("delete_liquid_class", name=name)
+
     def find_liquid_classes(self, *, liquid: str, dispense_mode: Any = None, volume: float | None = None, tip_pool: str | None = None, tip_type: int | None = None, device: str | None = None, include_custom: bool = True, limit: int = 10) -> Any:
         """Find the liquid classes that fit a transfer on this instrument, best first.
 
@@ -1627,6 +2006,10 @@ class _GeneratedCommands:
         is the tip being used, its dispense mode fits the transfer, and the volume is in range.
         Raises ValueError, with the reason, for a device that is not fitted, a tip type that is
         not registered or cannot be used on the device, or a volume above the tip's maximum.
+
+        The classes come from the connected VENUS's database: the first search for a tip type
+        reads each of its classes from VENUS (about 0.2 s a class), later ones reuse them for
+        the rest of the session.
 
         Args:
             liquid: The liquid being transferred (e.g. "Water", "Ethanol 70%", "Serum"); the
@@ -1649,6 +2032,15 @@ class _GeneratedCommands:
     def get_liquid_class(self, *, name: str) -> Any:
         """Get the full definition of a single liquid class by name."""
         return self.call("get_liquid_class", name=name)
+
+    def get_liquid_class_definitions(self, *, tip_type: int = -1, device: int = -1, dispense_mode: int = -1, is_original: int = -1, has_tadm_enabled: int = -1) -> Any:
+        """Get the full JSON definitions of the liquid classes matching the filters, in one call.
+
+        The filters are those of :meth:`get_liquid_classes` (-1 = any). The definitions are
+        read from the connected VENUS, so this also works for a VENUS on another PC. VENUS
+        returns the whole set (hundreds of classes) in a few seconds.
+        """
+        return self.call("get_liquid_class_definitions", tip_type=tip_type, device=device, dispense_mode=dispense_mode, is_original=is_original, has_tadm_enabled=has_tadm_enabled)
 
     def get_liquid_classes(self, *, tip_type: int = -1, device: int = -1, dispense_mode: int = -1, is_original: int = -1, has_tadm_enabled: int = -1) -> Any:
         """Get liquid class names filtered by tip, device, dispense mode, and metadata flags."""
@@ -1675,6 +2067,16 @@ class _GeneratedCommands:
         """Get the list of available tip types."""
         return self.call("get_tip_types")
 
+    def import_liquid_class_definitions(self, *, definitions: list[dict[str, Any]]) -> Any:
+        """Import liquid class definitions, given as JSON, into the connected VENUS's database.
+
+        Use it to load a whole set at once, including onto a VENUS on another PC, with no JSON
+        files placed there first. Hamilton's own classes are skipped (``skipped_originals``);
+        the result lists what was imported, unchanged, failed or invalid. Follow with
+        :meth:`pull_liquid_classes` to write the imported classes back to their JSON files.
+        """
+        return self.call("import_liquid_class_definitions", definitions=definitions)
+
     def pull_liquid_classes(self, *, names: list[str]) -> Any:
         """Pull liquid class definitions from the instrument database."""
         return self.call("pull_liquid_classes", names=names)
@@ -1682,9 +2084,9 @@ class _GeneratedCommands:
     def push_liquid_classes(self, *, names: list[str]) -> Any:
         """Push liquid class definitions to the instrument database.
 
-        Not needed before pipetting: custom liquid classes a command uses are pushed
-        automatically the first time a session uses them and whenever their JSON
-        changes. Use this to load a set up front in one call.
+        VENUS imports each one from its JSON in the ``Liquid Class`` folder on the VENUS PC.
+        Not needed before pipetting: every aspirate pushes the liquid classes it uses first.
+        Use this to load a set up front in one call.
         """
         return self.call("push_liquid_classes", names=names)
 
@@ -1711,10 +2113,85 @@ class _GeneratedCommands:
         """
         return self.call("load_tray_raise")
 
+    # ---- MPH384 ----
+
+    def aspirate_mph384(self, *, labware_id: str, volume: float, liquid_class: str, settings: Any = None) -> Any:
+        """Aspirate liquid with the MPH384 head from the specified labware.
+
+        The response's ``definition`` is the full definition of the liquid class used.
+
+        settings: real type is 'MPH384AspirateSettings | None' -- not representable as a plain type hint here; see describe_sdk_command("aspirate_mph384") for its full schema.
+        """
+        return self.call("aspirate_mph384", labware_id=labware_id, volume=volume, liquid_class=liquid_class, settings=settings)
+
+    def dispense_mph384(self, *, labware_id: str, volume: float, settings: Any = None) -> Any:
+        """Dispense liquid with the MPH384 head into the specified labware.
+
+        Dispense has no liquid-class parameter of its own — the liquid class
+        used is whichever one the head aspirated with.
+
+        settings: real type is 'MPH384DispenseSettings | None' -- not representable as a plain type hint here; see describe_sdk_command("dispense_mph384") for its full schema.
+        """
+        return self.call("dispense_mph384", labware_id=labware_id, volume=volume, settings=settings)
+
+    def get_status_mph384(self) -> Any:
+        """Return the MPH384 head's current X/Y/Z position and tip-loaded status."""
+        return self.call("get_status_mph384")
+
+    def mph384_detect_liquid_level(self, *, labware_id: str, capacitive_lld: Literal[0, 1, 2, 3, 4, 5] = 1) -> Any:
+        """Detect liquid level with the MPH384 head."""
+        return self.call("mph384_detect_liquid_level", labware_id=labware_id, capacitive_lld=capacitive_lld)
+
+    def mph384_move_axis(self, *, axis: Literal[0, 1, 2], value: float, mode: Literal[0, 1] = 0, safety_bypass_token: str | None = None) -> Any:
+        """Move the MPH384 head along the selected axis.
+
+        Args:
+            axis: The mechanical axis to move (X, Y, or Z).
+            value: Target position or distance in mm.
+            safety_bypass_token: Optional token to bypass safety checks.
+                VENUS runs its normal safety validation when this is
+                omitted; pass the exact literal :data:`hamilton_venus.OVERRIDE_SAFETY_CHECKS`
+                to bypass it. It is not an arbitrary flag -- any other string
+                is rejected.
+
+                .. warning::
+
+                   Bypassing safety checks risks collisions that can damage hardware
+                   or cause injury. Using this token waives vendor liability for any
+                   resulting damage.
+            mode: Absolute or relative coordinate mode.
+        """
+        return self.call("mph384_move_axis", axis=axis, value=value, mode=mode, safety_bypass_token=safety_bypass_token)
+
+    def mph384_park_back(self) -> Any:
+        """Park the MPH384 head at its rear parking position."""
+        return self.call("mph384_park_back")
+
+    def mph384_park_front(self) -> Any:
+        """Park the MPH384 head at its front parking position."""
+        return self.call("mph384_park_front")
+
+    def tip_eject_mph384(self, *, eject_mode: Literal['waste', 'return', 'positions', 'tipPool'] = 'waste', tip_pool: str | None = None, labware_id: str | None = None) -> Any:
+        """Eject MPH384 tips.
+
+        ``tip_pool`` is used with ``EjectMode.TIP_POOL``; ``labware_id`` with
+        ``EjectMode.POSITIONS``.
+        """
+        return self.call("tip_eject_mph384", eject_mode=eject_mode, tip_pool=tip_pool, labware_id=labware_id)
+
+    def tip_pick_up_mph384(self, *, labware_id: str | None = None, tip_pool: str | None = None) -> Any:
+        """Pick up a full set of tips with the MPH384 head.
+
+        Pass either ``labware_id`` (manual mode) or ``tip_pool``.
+        """
+        return self.call("tip_pick_up_mph384", labware_id=labware_id, tip_pool=tip_pool)
+
     # ---- MPH96 ----
 
     def aspirate_mph96(self, *, labware_id: str, mph_pattern: list[str] | list[int] | None = None, volume: float, liquid_class: str, settings: Any = None) -> Any:
         """Aspirate liquid with the MPH96 head from the specified labware.
+
+        The response's ``definition`` is the full definition of the liquid class used.
 
         settings: real type is 'MPH96AspirateSettings | None' -- not representable as a plain type hint here; see describe_sdk_command("aspirate_mph96") for its full schema.
         """
@@ -2608,11 +3085,91 @@ class _GeneratedCommands:
         """
         return self.call("split_wells", labware_name=labware_name, wells=wells, channel_type=channel_type, max_channels=max_channels, fit=fit, well_position=well_position, tip_profile=tip_profile, tip_end_height_mm=tip_end_height_mm, wall_margin_mm=wall_margin_mm, high_wall_margin_mm=high_wall_margin_mm)
 
+    # ---- StarCapDeviceCommands ----
+
+    def star_cap_abort_remote_control(self, *, device_id: int) -> Any:
+        """Abort remote control of the enclosure."""
+        return self.call("star_cap_abort_remote_control", device_id=device_id)
+
+    def star_cap_connect(self, *, com_port: int) -> Any:
+        """Open the enclosure on *com_port* and return its ``device_id``."""
+        return self.call("star_cap_connect", com_port=com_port)
+
+    def star_cap_disconnect(self, *, device_id: int) -> Any:
+        """Close the enclosure's connection and forget its ``device_id``."""
+        return self.call("star_cap_disconnect", device_id=device_id)
+
+    def star_cap_get_door_state(self, *, device_id: int) -> Any:
+        """Read whether the enclosure door is open."""
+        return self.call("star_cap_get_door_state", device_id=device_id)
+
+    def star_cap_get_fan_speed(self, *, device_id: int) -> Any:
+        """Read the fan speed."""
+        return self.call("star_cap_get_fan_speed", device_id=device_id)
+
+    def star_cap_get_fan_state(self, *, device_id: int) -> Any:
+        """Read whether the fan is running."""
+        return self.call("star_cap_get_fan_state", device_id=device_id)
+
+    def star_cap_get_hepa_filter_status(self, *, device_id: int) -> Any:
+        """Read the HEPA filter status."""
+        return self.call("star_cap_get_hepa_filter_status", device_id=device_id)
+
+    def star_cap_get_humidity(self, *, device_id: int) -> Any:
+        """Read the enclosure humidity."""
+        return self.call("star_cap_get_humidity", device_id=device_id)
+
+    def star_cap_get_last_error_message(self, *, device_id: int) -> Any:
+        """Read the vendor object's last error message."""
+        return self.call("star_cap_get_last_error_message", device_id=device_id)
+
+    def star_cap_get_light_state(self, *, device_id: int) -> Any:
+        """Read the enclosure light state."""
+        return self.call("star_cap_get_light_state", device_id=device_id)
+
+    def star_cap_get_prefilter_status(self, *, device_id: int) -> Any:
+        """Read the pre-filter status."""
+        return self.call("star_cap_get_prefilter_status", device_id=device_id)
+
+    def star_cap_get_temperature(self, *, device_id: int) -> Any:
+        """Read the enclosure temperature (the vendor reports it as text)."""
+        return self.call("star_cap_get_temperature", device_id=device_id)
+
+    def star_cap_set_fan_speed(self, *, device_id: int, fan_speed: int) -> Any:
+        """Set the fan speed; the vendor object rejects values it doesn't accept."""
+        return self.call("star_cap_set_fan_speed", device_id=device_id, fan_speed=fan_speed)
+
+    def star_cap_set_fan_state(self, *, device_id: int, fan_state: bool) -> Any:
+        """Turn the fan on or off."""
+        return self.call("star_cap_set_fan_state", device_id=device_id, fan_state=fan_state)
+
+    def star_cap_set_light_state(self, *, device_id: int, light_state: bool) -> Any:
+        """Turn the enclosure light on or off."""
+        return self.call("star_cap_set_light_state", device_id=device_id, light_state=light_state)
+
     # ---- Status ----
 
     def instrument_connect(self, *, initialize: bool = True) -> Any:
         """Connect the instrument runtime, optionally initializing the instrument."""
         return self.call("instrument_connect", initialize=initialize)
+
+    def instrument_get_tadm_mode(self, *, channel_type: Literal[0, 1, 2] = 0) -> Any:
+        """Return the instrument's TADM mode for one channel type.
+
+        Reads the instrument configuration, so it works without a connected instrument
+        (a started session is enough). ``return_parameters`` has ``channel``, ``enabled``
+        and, only while enabled, ``mode`` (``"recording"`` or ``"monitoring"``) and
+        ``upload`` (``"none"``, ``"error curves only"`` or ``"all curves"``);
+        ``result.tadm_mode`` gives the mode as a :class:`~hamilton_venus.models.TadmMode`.
+
+        Use it before choosing a liquid class: in Monitoring mode a volume with no
+        recorded TADM band cancels the function, so pick a class that has bands.
+
+        Args:
+            channel_type: A :class:`~hamilton_venus.models.TadmChannelType` (CHANNEL_1ML = 0,
+                CHANNEL_5ML = 1, MPH96 = 2).
+        """
+        return self.call("instrument_get_tadm_mode", channel_type=channel_type)
 
     def instrument_init(self, *, force_init: bool = False) -> Any:
         """Initialize the instrument, optionally forcing re-initialization.
@@ -2632,6 +3189,28 @@ class _GeneratedCommands:
     def instrument_is_idle(self) -> Any:
         """Return whether the instrument runtime is idle (no commands running)."""
         return self.call("instrument_is_idle")
+
+    def instrument_set_tadm_mode(self, *, enabled: bool, channel_type: Literal[0, 1, 2] = 0, mode: Literal[0, 1] | None = None, upload: Literal[0, 1, 2] | None = None) -> Any:
+        """Set the instrument's TADM mode for one channel type.
+
+        **Call it before connecting the instrument**: it is refused while the instrument is
+        connected. Start the client with ``auto_connect=False``, set the mode, then call
+        ``instrument_connect()``. Raises ``VenusError`` if the instrument is already connected.
+
+        Args:
+            enabled: Required. Turn TADM on or off for this channel type.
+            channel_type: A :class:`~hamilton_venus.models.TadmChannelType` (CHANNEL_1ML = 0,
+                CHANNEL_5ML = 1, MPH96 = 2).
+            mode: A :class:`~hamilton_venus.models.TadmRecordMode` (RECORDING = 0,
+                MONITORING = 1). ``None`` keeps the current setting.
+            upload: A :class:`~hamilton_venus.models.TadmUploadMode` (NONE = 0,
+                ERROR_CURVES_ONLY = 1, ALL_CURVES = 2). ``None`` keeps the current setting.
+
+        Returns:
+            StatusTadmModeResponse with the resulting settings (same as
+            ``instrument_get_tadm_mode``).
+        """
+        return self.call("instrument_set_tadm_mode", enabled=enabled, channel_type=channel_type, mode=mode, upload=upload)
 
     def instrument_terminate(self) -> Any:
         """Terminate the current method execution."""
@@ -2927,6 +3506,10 @@ class _GeneratedCommands:
     def tip_pool_show_tip_counter(self, *, tip_pool: str) -> Any:
         """Show the tip counter dialog for the specified tip pool.
 
+        ``return_parameters.cancel_selected`` is ``True`` when the dialog was
+        closed with Cancel. The command still succeeds then, so check it before
+        picking up tips. After a Cancel, ``available_tips`` is empty.
+
         This blocks on user interaction with the dialog, so like every tip pool
         command it runs with the command timeout disabled.
 
@@ -2947,6 +3530,10 @@ class _GeneratedCommands:
         """Show the tip counter dialog for the specified tip pools, or every tip
         pool if *tip_pools* is omitted.
 
+        ``return_parameters.cancel_selected`` is ``True`` when the dialog was
+        closed with Cancel. The command still succeeds then, so check it before
+        picking up tips. After a Cancel, ``tip_counters`` is an empty list.
+
         This blocks on user interaction with the dialog, so like every tip pool
         command it runs with the command timeout disabled.
 
@@ -2959,6 +3546,20 @@ class _GeneratedCommands:
         """
         return self.call("tip_pool_show_tip_counters", tip_pools=tip_pools)
 
+    def tip_pool_start_logging(self) -> Any:
+        """Start logging the tip counter library (optional diagnostics).
+
+        Opens a ``TipCounterLog_<unique id>`` file in the VENUS log files folder
+        on the instrument PC and records what the tip counter library does until
+        ``tip_pool_stop_logging`` is called. Logging is off by default and needs
+        no tip pool; use it to help diagnose tip counter or tip pickup problems.
+        """
+        return self.call("tip_pool_start_logging")
+
+    def tip_pool_stop_logging(self) -> Any:
+        """Stop the tip counter library logging started by ``tip_pool_start_logging``."""
+        return self.call("tip_pool_stop_logging")
+
     # ---- Transport ----
 
     def core_5ml_eject_grips(self) -> Any:
@@ -2968,24 +3569,30 @@ class _GeneratedCommands:
         """
         return self.call("core_5ml_eject_grips")
 
-    def core_5ml_hold_lid(self, *, labware_name: str, grip_height_from_top: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, check_presence: dict[str, bool] | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None) -> Any:
+    def core_5ml_hold_lid(self, *, labware_name: str, grip_height_from_top: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, check_presence: Any = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None) -> Any:
         """Grip and hold a lid with the 5 mL transport tool.
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_5ml_hold_lid") for its full schema.
         """
         return self.call("core_5ml_hold_lid", labware_name=labware_name, grip_height_from_top=grip_height_from_top, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, check_presence=check_presence, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, x_acceleration=x_acceleration)
 
-    def core_5ml_present_and_scan(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, track: int, z_minimal_position: float, grip_width: float | None = None, grip_open: float | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, eject_grip: bool | None = None, check_presence: dict[str, bool] | None = None) -> Any:
+    def core_5ml_present_and_scan(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, track: int, z_minimal_position: float, grip_width: float | None = None, grip_open: float | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, eject_grip: bool | None = None, check_presence: Any = None) -> Any:
         """Transport labware to a scan position and return barcode using the 5 mL gripper.
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_5ml_present_and_scan") for its full schema.
         """
         return self.call("core_5ml_present_and_scan", labware_name=labware_name, carrier=carrier, site=site, grip_height_above_bottom=grip_height_above_bottom, track=track, z_minimal_position=z_minimal_position, grip_width=grip_width, grip_open=grip_open, grip_force=grip_force, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, eject_grip=eject_grip, check_presence=check_presence)
 
-    def core_5ml_transport(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, press_distance: float | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: dict[str, bool] | None = None, eject_grip: bool | None = None) -> Any:
+    def core_5ml_transport(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, press_distance: float | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: Any = None, eject_grip: bool | None = None) -> Any:
         """Transport a plate to a carrier site using the 5 mL CO-RE gripper.
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_5ml_transport") for its full schema.
         """
         return self.call("core_5ml_transport", labware_name=labware_name, carrier=carrier, site=site, grip_height_above_bottom=grip_height_above_bottom, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, press_distance=press_distance, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, offset_grip=offset_grip, check_presence=check_presence, eject_grip=eject_grip)
 
@@ -2996,17 +3603,21 @@ class _GeneratedCommands:
         """
         return self.call("core_5ml_transport_is_holding_labware")
 
-    def core_5ml_transport_return_plate(self, *, mode: str = 'return', carrier: str | None = None, site: str | None = None, check_presence: dict[str, bool] | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None, press_distance: float | None = None, eject_grip: bool | None = None) -> Any:
+    def core_5ml_transport_return_plate(self, *, mode: str = 'return', carrier: str | None = None, site: str | None = None, check_presence: Any = None, grip_z_speed: float | None = None, x_acceleration: int | None = None, press_distance: float | None = None, eject_grip: bool | None = None) -> Any:
         """Return a held plate to its original position or a new carrier site using the 5 mL gripper.
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_5ml_transport_return_plate") for its full schema.
         """
         return self.call("core_5ml_transport_return_plate", mode=mode, carrier=carrier, site=site, check_presence=check_presence, grip_z_speed=grip_z_speed, x_acceleration=x_acceleration, press_distance=press_distance, eject_grip=eject_grip)
 
-    def core_5ml_transport_to_waste(self, *, labware_name: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: dict[str, bool] | None = None, eject_grip: bool | None = None) -> Any:
+    def core_5ml_transport_to_waste(self, *, labware_name: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: Any = None, eject_grip: bool | None = None) -> Any:
         """Transport a plate to the waste position using the 5 mL gripper.
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_5ml_transport_to_waste") for its full schema.
         """
         return self.call("core_5ml_transport_to_waste", labware_name=labware_name, grip_height_above_bottom=grip_height_above_bottom, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, offset_grip=offset_grip, check_presence=check_presence, eject_grip=eject_grip)
 
@@ -3021,31 +3632,45 @@ class _GeneratedCommands:
         """Eject the CO-RE grips."""
         return self.call("core_eject_grips")
 
-    def core_hold_lid(self, *, labware_name: str, grip_height_from_top: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, check_presence: dict[str, bool] | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None) -> Any:
-        """Grip and hold a lid with the 1 mL transport tool."""
+    def core_hold_lid(self, *, labware_name: str, grip_height_from_top: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, check_presence: Any = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None) -> Any:
+        """Grip and hold a lid with the 1 mL transport tool.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_hold_lid") for its full schema.
+        """
         return self.call("core_hold_lid", labware_name=labware_name, grip_height_from_top=grip_height_from_top, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, check_presence=check_presence, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, x_acceleration=x_acceleration)
 
-    def core_present_and_scan(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, track: int, z_minimal_position: float, grip_width: float | None = None, grip_open: float | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, eject_grip: bool | None = None, check_presence: dict[str, bool] | None = None) -> Any:
+    def core_present_and_scan(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, track: int, z_minimal_position: float, grip_width: float | None = None, grip_open: float | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, eject_grip: bool | None = None, check_presence: Any = None) -> Any:
         """Transport labware to a scan position and return barcode (STAR only).
 
         STAR only -- not available on Vantage.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_present_and_scan") for its full schema.
         """
         return self.call("core_present_and_scan", labware_name=labware_name, carrier=carrier, site=site, grip_height_above_bottom=grip_height_above_bottom, track=track, z_minimal_position=z_minimal_position, grip_width=grip_width, grip_open=grip_open, grip_force=grip_force, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, eject_grip=eject_grip, check_presence=check_presence)
 
-    def core_transport(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, press_distance: float | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: dict[str, bool] | None = None, eject_grip: bool | None = None) -> Any:
-        """Transport a plate to a carrier site using the CO-RE gripper."""
+    def core_transport(self, *, labware_name: str, carrier: str, site: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, press_distance: float | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: Any = None, eject_grip: bool | None = None) -> Any:
+        """Transport a plate to a carrier site using the CO-RE gripper.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_transport") for its full schema.
+        """
         return self.call("core_transport", labware_name=labware_name, carrier=carrier, site=site, grip_height_above_bottom=grip_height_above_bottom, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, press_distance=press_distance, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, offset_grip=offset_grip, check_presence=check_presence, eject_grip=eject_grip)
 
     def core_transport_is_holding_labware(self) -> Any:
         """Check whether the CO-RE gripper is currently holding labware."""
         return self.call("core_transport_is_holding_labware")
 
-    def core_transport_return_plate(self, *, mode: str = 'return', carrier: str | None = None, site: str | None = None, check_presence: dict[str, bool] | None = None, grip_z_speed: float | None = None, x_acceleration: int | None = None, press_distance: float | None = None, eject_grip: bool | None = None) -> Any:
-        """Return a held plate to its original position or a new carrier site."""
+    def core_transport_return_plate(self, *, mode: str = 'return', carrier: str | None = None, site: str | None = None, check_presence: Any = None, grip_z_speed: float | None = None, x_acceleration: int | None = None, press_distance: float | None = None, eject_grip: bool | None = None) -> Any:
+        """Return a held plate to its original position or a new carrier site.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_transport_return_plate") for its full schema.
+        """
         return self.call("core_transport_return_plate", mode=mode, carrier=carrier, site=site, check_presence=check_presence, grip_z_speed=grip_z_speed, x_acceleration=x_acceleration, press_distance=press_distance, eject_grip=eject_grip)
 
-    def core_transport_to_waste(self, *, labware_name: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: dict[str, bool] | None = None, eject_grip: bool | None = None) -> Any:
-        """Transport a plate to the waste position."""
+    def core_transport_to_waste(self, *, labware_name: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, tool_id: int | None = None, front_channel: int | None = None, grip_force: int | None = None, x_acceleration: int | None = None, grip_close_speed: float | None = None, grip_z_speed: float | None = None, offset_grip: float | None = None, check_presence: Any = None, eject_grip: bool | None = None) -> Any:
+        """Transport a plate to the waste position.
+
+        check_presence: real type is 'CheckPresence | None' -- not representable as a plain type hint here; see describe_sdk_command("core_transport_to_waste") for its full schema.
+        """
         return self.call("core_transport_to_waste", labware_name=labware_name, grip_height_above_bottom=grip_height_above_bottom, grip_width=grip_width, grip_open=grip_open, tool_id=tool_id, front_channel=front_channel, grip_force=grip_force, x_acceleration=x_acceleration, grip_close_speed=grip_close_speed, grip_z_speed=grip_z_speed, offset_grip=offset_grip, check_presence=check_presence, eject_grip=eject_grip)
 
     def core_transport_tracking_clear(self) -> Any:
@@ -3138,3 +3763,38 @@ class _GeneratedCommands:
     def iswap_transport_to_waste(self, *, labware_name: str, grip_height_above_bottom: float, grip_width: float | None = None, grip_open: float | None = None, grip_force: int | None = None, tolerance: float | None = None, grip_inverse: Literal[True, False] | None = None, offset_grip: float | None = None) -> Any:
         """Move labware to waste using the iSWAP transport tool."""
         return self.call("iswap_transport_to_waste", labware_name=labware_name, grip_height_above_bottom=grip_height_above_bottom, grip_width=grip_width, grip_open=grip_open, grip_force=grip_force, tolerance=tolerance, grip_inverse=grip_inverse, offset_grip=offset_grip)
+
+    # ---- VenusMaintenanceCommands ----
+
+    def venus_maintenance_get_procedures(self) -> Any:
+        """List the VENUS maintenance procedures with their status and need: name, severity,
+        due date, last run date and status (``VALID`` / ``EXPIRED`` / ``FAILED``) for the daily
+        and weekly maintenance. Needs no session and no running method. Reads VENUS live.
+        """
+        return self.call("venus_maintenance_get_procedures")
+
+    def venus_maintenance_run_daily(self, *, wait: bool = True, timeout_s: float | None = None) -> Any:
+        """Run the VENUS daily maintenance (loads and starts VENUS's own maintenance method).
+        VENUS must be idle -- no method loaded or running -- and NO session may be open.
+        With ``wait`` (default) this blocks until the method ends; it shows VENUS dialogs the
+        user must answer, so ``timeout_s`` is unset (wait forever) unless given. A timeout
+        aborts the maintenance. It waits for the run to reach TERMINATED, unloads the method, then
+        reads the status from VENUS again: ``status`` is ``"pass"`` only if VENUS now reports
+        ``VALID`` with a newer last run date, else ``"fail"``. Maintenance has no
+        simulation: it always runs live on the real instrument.
+        Moves hardware.
+        """
+        return self.call("venus_maintenance_run_daily", wait=wait, timeout_s=timeout_s)
+
+    def venus_maintenance_run_weekly(self, *, wait: bool = True, timeout_s: float | None = None) -> Any:
+        """Run the VENUS weekly maintenance (loads and starts VENUS's own maintenance method).
+        VENUS must be idle -- no method loaded or running -- and NO session may be open.
+        With ``wait`` (default) this blocks until the method ends; it shows VENUS dialogs the
+        user must answer, so ``timeout_s`` is unset (wait forever) unless given. A timeout
+        aborts the maintenance. It waits for the run to reach TERMINATED, unloads the method, then
+        reads the status from VENUS again: ``status`` is ``"pass"`` only if VENUS now reports
+        ``VALID`` with a newer last run date, else ``"fail"``. Maintenance has no
+        simulation: it always runs live on the real instrument.
+        Moves hardware.
+        """
+        return self.call("venus_maintenance_run_weekly", wait=wait, timeout_s=timeout_s)

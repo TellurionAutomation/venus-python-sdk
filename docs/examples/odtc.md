@@ -255,13 +255,13 @@ with ODTCClient(simulate=True) as odtc:
 `method_name` is required when the file holds more than one method, and is checked
 against the file before anything is uploaded. A file containing
 `<DeleteAllMethods>true</DeleteAllMethods>` is refused (it would wipe the unit's own
-methods). `example_scripts/odtc_import_protocol_file.py` runs this end to end on hardware.
+methods). `example_scripts/devices/odtc_import_protocol_file.py` runs this end to end on hardware.
 
 ### Track a run and plot it
 
 `odtc_download_run_trace` fetches the unit's own trace of a run — about five samples a second of
 block target, block actual and lid — matched by method name so you get the run you just did.
-`example_scripts/odtc_pcr_temperature_trace.py` builds a pre-method and a 3-cycle PCR, polls the
+`example_scripts/devices/odtc_pcr_temperature_trace.py` builds a pre-method and a 3-cycle PCR, polls the
 temperature while they run, downloads both traces and plots the result (needs matplotlib).
 
 ```python

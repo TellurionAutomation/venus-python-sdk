@@ -22,6 +22,7 @@ from hamilton_venus.mixins.load_tray_commands import LoadTrayCommandsMixin
 from hamilton_venus.mixins.magpip_commands import ChannelsMagPipCommandsMixin
 from hamilton_venus.mixins.maintenance_commands import MaintenanceCommandsMixin
 from hamilton_venus.mixins.mph96_commands import MPH96CommandsMixin
+from hamilton_venus.mixins.mph384_commands import MPH384CommandsMixin
 from hamilton_venus.mixins.pipetting_arm_commands import PipettingArmCommandsMixin
 from hamilton_venus.mixins.sample_tracking_commands import SampleTrackingCommandsMixin
 from hamilton_venus.mixins.split_well_commands import SplitWellCommandsMixin
@@ -51,6 +52,7 @@ __all__ = [
     "LiquidClassCommandsMixin",
     "LoadTrayCommandsMixin",
     "MPH96CommandsMixin",
+    "MPH384CommandsMixin",
     "MaintenanceCommandsMixin",
     "PipettingArmCommandsMixin",
     "SampleTrackingCommandsMixin",

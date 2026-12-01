@@ -208,8 +208,8 @@ class TestSerialSettings:
 
 class TestDemoScript:
     def test_the_team_demo_runs_unchanged(self, capsys):
-        """`example_scripts/tilt_module_demo.py` (written against the HSL's API) must keep working as-is."""
-        script = REPO_ROOT / "example_scripts" / "tilt_module_demo.py"
+        """`example_scripts/devices/tilt_module_demo.py` (written against the HSL's API) must keep working as-is."""
+        script = REPO_ROOT / "example_scripts" / "devices" / "tilt_module_demo.py"
         runpy.run_path(str(script), run_name="__main__")
         out = capsys.readouterr().out
         assert "module A1 now at 9 deg" in out and "module A1 now at 0 deg" in out

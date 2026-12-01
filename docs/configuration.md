@@ -202,7 +202,7 @@ Top-level configuration container.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `parent_window_handle` | `int` | `0` | |
-| `method_display_name` | `str` | `""` | |
+| `method_display_name` | `str` | `""` | The name VENUS shows for the session, for a VENUS on this PC. For a VENUS on another PC (`base_url` not loopback) the executor is loaded as installed, so VENUS shows `VENUS_SDK_Executor` whatever this is set to. |
 | `disable_status_communication` | `bool` | `True` | Sent to the method as `disableStatusCommunication` (1/0) before it starts. `True` skips VENUS's per-command status messages on the `communication` channel ("Command Received", "Pickup tips...", "Command finished ..."), which saves several VENUS HTTP round trips per command; those messages only feed the run log's `command_communication` entries. |
 | `disable_idle_communication` | `bool` | `True` | Sent to the method as `disableIdleCommunication` (1/0) before it starts. `True` stops VENUS posting its busy/idle flag to the `idle` channel on every command, and `instrument_is_idle()` answers from the client itself (idle when none of its commands is in flight) instead of reading that channel. `False` restores the channel for both. |
 
@@ -249,6 +249,7 @@ See [Authentication](authentication.md) for full details.
 
 The SDK validates configuration at construction time:
 
+- `StarClient(base_url=...)` / `VantageClient(base_url=...)` set `base_url` for one client without a config object: a full URL or just a host or `host:port` (`StarClient(base_url="192.168.86.35")` means `http://192.168.86.35:42400`).
 - `base_url` and `token_url` must use `http` or `https` schemes and have a valid hostname.
 - `auth.refresh_skew_seconds` must be >= 0.
 - `timeouts.http`, `timeouts.startup`, and `timeouts.disconnect` must always be numeric values > 0 (they do not support `None`).

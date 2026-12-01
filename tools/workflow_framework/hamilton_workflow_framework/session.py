@@ -498,7 +498,7 @@ class WorkflowSession:
             return self.star
         client = self._device_clients.get(spec.prefix)
         if client is None:
-            client = spec.client_cls(simulate=self._simulate)
+            client = spec.client_cls(simulate=self._simulate) if spec.follows_session_simulate else spec.client_cls()
             self._device_clients[spec.prefix] = client
         return client
 

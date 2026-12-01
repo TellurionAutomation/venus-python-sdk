@@ -263,3 +263,34 @@ class TestTipPoolCommands:
             action_name="tipPool.showTipCounters",
             parameters={},
         )
+
+    @pytest.mark.parametrize(
+        ("wire", "expected"),
+        [({"cancelSelected": True, "tipCounters": []}, True), ({"cancelSelected": False}, False), ({}, False)],
+    )
+    def test_show_tip_counter_dialogs_report_cancel(self, config, mock_async_star_class, wire, expected):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(return_status="Success", return_code=0, return_parameters=wire)
+        )
+
+        with StarClient(config) as client:
+            one = client.tip_pool_show_tip_counter(tip_pool="Pool1")
+            several = client.tip_pool_show_tip_counters()
+
+        assert one.return_parameters.cancel_selected is expected
+        assert several.return_parameters.cancel_selected is expected
+
+    def test_tip_pool_start_and_stop_logging_send_no_parameters(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+
+        with StarClient(config) as client:
+            assert client.tip_pool_start_logging().success is True
+            assert client.tip_pool_stop_logging().success is True
+
+        assert star.override_command_timeout.call_count == 2
+        calls = star.venus.send_command.await_args_list
+        assert [c.kwargs for c in calls] == [
+            {"category": "System", "action_name": "tipPool.startLogging"},
+            {"category": "System", "action_name": "tipPool.stopLogging"},
+        ]

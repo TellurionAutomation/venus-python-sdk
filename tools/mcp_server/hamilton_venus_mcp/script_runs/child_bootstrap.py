@@ -561,9 +561,16 @@ def _tip_pool_capacity(client: Any, tip_pool: str) -> int | None:
             rack_ids.update(entry.keys())
         for entry in params.empty_tips:
             rack_ids.update(entry.keys())
-        rack_count = len(rack_ids) + len(params.missing_racks)
-        if rack_count:
-            capacity = 96 * rack_count
+        # A rack holds rows x columns tips (96 standard, 384 for a 384-head rack); 96 if unreadable.
+        for rack in rack_ids | set(params.missing_racks):
+            tips = 96
+            try:
+                spec = client.get_labware_spec(rack)
+                if spec.rows * spec.cols > 1:
+                    tips = spec.rows * spec.cols
+            except Exception:  # noqa: BLE001 - capacity is advisory
+                pass
+            capacity = (capacity or 0) + tips
     except Exception:  # noqa: BLE001 - capacity is advisory; never let it break a pickup
         capacity = None
     _tip_capacity_cache[tip_pool] = capacity
@@ -725,7 +732,9 @@ def _mph96_pickup_count(bound: dict[str, Any], *, full: bool) -> int:
     return count * 12 if mode_value == "rows" else count * 8
 
 
-def _track_tip_pickup_mph96(*, full: bool) -> Any:
+def _track_tip_pickup_mph96(*, full: bool, head_tips: int | None = None) -> Any:
+    """*head_tips* is set for a head with no partial pickup (MPH384): every pickup takes that many."""
+
     def after(client: Any, bound: dict[str, Any], result: Any) -> None:
         tip_pool = bound.get("tip_pool")
         if not tip_pool:
@@ -738,7 +747,7 @@ def _track_tip_pickup_mph96(*, full: bool) -> Any:
             tip_pool=tip_pool,
             remaining=remaining,
             capacity=capacity,
-            picked_up=_mph96_pickup_count(bound, full=full),
+            picked_up=head_tips if head_tips is not None else _mph96_pickup_count(bound, full=full),
         )
         if isinstance(remaining, int):
             _check_tip_threshold(tip_pool, remaining)
@@ -747,6 +756,14 @@ def _track_tip_pickup_mph96(*, full: bool) -> Any:
 
 
 def _track_aspirate_mph96(client: Any, bound: dict[str, Any], result: Any) -> None:
+    _track_aspirate_head(client, bound, result, head="mph96", head_tips=96)
+
+
+def _track_aspirate_mph384(client: Any, bound: dict[str, Any], result: Any) -> None:
+    _track_aspirate_head(client, bound, result, head="mph384", head_tips=384)
+
+
+def _track_aspirate_head(client: Any, bound: dict[str, Any], result: Any, *, head: str, head_tips: int) -> None:
     """Same reagent-state tracking as ``_track_aspirate``, but the MPH96 head aspirates all 96
     positions in one operation with one liquid-level/volume reading for the whole head, not one
     per channel -- so this builds a single synthetic reading instead of one per position."""
@@ -762,18 +779,18 @@ def _track_aspirate_mph96(client: Any, bound: dict[str, Any], result: Any) -> No
         detected = getattr(params, "liquid_volume_ul", None)
     volume = bound.get("volume") or 0.0
     mph_pattern = bound.get("mph_pattern")
-    channels_used = len(mph_pattern) if mph_pattern else 96
+    channels_used = len(mph_pattern) if mph_pattern else head_tips
 
     pooled = _geometry is not None and _geometry.is_reservoir(labware)
-    key = labware if pooled else f"{labware}@mph96"
+    key = labware if pooled else f"{labware}@{head}"
     if not _should_track_reagent(key, labware):
         return
     if pooled:
         _log_reservoir_labware(client, labware)
     reading = {
         "labware": labware,
-        "well": "all" if pooled else "mph96",
-        "channel": "mph96",
+        "well": "all" if pooled else head,
+        "channel": head,
         "liquid_volume_ul": detected,
         "liquid_level_mm": level,
         "aspirated_ul": channels_used * volume,
@@ -823,15 +840,23 @@ def _track_dispense(client: Any, bound: dict[str, Any], result: Any) -> None:
 
 
 def _track_dispense_mph96(client: Any, bound: dict[str, Any], result: Any) -> None:  # noqa: ARG001
+    _track_dispense_head(bound, head="mph96", head_tips=96)
+
+
+def _track_dispense_mph384(client: Any, bound: dict[str, Any], result: Any) -> None:  # noqa: ARG001
+    _track_dispense_head(bound, head="mph384", head_tips=384)
+
+
+def _track_dispense_head(bound: dict[str, Any], *, head: str, head_tips: int) -> None:
     labware = bound.get("labware_id")
     if not labware:
         return
     volume = bound.get("volume") or 0.0
     mph_pattern = bound.get("mph_pattern")
-    channels_used = len(mph_pattern) if mph_pattern else 96
+    channels_used = len(mph_pattern) if mph_pattern else head_tips
     emit(
         "dispense",
-        readings=[{"labware": labware, "well": "all", "channel": "mph96", "dispensed_ul": channels_used * volume}],
+        readings=[{"labware": labware, "well": "all", "channel": head, "dispensed_ul": channels_used * volume}],
     )
 
 
@@ -876,6 +901,9 @@ def _install_tracking(client_cls: type) -> None:
     _wrap(client_cls, "tip_pick_up_mph96_partial", _track_tip_pickup_mph96(full=False))
     _wrap(client_cls, "aspirate_mph96", _track_aspirate_mph96)
     _wrap(client_cls, "dispense_mph96", _track_dispense_mph96)
+    _wrap(client_cls, "tip_pick_up_mph384", _track_tip_pickup_mph96(full=True, head_tips=384))
+    _wrap(client_cls, "aspirate_mph384", _track_aspirate_mph384)
+    _wrap(client_cls, "dispense_mph384", _track_dispense_mph384)
 
 
 # -- client patching -------------------------------------------------------------------------

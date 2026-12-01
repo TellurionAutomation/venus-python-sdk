@@ -184,3 +184,25 @@ def warn_if_low(star: StarClient, tip_pool: str, threshold: int = 50) -> bool:
 with StarClient() as star:
     warn_if_low(star, "TransferTips", threshold=100)
 ```
+
+---
+
+## Log the Tip Counter Library (optional)
+
+Tip counter logging is off by default. If tip pickups report the wrong tips, or a tip counter does not
+update as expected, switch it on around the part of the script you want to inspect. VENUS writes a
+`TipCounterLog_<unique id>` file to its log files folder on the instrument PC. Neither command takes a tip pool.
+
+```python
+from hamilton_venus import StarClient
+
+with StarClient() as star:
+    star.tip_pool_start_logging()
+    try:
+        ...  # tip pickups / ejects to investigate
+    finally:
+        star.tip_pool_stop_logging()
+```
+
+SDK Studio has the same two commands as **Start Tip Counter Logging** / **Stop Tip Counter Logging**
+in the Tips group.

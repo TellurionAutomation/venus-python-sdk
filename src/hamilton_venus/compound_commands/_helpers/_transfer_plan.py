@@ -29,7 +29,7 @@ from hamilton_venus.models.position import LabwareLayoutSpec, _parse_plate_well
 
 if TYPE_CHECKING:
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
-    from hamilton_venus.models.command_types import LabwareDefinitionSingleReturnParameters
+    from hamilton_venus.models.command_types import LabwareDefinitionReturnParameters
 
 
 _logger = logging.getLogger(__name__)
@@ -488,7 +488,7 @@ def validate_labware_on_deck(
     labware_ids: Iterable[str],
     *,
     row_origin: dict[str, int] | None = None,
-) -> dict[str, LabwareDefinitionSingleReturnParameters]:
+) -> dict[str, LabwareDefinitionReturnParameters]:
     """Resolve every distinct labware id once and accumulate all errors.
 
     Unlike lazy per-row resolution, this helper queries every distinct labware
@@ -509,7 +509,7 @@ def validate_labware_on_deck(
 
     Returns:
         Mapping from labware id to its resolved
-        :class:`~hamilton_venus.models.command_types.LabwareDefinitionSingleReturnParameters`.
+        :class:`~hamilton_venus.models.command_types.LabwareDefinitionReturnParameters`.
         Callers may reuse this as a geometry cache for subsequent
         position-resolution calls.
 
@@ -526,7 +526,7 @@ def validate_labware_on_deck(
         seen.add(labware_id)
         ordered_ids.append(labware_id)
 
-    resolved: dict[str, LabwareDefinitionSingleReturnParameters] = {}
+    resolved: dict[str, LabwareDefinitionReturnParameters] = {}
     missing: list[str] = []
     for labware_id in ordered_ids:
         try:

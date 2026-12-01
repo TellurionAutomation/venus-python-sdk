@@ -261,7 +261,7 @@ star.add_tubes_to_carrier("TubeCarrier", [{"position": "1", "tube": "My_Tube_17x
 
 ## Complete Example
 
-Builds a plate and a tube, places both on the deck, and removes the definitions again. The full script, `example_scripts/dynamic_labware_example.py`, also pipettes into the plate.
+Builds a plate and a tube, places both on the deck, and removes the definitions again. The full script, `example_scripts/star/dynamic_labware_example.py` (and `example_scripts/vantage/dynamic_labware_example.py`), also pipettes into the plate.
 
 ```python
 from hamilton_venus import StarClient

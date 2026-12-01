@@ -29,6 +29,7 @@ from backend.typeinfo import candidates
 from backend.command_catalog import STUDIO_CONNECT
 
 _INSTRUMENT_VAR = "star"
+_ORCHESTRATOR_VAR = "instrument"
 _WRAP_AT = 100
 
 
@@ -60,6 +61,9 @@ class _Script:
         self.text_names: set[str] = set()  # names known to hold text, which need no str() for a text parameter
         self.imports: dict[str, set[str]] = {}
         self.warnings: list[str] = []
+        # Orchestrator style: the script has no hamilton_venus imports, so every value is plain JSON
+        # (an enum becomes its wire value, a settings model a dict keyed by the wire names).
+        self.plain = False
 
     def import_class(self, cls: type) -> None:
         module = cls.__module__
@@ -111,17 +115,28 @@ class _Script:
                 if isinstance(candidate, type) and issubclass(candidate, Enum):
                     member = _enum_member(candidate, value)
                     if member is not None:
+                        if self.plain:
+                            return py_literal(member.value)
                         self.import_class(candidate)
                         return f"{candidate.__name__}.{member.name}"
         if isinstance(value, dict):
             for candidate in cands:
                 if isinstance(candidate, type) and issubclass(candidate, BaseModel):
-                    return self._model(candidate, value)
+                    return self._model_plain(candidate, value) if self.plain else self._model(candidate, value)
             return "{" + ", ".join(f"{py_literal(k)}: {self.value(v)}" for k, v in value.items()) + "}"
         if isinstance(value, (list, tuple)):
             inner = _element_annotation(cands)
             return "[" + ", ".join(self.value(item, inner) for item in value) + "]"
         return py_literal(value)
+
+    def _model_plain(self, model: type[BaseModel], data: dict[str, Any]) -> str:
+        by_key = {(info.alias or name): (info.alias or name, info.annotation) for name, info in model.model_fields.items()}
+        by_key.update({name: (info.alias or name, info.annotation) for name, info in model.model_fields.items()})
+        parts = []
+        for key, item in data.items():
+            wire, annotation = by_key.get(key, (key, None))
+            parts.append(f"{py_literal(wire)}: {self.value(item, annotation)}")
+        return "{" + ", ".join(parts) + "}"
 
     def _model(self, model: type[BaseModel], data: dict[str, Any]) -> str:
         self.import_class(model)
@@ -176,14 +191,23 @@ def _call_source(script: _Script, client: str, step: dict[str, Any], spec: Any) 
     order = [p.name for p in spec.params] if spec is not None else list(params)
     names = [n for n in order if n in params] + [n for n in params if n not in order]
     args = [f"{name}={script.value(params[name], annotation_of.get(name))}" for name in names]
-    one_line = f"{client}.{step['command']}({', '.join(args)})"
+    callee = f"{client}.{step['command']}"
+    if script.plain and not hasattr(_orchestrator_instrument(), step["command"]):
+        callee, args = f"{client}.call", [py_literal(step["command"]), *args]  # no typed method: the generic call
+    one_line = f"{callee}({', '.join(args)})"
     if len(one_line) <= _WRAP_AT or not args:
         return one_line
-    return f"{client}.{step['command']}(\n" + "".join(f"    {arg},\n" for arg in args) + ")"
+    return f"{callee}(\n" + "".join(f"    {arg},\n" for arg in args) + ")"
+
+
+def _orchestrator_instrument() -> type:
+    from orchestrator_client.instrument import Instrument  # the submodule: also resolves when a test run puts tools/ on the path
+
+    return Instrument
 
 
 _RESERVED = {"star", "response", "time", "print", "range", "len", "min", "max", "abs", "round", "int", "float", "str", "bool", "sum",
-             "VenusError", "SIMULATE", "hhc", "odtc", "tec", "tilt", "media_fill", "enumerate"}
+             "VenusError", "SIMULATE", "hhc", "odtc", "tec", "tilt", "media_fill", "star_cap", "enumerate"}
 
 
 def py_name(name: str) -> str:
@@ -394,7 +418,11 @@ class _Emitter:
     def _sdk_call(self, step: dict[str, Any], enabled: bool) -> list[str]:
         command = step["command"]
         device = self.find_device(command)
-        client = device.prefix.rstrip("_") if device else _INSTRUMENT_VAR
+        orchestrator = self.script.plain
+        if orchestrator and device is not None:
+            self.script.warnings.append(f"Card {self.numbers.get(step['id'], '?')} ({command}) drives a benchtop device; it is sent through the MCP server's call, so the server must offer it.")
+            device = None
+        client = _ORCHESTRATOR_VAR if orchestrator else (device.prefix.rstrip("_") if device else _INSTRUMENT_VAR)
         spec = _spec_for(command, self.instrument_type)
         if spec is None:
             self.script.warnings.append(f"Card {self.numbers.get(step['id'], '?')} ({command}) is not an SDK command on this instrument; left as a comment.")
@@ -466,6 +494,9 @@ def render_script(
     flow_name: str = "",
     command_label: Any = None,
     subflows: list[dict[str, Any]] | None = None,
+    style: str = "sdk",
+    mcp_url: str = "",
+    spoke_id: str | None = None,
 ) -> dict[str, Any]:
     """{"source": str, "warnings": [str]}. `command_label(name)` gives a card's title for comments. Each subflow
     a Run Subflow card calls is written as a function."""
@@ -475,6 +506,7 @@ def render_script(
     for provided in sorted(flow.provided_names(everything)):  # names a loop / Set Variable card makes
         names.setdefault(provided, py_name(provided))
     script = _Script(names)
+    script.plain = style == "orchestrator"
     script.text_names = {v["name"] for v in variables if v.get("type", "string") in variables_mod.TEXT_TYPES}
     for step in flow.flat(everything):  # plate loops: row letters and well names are text, columns and the index are numbers
         if step.get("command") == flow.FOR_PLATE:
@@ -509,10 +541,14 @@ def render_script(
     if emitter.uses_last:
         body = ["response = None", ""] + body
 
+    if script.plain:
+        return _render_orchestrator(script, emitter, body, functions, constants, flow_name, instrument_type, mcp_url, spoke_id)
+
     client_cls = "StarClient" if instrument_type == "STAR" else "VantageClient"
     needs_instrument = emitter.needs_instrument or not emitter.devices
     targets = ([f"{client_cls}(simulate=SIMULATE) as {_INSTRUMENT_VAR}"] if needs_instrument else []) + [
-        f"{d.client_cls.__name__}(simulate=SIMULATE) as {d.prefix.rstrip('_')}" for d in emitter.devices
+        f"{d.client_cls.__name__}({'simulate=SIMULATE' if d.follows_session_simulate else ''}) as {d.prefix.rstrip('_')}"
+        for d in emitter.devices
     ]
     clients = ([client_cls] if needs_instrument else []) + [d.client_cls.__name__ for d in emitter.devices]
 
@@ -529,4 +565,27 @@ def render_script(
         inner = [*inner, "pass"]
     lines += [("        " + line) if line else "" for line in inner]
     lines += ["except VenusError as e:", '    print(f"SDK error: {e}")', "    raise SystemExit(1) from e", "", 'print("Done")', ""]
+    return {"source": "\n".join(lines), "warnings": script.warnings}
+
+
+def _render_orchestrator(script: _Script, emitter: Any, body: list[str], functions: list[str], constants: list[str],
+                         flow_name: str, instrument_type: str, mcp_url: str, spoke_id: str | None) -> dict[str, Any]:
+    """The same flow as a script that drives the instrument through an MCP server (orchestrator_client)."""
+    local = not mcp_url.strip()
+    title = flow_name.strip() or "Untitled flow"
+    lines = [f'"""{title.replace(chr(34) * 3, chr(39) * 3)}', "", "Generated by Hamilton SDK Studio (orchestrator style: the commands go through an MCP server).",
+             "If the server needs a token, set it in the HAMILTON_MCP_AUTH_TOKEN environment variable.", '"""', ""]
+    if emitter.uses_time:
+        lines.append("import time")
+    lines.append("from orchestrator_client import Instrument, InstrumentType, OrchestratorCallError")
+    connection = ["MCP_URL = None  # None: the MCP on this PC, started if it is not running"] if local else [f"MCP_URL = {py_literal(mcp_url.strip())}"]
+    if not local:
+        connection.append(f"SPOKE_ID = {py_literal(spoke_id or None)}  # the spoke to use when MCP_URL is a hub")
+    lines += ["", *constants, *connection, ""]
+    lines.append("instrument = Instrument.local()" if local else "instrument = Instrument(MCP_URL, SPOKE_ID)")
+    start = f"instrument.start(simulate=SIMULATE, instrument_type=InstrumentType.{'STAR' if instrument_type == 'STAR' else 'VANTAGE'})"
+    inner = [start, "", *functions, *body]
+    lines += ["try:"] + [("    " + line) if line else "" for line in inner]
+    lines += ["except OrchestratorCallError as e:", '    print(f"MCP error: {e}")', "    raise SystemExit(1) from e", "finally:",
+              "    try:", "        instrument.finish()", "    except OrchestratorCallError:", "        pass", "", 'print("Done")', ""]
     return {"source": "\n".join(lines), "warnings": script.warnings}

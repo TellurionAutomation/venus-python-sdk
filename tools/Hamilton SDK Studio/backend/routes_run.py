@@ -11,8 +11,9 @@ from pydantic import BaseModel
 from orchestrator_client import local_spoke
 
 from backend import capabilities, instrument, service, venus_state
-from backend.mcp_bridge import BridgeError
-from backend.runner import MODES, RunError
+from backend.mcp_bridge import BridgeError, TokenRequired
+from backend.routes_connection import apply_auto
+from backend.runner import MODES, RunError, SessionRequired
 
 router = APIRouter()
 
@@ -56,6 +57,13 @@ def _connection() -> dict[str, Any]:
         "instrument_type": bridge.instrument_type,
         "serial_number": bridge.serial_number,
         "connection_id": bridge.connection_id,
+        "attached": bridge.attached,
+        "target": {
+            "kind": bridge.kind, "url": bridge.url, "spoke_id": bridge.spoke_id, "name": bridge.target_name, "resolved": bridge.resolved,
+            "host": bridge.host, "is_remote": bridge.is_remote,
+        },
+        # DeckWatch is set up on the spoke's PC (enabled, with cameras): the page shows the DeckWatch button only then.
+        "deckwatch": bool((bridge.deckwatch or {}).get("configured")),
         "spoke_running": local_spoke.local_spoke_status(service.config.spoke_port).get("running", False) if bridge.is_local else True,
     }
 
@@ -72,13 +80,13 @@ def _spoke_session_open() -> bool:
 
 @router.get("/api/status")
 def status() -> dict[str, Any]:
-    return {**_connection(), "run": service.runner.snapshot(), "venus": venus_state.run_state()}
+    return {**_connection(), "run": service.runner.snapshot(), "venus": venus_state.run_state(service.bridge.host)}
 
 
 @router.get("/api/deck/loaded")
 def deck_is_loaded() -> dict[str, bool]:
     """Whether VENUS has a deck layout loaded; the Deck button stays hidden until it does."""
-    return {"loaded": venus_state.deck_loaded()}
+    return {"loaded": venus_state.deck_loaded(service.bridge.host)}
 
 
 @router.get("/api/decks")
@@ -92,8 +100,10 @@ def decks() -> dict[str, list[str]]:
 async def connect(body: ConnectBody) -> dict[str, Any]:
     if service.runner.active:
         raise HTTPException(409, detail="A run is in progress. Stop it before reconnecting.")
-    if not body.force:
-        state = await asyncio.to_thread(venus_state.run_state)
+    if not service.bridge.resolved:  # nothing chosen yet: a direct MCP, else a hub, else the local MCP
+        await asyncio.to_thread(apply_auto)
+    if not body.force:  # VENUS's run state is read on the spoke's PC (this one for the local MCP)
+        state = await asyncio.to_thread(venus_state.run_state, service.bridge.host)
         if state.get("busy"):
             # 409 + code: the page asks the user, then retries with force=true.
             own = await asyncio.to_thread(_spoke_session_open)
@@ -108,12 +118,19 @@ async def connect(body: ConnectBody) -> dict[str, Any]:
         result = await asyncio.to_thread(
             service.bridge.connect,
             simulate=body.simulate,
-            instrument_type=instrument.instrument_type(),
+            # A remote spoke uses what its own VENUS is installed for: this PC's install says nothing about it.
+            instrument_type=None if not service.bridge.is_local else instrument.instrument_type(),
             deck_name=body.deck if body.deck not in (None, "__last__") else None,
             load_previous_deck=body.deck == "__last__",
             connect_instrument=body.connect_instrument,
             initialize=body.initialize,
         )
+        await asyncio.to_thread(service.bridge.refresh_deckwatch)  # shows the DeckWatch button when the spoke has cameras
+        if not service.bridge.is_local:
+            instrument.use_spoke_type(service.bridge.instrument_type)  # the type the spoke's VENUS really is
+    except TokenRequired as exc:
+        # 401 + code: the page asks for the token, saves it (PUT /api/connection/token), then retries.
+        raise HTTPException(401, detail={"code": "token_required", "url": exc.url, "rejected": exc.rejected, "message": str(exc)}) from exc
     except BridgeError as exc:
         raise HTTPException(502, detail=str(exc)) from exc
     service.broadcaster.publish({"type": "connection", **_connection()})
@@ -147,14 +164,25 @@ async def disconnect() -> dict[str, Any]:
     return _connection()
 
 
+@router.post("/api/detach")
+async def detach() -> dict[str, Any]:
+    """Disconnect Studio but leave the session running on the server."""
+    if service.runner.active:
+        raise HTTPException(409, detail="A run is in progress. Stop it first.")
+    await asyncio.to_thread(service.bridge.detach)
+    service.broadcaster.publish({"type": "connection", **_connection()})
+    return _connection()
+
+
 @router.post("/api/run")
 def run(body: RunBody) -> dict[str, Any]:
-    if service.bridge.connection_id is None:
-        raise HTTPException(409, detail="Start a session first.")
     if body.mode not in MODES:
         raise HTTPException(422, detail=f"Unknown run mode {body.mode!r}")
     try:
-        run_id = service.runner.start(body.steps, body.mode, body.start_id, body.end_id, body.variables, body.overrides, body.subflows, body.main)
+        run_id = service.runner.start(body.steps, body.mode, body.start_id, body.end_id, body.variables, body.overrides, body.subflows, body.main,
+                                       session_open=service.bridge.connection_id is not None)
+    except SessionRequired as exc:
+        raise HTTPException(409, detail=str(exc)) from exc  # only for cards that need a session; VENUS maintenance runs without
     except RunError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     return {"run_id": run_id}

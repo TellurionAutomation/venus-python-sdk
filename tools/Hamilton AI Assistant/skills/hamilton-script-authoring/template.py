@@ -9,7 +9,7 @@ Runs headless (no dialogs), so the MCP spoke's run_script can start it. run_scri
 own simulate setting into StarClient, whatever SIMULATE says here.
 """
 
-from hamilton_venus import StarClient, VenusCommandAbortedError, VenusError
+from hamilton_venus import StarClient, VenusError
 from hamilton_venus.catalog import LABWARE
 from hamilton_venus.models import AspirateSettings, DispenseSettings
 from hamilton_venus.models.enums import CapacitiveLLD, DispenseMode
@@ -41,7 +41,9 @@ try:
         if star.simulate:
             star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
         else:
-            star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
+            shown = star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
+            if shown.return_parameters.cancel_selected:
+                raise SystemExit("Tip counter dialog cancelled - stopping before any tip pickup.")
 
         # 3. Liquid class for this device, tip and volume (best candidate first).
         found = star.find_liquid_classes(LIQUID, dispense_mode="jet_empty", volume=VOLUME_UL, tip_pool=TIP_POOL)
@@ -53,21 +55,13 @@ try:
         if not reach.ok:
             print(f"WARNING: {reach.message}")
 
-        # 5. Transfer, one column per tip pickup. Eject even if a step fails so no tips are left on.
+        # 5. Transfer, one column per tip pickup.
         for column in range(1, 13):
             star.tip_pickup(tip_pool=TIP_POOL)
-            aborted = False
-            try:
-                star.aspirate(positions="Buffer", volumes=VOLUME_UL, liquid_class=liquid_class,
-                              settings=aspirate_settings)
-                star.dispense(positions=f"DestPlate@col:{column}", volumes=VOLUME_UL, settings=dispense_settings)
-            except VenusCommandAbortedError:
-                aborted = True  # the operator aborted in VENUS: the client is already stopped, nothing can run now
-                print("Aborted in VENUS: tips are still on the channels")
-                raise
-            finally:
-                if not aborted:
-                    star.tip_eject()
+            star.aspirate(positions="Buffer", volumes=VOLUME_UL, liquid_class=liquid_class,
+                          settings=aspirate_settings)
+            star.dispense(positions=f"DestPlate@col:{column}", volumes=VOLUME_UL, settings=dispense_settings)
+            star.tip_eject()
             print(f"Column {column} done")
 except VenusError as e:
     print(f"SDK error: {e}")

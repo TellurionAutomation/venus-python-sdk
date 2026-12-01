@@ -121,6 +121,10 @@ def run_executables(
         elif silent and suffix == ".exe":
             flags = resolve_headless_exe_flags(exe.name, default_exe_silent_flags)
             cmd = [str(exe), *flags]
+        elif suffix == ".msi":
+            # An .msi is not an executable: CreateProcess fails with WinError 193, so it must go through
+            # msiexec (with its normal wizard UI here, since this is the non-silent path).
+            cmd = ["msiexec", "/i", str(exe), "/norestart"]
         else:
             cmd = [str(exe)]
 
@@ -164,11 +168,13 @@ def _is_process_running(process_name: str) -> bool:
             ["tasklist", "/FI", f"IMAGENAME eq {process_name}", "/FO", "CSV", "/NH"],
             capture_output=True,
             text=True,
+            encoding="oem",
+            errors="replace",
             check=False,
         )
     except OSError:
         return False
-    if result.returncode != 0 or not result.stdout.strip():
+    if result is None or result.returncode != 0 or not (result.stdout or "").strip():
         return False
     try:
         row = next(csv.reader(io.StringIO(result.stdout)))
@@ -567,7 +573,7 @@ def _uninstall_exe(exe: Path) -> bool:
     if not any(flag.upper().startswith(("/VERYSILENT", "/SILENT")) for flag in command):
         command = [*command, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, encoding="oem", errors="replace", check=False)
     except OSError as exc:
         logger.warning("Could not run the uninstaller for %s: %s", exe.name, exc)
         return False

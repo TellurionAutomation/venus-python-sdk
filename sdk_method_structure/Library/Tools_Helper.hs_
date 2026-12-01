@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 2:55:14 PM
+// Generated at 11/16/2026 5:12:59 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -17,6 +17,7 @@ function BuildLabwareFile2( variable i_blnCarrier, variable i_strJSON, variable 
 function BuildLidFile( variable i_strPath, variable i_strLabwareName, variable & o_strBuildFile ) variable {  return (0); }
 function CheckCarrierPresence( device & ML_STAR, variable i_int_RightTrack, variable & o_bln_CarrierPresent ) void { }
 function CheckForConnection(  ) void { }
+function CheckForNoConnection(  ) void { }
 function ConvertChannelPattern( variable i_intTotalChannels, variable & i_arrActiveChannels[] ) variable {  return (0); }
 function GenerateLabwareName( device & Device, variable i_strFilePath ) variable {  return (0); }
 function GenerateSystemConfigFile( device & Instrument ) void { }
@@ -28,6 +29,7 @@ function GetCarrierPortraitStatus( variable i_strPath ) variable {  return (0); 
 function GetCarrierProperiesFromFile( variable i_strFilePath, object & o_objProperties ) variable {  return (0); }
 function GetChannelStatus( device & ML_STAR, variable i_intChannelType, variable & o_arrX[], variable & o_arrY[], variable & o_arrZ[], variable & o_arrTipPresence[] ) void { }
 function GetConfigValue_ChannelRange( variable i_intChannelType, variable & o_intTotalChannels, variable & o_fltRaster, variable & o_fltXMin, variable & o_fltXMax, variable & o_arrMin[], variable & o_arrMax[] ) void { }
+function GetConfigValue_MPH384Range( variable & o_fltXMin, variable & o_fltXMax, variable & o_fltYMin, variable & o_fltYMax ) void { }
 function GetConfigValue_MPHRange( variable & o_fltXMin, variable & o_fltXMax, variable & o_fltYMin, variable & o_fltYMax ) void { }
 function GetContainerFile( device & Device, variable i_strLabware, variable i_strWell, variable & o_strContainerFile ) void { }
 function GetCurrentXSpeed( device & ML_STAR, variable i_intArmID ) variable {  return (0); }
@@ -36,10 +38,12 @@ function GetDeviceFromLayout( variable i_strLayoutFilePath, variable & o_strDevi
 function GetDoorStatus( device & ML_STAR ) variable {  return (0); }
 function GetGripWidth( device & Device, variable i_strLabID, variable i_fltHeight, variable i_blnGripNarrow ) variable {  return (0); }
 function GetLLDFromChannels( device & ML_STAR, variable i_intChannelNumber, variable i_strStepReturn, variable i_strLiquidLevelHeight, variable & o_arrLiquidLevelHeight[], variable & o_arrVolume[] ) variable {  return (0); }
+function GetLLDFromMPH384( device & ML_STAR, variable i_strStepReturnAsp, variable & o_fltLiquidLevelHeight, variable & o_fltVolume ) variable {  return (0); }
 function GetLLDFromMPH96( device & ML_STAR, variable i_strStepReturnAsp, variable & o_fltLiquidLevelHeight, variable & o_fltVolume ) variable {  return (0); }
 function GetLabwareFullPath( variable i_strDefinitionName, variable i_strLabwareFilter, variable & o_strFileFullPath ) variable {  return (0); }
 function GetLabwareOrigin( device & Instrument, variable i_strLabwareID, variable & o_fltXCoord, variable & o_fltYCoord, variable & o_fltZCoord ) void { }
 function GetLockStatus( device & ML_STAR ) variable {  return (0); }
+function GetMPH384Status( device & ML_STAR, variable & o_fltX, variable & o_fltY, variable & o_fltZ, variable & o_blnTipPresence ) void { }
 function GetMPHStatus( device & ML_STAR, variable & o_fltX, variable & o_fltY, variable & o_fltZ, variable & o_blnTipPresence ) void { }
 function GetRackIndexFromLayout( variable i_strLayoutFilePath, variable & i_arrCarriers[], object & o_objRacksJSON, variable & o_arrRacks[] ) variable {  return (0); }
 function GetRackParametersFromFile( variable i_strFilePath, object & o_objJSONReturn ) variable {  return (0); }
@@ -64,6 +68,7 @@ function ParseSequence( object & i_objJSON, sequence & o_seqPositions ) variable
 function ParseStepReturnForMLSTARChannels( variable i_strReturnValue3, object & i_objJSONReturn ) void { }
 function ParseTADMData( variable i_strTADMReturn, object & o_objTadmCurves ) variable {  return (0); }
 function ParseTipTypePickedUpMPH( variable & o_intTipType, variable & o_strLabware ) variable {  return (0); }
+function ParseTipTypePickedUpMPH384( variable & o_intTipType, variable & o_strLabware ) variable {  return (0); }
 function ParseTipTypesPickedUpMagPip( variable i_intTotalChannels, variable & o_strChPattern, variable & o_arrTipTypes[] ) void { }
 function ParseTipTypesPickedup( variable i_intTotalChannels, variable & o_strChPattern, variable & o_arrTipTypes[] ) void { }
 } // namespace
@@ -72,4 +77,4 @@ function ParseTipTypesPickedup( variable i_intTotalChannels, variable & o_strChP
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 14:55$$checksum=442629ab$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-16 17:12$$checksum=5aaff5d8$$length=083$$

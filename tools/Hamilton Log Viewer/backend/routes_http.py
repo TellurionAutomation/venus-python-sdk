@@ -4,7 +4,10 @@ settings, health and shutdown."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -71,9 +74,46 @@ def open_dropped(request: OpenDroppedRequest) -> dict[str, Any]:
         opened = _logs.open_dropped([f.model_dump() for f in request.files], list(dict.fromkeys(known_dirs)))
     except LogOpenError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if opened.origin.get("kind") == "dropped":
+        # The page never learns a dropped file's path, so keep a copy of it (and any trace /
+        # script-lines files dropped with it) in the data folder and open that: it then
+        # shows under Recent files and can be reopened later.
+        saved = _save_dropped(request.files)
+        if saved is not None:
+            try:
+                opened = _logs.open_file(str(saved))
+            except LogOpenError:
+                saved = None
     if opened.origin.get("kind") == "file":
         _settings.add_recent_file(opened.origin["path"])
     return opened.header()
+
+
+MAX_SAVED_DROPS = 20
+
+
+def _save_dropped(files: list[Any]) -> Path | None:
+    """Write dropped files to data/dropped_logs/<content hash>/; return the run log's path."""
+    try:
+        contents = {Path(f.name).name: base64.b64decode(f.data) for f in files}
+        log_name = next(
+            (n for n in sorted(contents, key=lambda n: not n.endswith("_SdkRunLog.json"))
+             if n.lower().endswith(".json") and not n.endswith("_ScriptLines.json")),
+            None,
+        )
+        if log_name is None:
+            return None
+        root = _config.data_dir / "dropped_logs"
+        folder = root / hashlib.sha1(b"".join(contents[n] for n in sorted(contents))).hexdigest()[:16]
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, data in contents.items():
+            (folder / name).write_bytes(data)
+        folder.touch()
+        for old in sorted((d for d in root.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)[MAX_SAVED_DROPS:]:
+            shutil.rmtree(old, ignore_errors=True)
+        return folder / log_name
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 @router.post("/api/logs/open-run")

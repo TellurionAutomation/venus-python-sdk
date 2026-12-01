@@ -1,9 +1,11 @@
-"""The local liquid class library: what each class applies to, and finding the right one.
+"""The connected VENUS's liquid classes: what each class applies to, and finding the right one.
 
-Every liquid class JSON in the SDK's ``Liquid Class`` folder
-(``<STAR|VANTAGE>\\<System|User>\\<device>\\<tip>\\<liquid>\\<mode>\\<name>.json``) states what
-it is for in ``appliesTo`` (pipetting device, tip type, liquid, dispense mode, volume range)
-and ``_internal`` (``tipTypeId`` -- the key in VENUS's ``get_tip_types`` list -- and the
+The classes come from VENUS's own liquid class database, through the SDK method
+(``liquidClass.getLiquidClasses`` for the names, ``liquidClass.getLiquidClass`` for one
+definition) -- never from a ``Liquid Class`` folder on the machine running Python, which may
+belong to another VENUS than the one being driven. Each definition states what the class is
+for in ``appliesTo`` (pipetting device, tip type, liquid, dispense mode, volume range) and
+``_internal`` (``tipTypeId`` -- the key in VENUS's ``get_tip_types`` list -- and the
 dispense mode's number). A class is only right for a transfer when all of them match:
 
 - the pipetting device is fitted on this instrument (``instrument_get_configuration``) --
@@ -22,11 +24,10 @@ liquid class is also checked before every pipetting command (see
 from __future__ import annotations
 
 import difflib
-import json
 import logging
 import re
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, computed_field
@@ -49,6 +50,15 @@ DEVICE_LABELS: dict[str, str] = {
     "channels_magpip": "MagPip channels",
     "head_96": "96-channel head (MPH96)",
     "head_384": "384-channel head (MPH384)",
+}
+
+# The id VENUS filters liquid classes by for each device (``device`` of ``getLiquidClasses``).
+DEVICE_IDS: dict[str, int] = {
+    "channels_1000ul": 1,
+    "channels_5ml": 2,
+    "head_96": 3,
+    "head_384": 4,
+    "channels_magpip": 5,
 }
 
 # The VENUS action prefix of each pipetting command family -> its liquid class device.
@@ -209,75 +219,106 @@ class LiquidClassInfo:
     volume_max: float
     tadm_enabled: bool
     validated: bool
-    path: Path = field(compare=False)
     # Flow rates, blow-out, air transport ... as stored in the class (``pipettingProperties``).
     aspirate: dict[str, float] = field(default_factory=dict, compare=False)
     dispense: dict[str, float] = field(default_factory=dict, compare=False)
 
 
+def liquid_class_info(definition: dict[str, Any], name: str = "") -> LiquidClassInfo:
+    """A liquid class definition (``getLiquidClass``'s ``definition``) -> what it applies to."""
+    applies = definition.get("appliesTo") or {}
+    internal = definition.get("_internal") or {}
+    volume = applies.get("volumeRange") or {}
+    properties = definition.get("pipettingProperties") or {}
+    tip_type_id = internal.get("tipTypeId")
+    return LiquidClassInfo(
+        name=str(definition.get("id") or name),
+        original=not definition.get("isUserDefined", False),
+        pipetting_device=str(applies.get("pipettingDevice", "")),
+        tip_type=str(applies.get("tipType", "")),
+        tip_type_id=int(tip_type_id) if isinstance(tip_type_id, (int, float)) else None,
+        liquid=str(applies.get("liquid", "")),
+        dispense_mode=str(applies.get("dispenseMode", "")),
+        volume_min=float(volume.get("min") or 0),
+        volume_max=float(volume.get("max") or 0),
+        tadm_enabled=bool(definition.get("tadmEnabled", False)),
+        validated=bool(definition.get("validated", False)),
+        aspirate=_numbers(properties.get("aspirate")),
+        dispense=_numbers(properties.get("dispense")),
+    )
+
+
+# Lists class names from VENUS's database, given getLiquidClasses filters (tipType, isOriginal, ...).
+ListNamesFn = Callable[[dict[str, int]], Awaitable[list[str]]]
+# Reads definitions from VENUS: name -> definition, or None when VENUS has no such class. A name
+# missing from the result could not be read, and is asked for again next time.
+FetchFn = Callable[[list[str]], Awaitable[dict[str, dict[str, Any] | None]]]
+# Reads every definition matching getLiquidClasses filters, in one call.
+ListDefinitionsFn = Callable[[dict[str, int]], Awaitable[list[dict[str, Any]]]]
+
+
 class LiquidClassLibrary:
-    """The liquid classes of one instrument's library folder, read once and on demand."""
+    """The liquid classes in the connected VENUS's database, read on demand and kept for the session.
 
-    def __init__(self, root: Path, instrument_folder: str) -> None:
-        self.root = root
-        self.instrument_folder = instrument_folder.upper()
-        self._classes: dict[str, LiquidClassInfo] | None = None
+    A command's classes are read one at a time (*fetch*); a search for a tip type reads all of
+    its classes in one call (*list_definitions*, ``liquidClass.getLiquidClassDefinitions``).
+    Each aspirate pushes the classes it uses into the database before it is sent.
+    """
 
-    @property
-    def available(self) -> bool:
-        return (self.root / self.instrument_folder).is_dir()
+    def __init__(
+        self,
+        instrument: str,
+        list_names: ListNamesFn,
+        fetch: FetchFn,
+        list_definitions: ListDefinitionsFn | None = None,
+    ) -> None:
+        self.instrument = instrument.upper()
+        self._list_names = list_names
+        self._fetch = fetch
+        self._list_definitions = list_definitions
+        self._names: dict[tuple[tuple[str, int], ...], list[str]] = {}
+        self._infos: dict[str, LiquidClassInfo | None] = {}
 
-    def _scan(self) -> dict[str, LiquidClassInfo]:
-        classes: dict[str, LiquidClassInfo] = {}
-        library = self.root / self.instrument_folder
-        for path in sorted(library.rglob("*.json")) if library.is_dir() else []:
-            try:
-                data = json.loads(path.read_text(encoding="utf-8-sig"))
-            except (OSError, ValueError):
-                _logger.debug("Skipping unreadable liquid class %s", path)
-                continue
-            applies = data.get("appliesTo") or {}
-            internal = data.get("_internal") or {}
-            volume = applies.get("volumeRange") or {}
-            original = path.relative_to(library).parts[0].lower() == "system"
-            properties = data.get("pipettingProperties") or {}
-            info = LiquidClassInfo(
-                name=str(data.get("id") or path.stem),
-                original=original,
-                pipetting_device=str(applies.get("pipettingDevice", "")),
-                tip_type=str(applies.get("tipType", "")),
-                tip_type_id=internal.get("tipTypeId"),
-                liquid=str(applies.get("liquid", "")),
-                dispense_mode=str(applies.get("dispenseMode", "")),
-                volume_min=float(volume.get("min") or 0),
-                volume_max=float(volume.get("max") or 0),
-                tadm_enabled=bool(data.get("tadmEnabled", False)),
-                validated=bool(data.get("validated", False)),
-                path=path,
-                aspirate=_numbers(properties.get("aspirate")),
-                dispense=_numbers(properties.get("dispense")),
-            )
-            # A custom class shadows a same-named original, as in VENUS's own database.
-            if info.name not in classes or not info.original:
-                classes[info.name] = info
-        return classes
+    async def names(self, **filters: int) -> list[str]:
+        """Class names in VENUS's database, filtered as ``getLiquidClasses`` does (tipType,
+        device, dispenseMode, isOriginal, hasTadmEnabled; -1 or absent = any). VENUS lists
+        a class added during the session only in the next session."""
+        key = tuple(sorted(filters.items()))
+        if key not in self._names:
+            self._names[key] = list(await self._list_names(dict(filters)))
+        return self._names[key]
 
-    def classes(self) -> dict[str, LiquidClassInfo]:
-        if self._classes is None:
-            self._classes = self._scan()
-        return self._classes
+    def forget(self, name: str | None = None) -> None:
+        """Drop what this session has cached about *name* (all of it when None), so the next
+        read asks VENUS again. Cached name lists go too, as they may include or lack the class."""
+        if name is None:
+            self._infos.clear()
+        else:
+            self._infos.pop(name, None)
+        self._names.clear()
 
-    def get(self, name: str) -> LiquidClassInfo | None:
-        info = self.classes().get(name)
-        if info is None and self.available:
-            # Created during the session (e.g. while developing one): rescan once.
-            self._classes = self._scan()
-            info = self._classes.get(name)
-        return info
+    async def get(self, name: str) -> LiquidClassInfo | None:
+        """What *name* applies to, or None when VENUS has no such class (or it can't be read)."""
+        return (await self.get_many([name])).get(name)
 
-    def liquids(self) -> list[str]:
-        return sorted({c.liquid for c in self.classes().values() if c.liquid})
+    async def get_many(self, names: Iterable[str]) -> dict[str, LiquidClassInfo | None]:
+        wanted = list(dict.fromkeys(n for n in names if n))
+        missing = [n for n in wanted if n not in self._infos]
+        if missing:
+            for name, definition in (await self._fetch(missing)).items():
+                self._infos[name] = liquid_class_info(definition, name) if definition else None
+        return {n: self._infos.get(n) for n in wanted}
 
+    async def classes_for_tip(self, tip_type_id: int) -> list[LiquidClassInfo]:
+        """Every class VENUS lists for this tip type, with what each applies to."""
+        if self._list_definitions is not None:
+            definitions = await self._list_definitions({"tipType": tip_type_id})
+            infos = [liquid_class_info(d) for d in definitions if isinstance(d, dict) and d]
+            for info in infos:
+                self._infos[info.name] = info
+            return infos
+        found = await self.get_many(await self.names(tipType=tip_type_id))
+        return [info for info in found.values() if info is not None]
 
 def liquid_match(wanted: str, liquid: str) -> float:
     """0..1: how well a class's liquid matches the liquid being transferred."""
@@ -327,7 +368,7 @@ class LiquidClassSearchResult(BaseModel):
 
 
 def rank_candidates(
-    library: LiquidClassLibrary,
+    classes: Iterable[LiquidClassInfo],
     *,
     liquid: str,
     device: str,
@@ -337,11 +378,11 @@ def rank_candidates(
     include_custom: bool = True,
     limit: int = 10,
 ) -> tuple[list[LiquidClassCandidate], list[str]]:
-    """The library's classes for exactly this device, tip type and dispense mode (and volume),
+    """The classes for exactly this device, tip type and dispense mode (and volume),
     best liquid match first, Hamilton's validated originals before custom ones."""
     notes: list[str] = []
     pool = [
-        c for c in library.classes().values()
+        c for c in classes
         if c.pipetting_device == device
         and c.tip_type_id == tip_type_id
         and (dispense_mode is None or c.dispense_mode == dispense_mode)

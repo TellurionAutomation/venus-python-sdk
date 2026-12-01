@@ -60,6 +60,35 @@ added = star.labware_get_params_from_id("TipCarrier1")                          
 
 Most plate and tip carriers are 6 or 7 tracks wide, reagent and sample/tube carriers 1 or 2, and `TIP_CAR_288` 4. A carrier at `left_track=t` that is `w` tracks wide takes tracks `t` to `t + w - 1`. The next carrier goes at `t + w` or later, and the last one must still fit the deck (`instrument_get_configuration()` reports `tracks`).
 
+## Deck Positions from an Imported Layout
+
+`deck_import()` places a `.lay` file's carriers on the deck but not the plates, tip racks or other labware the layout puts on their sites. It keeps the sites those labware sit on as deck positions, so code can refer to a site by one name instead of by carrier and site number. `get_deck_position()` gives the `carrier` and `site` a name refers to:
+
+```python
+from hamilton_venus import StarClient
+
+with StarClient() as star:
+    star.deck_import(path=r"C:\Layouts\MolBio.lay")   # FRAG_96_1 sits on PLT_CAR_L5MD_A00_0001, site 4
+
+    # Positions are named <carrier>_<site>; give the ones you use a name of your own.
+    star.set_deck_position_name("plt_car_l5md_a00_0001_4", "FRAG_IN")
+    star.set_deck_position_name("plt_car_l5md_a00_0001_1", "OUT_96")
+
+    position = star.get_deck_position("FRAG_IN")
+    star.add_plate(definition, carrier_id=position.carrier, site=position.site, plate_id="P-0001")
+
+    target = star.get_deck_position("OUT_96")
+    star.core_transport("P-0001", target.carrier, target.site, grip_height_above_bottom=5.0)
+```
+
+- A deck position is a named **site**, not the labware that sits there. A position is named `<carrier>_<site>` by default (`plt_car_l5md_a00_0001_4`); `set_deck_position_name(name, new_name)` gives it a name of your own, which must be unique (the old name then stops working). The labware ID the layout used (`FRAG_96_1`, listed in `DeckPosition.labware`) also finds the position. The name keeps meaning that carrier and site when plates are moved: a plate transported away does not take the name with it, and an empty site is still a valid position. Use positions as the places to move *to* (as `OUT_96` above) or to add labware at; the SDK's deck tracking says where a plate is now.
+- A deck built in the script (`add_carrier`, `add_plate`, ...) has positions too: with no layout loaded or imported, `get_deck_positions()` reads the deck's current layout (`deck_get_current_layout()`). Call `refresh_deck_positions()` after adding more; custom names are kept.
+- A layout read from JSON (`deck_load(name)` or the current layout) names every site of its carriers, empty ones included (`labware` is empty), so a site is a valid place to move to before anything is on it. A `.lay` import names only sites that hold labware.
+- Names are matched case-insensitively. Carrier IDs come back lower-cased, as the live deck reports them.
+- A name the layout does not place on a carrier site (a carrier itself, labware straight on the deck, or a typo) raises `DeckPositionError`, listing the names the layout does have. After `deck_load(name)` the positions come from the saved layout's JSON (`CarrierTracking`): every labware on a carrier site, by its ID; `lid_name` is set for labware that has an entry in `Lids`. (`deck_load(previous=True)` names none.)
+- `get_deck_positions()` lists them all; `parse_layout_positions(data)` reads the positions from a layout's bytes without importing it.
+- The layout is fetched from the VENUS PC over the VENUS Web API (`files/asset`) and read in Python, binary or text, so it works when VENUS runs on another PC; the `path` is a path on the VENUS PC. If the file cannot be fetched or read, `deck_import()` still succeeds and `get_deck_position()` says why.
+
 ## Autoload Carrier Management
 
 Load and unload carriers via the autoload mechanism (see [Autoload](./autoload.md) for details):
@@ -302,7 +331,7 @@ def tilt_labware(
 
 Related: `is_labware_tilted(labware_name)` and `get_tilted_labware()` report the SDK's tilt state, and `get_tilt_settings(labware_name)` returns the angle, aim, tip and margins of the last tilt. `hamilton_venus.tilt_geometry.compute_tilt_well_deltas()` and `well_aim_x_shift()` preview the offsets and the aim for a definition without VENUS.
 
-**Example** — wash cells: remove media from the deep side, add buffer down the high side (full script: `example_scripts/tilt_labware_example.py`):
+**Example** — wash cells: remove media from the deep side, add buffer down the high side (full script: `example_scripts/star/tilt_labware_example.py` or `example_scripts/vantage/tilt_labware_example.py`):
 
 ```python
 from hamilton_venus import VantageClient
@@ -349,7 +378,7 @@ The margins are a starting point, checked on one module: not every tilt module o
 
 A module commanded to 10 degrees may hold the plate at a slightly different angle, and its hinge is a pin under the plate rather than the plate's lower-left corner that `tilt_labware` assumes by default. On the module tested, the plate sat at about 10.8 degrees, and the hinge was about 6 mm below the plate base: left uncorrected, that moves every well about 2 mm in X at 10 degrees.
 
-`hamilton_venus.tilt_calibration.fit_tilt_hinge()` works both out from four probe readings: two points far apart along X (e.g. where the left wall of a well meets the floor, in the first and last column of one row), read with the module flat and tilted. Example script: `example_scripts/tilt_module_fit_hinge.py`.
+`hamilton_venus.tilt_calibration.fit_tilt_hinge()` works both out from four probe readings: two points far apart along X (e.g. where the left wall of a well meets the floor, in the first and last column of one row), read with the module flat and tilted. Example script: `example_scripts/devices/tilt_module_fit_hinge.py`.
 
 ```python
 from hamilton_venus.models import TiltWellPosition

@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -16,6 +17,9 @@ from hamilton_venus._internal._run_message_command_dispatcher import _RunMessage
 from hamilton_venus.config import RunLogConfig
 from hamilton_venus.exceptions import MethodError, VenusApiContractError, VenusConnectionError, VenusTimeoutError
 from hamilton_venus.models import (
+    CameraBookmarkRequest,
+    CameraInfo,
+    CameraLiveStream,
     CmdResult,
     CommandResponse,
     ErrorData,
@@ -29,11 +33,14 @@ from hamilton_venus.models import (
 )
 
 _API_PREFIX = "/api/vector/v3/execution"
+_MAINTENANCE_PREFIX = "/api/vector/v3/maintenance"
 _SYSTEM_PREFIX = "/api/vector/v3/system"
 _ERROR_HANDLER_PREFIX = "/api/vector/v3/error-handler"
 _INSTRUMENT_ERRORS_PREFIX = "/api/vector/v3/instrument-errors"
 _INSTRUMENT_ERRORS_V2_UNHANDLED_PATH = "/api/vector/v2/instrument-errors/unhandled"
 _SYSTEM_V2_PREFIX = "/api/vector/v2/system"
+_SYSTEM_V3_PREFIX = "/api/vector/v3/system"
+_CAMERAS_PREFIX = "/api/vector/v3/cameras"
 _logger = logging.getLogger(__name__)
 _RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 _DEFAULT_COMMAND_TIMEOUT = 300.0
@@ -593,6 +600,33 @@ class VenusClient:
             return {}
         return data if isinstance(data, dict) else {}
 
+    async def get_maintenance_procedures(self, instrument: str = "ML_STAR") -> list[dict[str, Any]]:
+        """Return the VENUS maintenance procedures of *instrument*.
+
+        Calls ``GET /api/vector/v3/maintenance/procedures/<instrument>``. Each entry has
+        ``id`` (``0`` daily, ``1`` weekly), ``procedureName``, ``severityLevel``,
+        ``dueDate``, ``lastRunDate``, ``status`` and ``path`` (the ``.hsl`` method that
+        runs it via :meth:`load_method` / :meth:`start_method`).
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusApiContractError
+            If the payload is not a list.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_MAINTENANCE_PREFIX}/procedures/{instrument}",
+            error_prefix="GetMaintenanceProcedures",
+        )
+        data = response.json()
+        if not isinstance(data, list):
+            raise VenusApiContractError("GetMaintenanceProcedures returned an unexpected response payload")
+        return [item for item in data if isinstance(item, dict)]
+
     async def get_run_guid(self) -> str:
         """Return the VENUS run control GUID for the currently-running method.
 
@@ -693,15 +727,18 @@ class VenusClient:
             f"Unexpected simulation payload: {payload!r}",
         )
 
-    async def set_simulation(self, simulate: bool) -> None:
+    async def set_simulation(self, simulate: bool, api_version: int = 2) -> None:
         """Set the system-level simulation configuration.
 
-        Calls ``PUT /api/vector/v2/system/configuration/simulation?simulationMode=<bool>``.
+        Calls ``PUT /api/vector/v<api_version>/system/configuration/simulation?simulationMode=<bool>``
+        (``v2`` by default; the VENUS maintenance commands use ``v3``).
 
         Parameters
         ----------
         simulate:
             When *True*, enables simulation mode. When *False*, disables it.
+        api_version:
+            ``2`` (default) or ``3``: the version of the system endpoint to call.
 
         Raises
         ------
@@ -710,10 +747,11 @@ class VenusClient:
         VenusConnectionError
             If the server is unreachable after all retry attempts.
         """
-        _logger.debug("set_simulation: simulate=%r", simulate)
+        _logger.debug("set_simulation: simulate=%r (v%s)", simulate, api_version)
+        prefix = _SYSTEM_V3_PREFIX if api_version == 3 else _SYSTEM_V2_PREFIX
         await self._request(
             "PUT",
-            f"{_SYSTEM_V2_PREFIX}/configuration/simulation",
+            f"{prefix}/configuration/simulation",
             params={"simulationMode": str(simulate).lower()},
             error_prefix="SetSimulation",
         )
@@ -1201,6 +1239,206 @@ class VenusClient:
             raise VenusApiContractError(
                 f"SubmitErrorAction returned a malformed response: {exc}"
             ) from exc
+
+    # -- DeckWatch camera endpoints -------------------------------------------
+
+    async def get_deckwatch_enabled(self) -> bool:
+        """Return whether the DeckWatch camera plugin is enabled in VENUS.
+
+        Calls ``GET /api/vector/v3/cameras/enabled``.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusApiContractError
+            If the server returns an unexpected response payload.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_CAMERAS_PREFIX}/enabled",
+            error_prefix="GetDeckWatchEnabled",
+        )
+        payload = response.json()
+        if isinstance(payload, bool):
+            return payload
+        raise VenusApiContractError("GetDeckWatchEnabled returned an unexpected response payload")
+
+    async def get_camera_metadata(self) -> list[CameraInfo]:
+        """Return the cameras DeckWatch knows about.
+
+        Calls ``GET /api/vector/v3/cameras/metadata``. The response wraps the
+        cameras as ``{"status": ..., "result": {"cameras": [...]}}``.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusApiContractError
+            If the server returns an unexpected response payload.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_CAMERAS_PREFIX}/metadata",
+            error_prefix="GetCameraMetadata",
+        )
+        payload = response.json()
+        result = payload.get("result") if isinstance(payload, dict) else None
+        if isinstance(result, dict):
+            cameras = result.get("cameras") or []
+            if isinstance(cameras, list):
+                return [CameraInfo.model_validate(entry) for entry in cameras if isinstance(entry, dict)]
+        raise VenusApiContractError("GetCameraMetadata returned an unexpected response payload")
+
+    async def get_camera_live_stream(self, camera_id: str) -> CameraLiveStream:
+        """Return the live stream URL and protocol of one camera.
+
+        Calls ``GET /api/vector/v3/cameras/stream?cameraId=<camera_id>``.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code (VENUS answers
+            HTTP 500 for an unknown camera id).
+        VenusApiContractError
+            If the server returns an unexpected response payload.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_CAMERAS_PREFIX}/stream",
+            params={"cameraId": camera_id},
+            error_prefix="GetCameraLiveStream",
+        )
+        try:
+            return CameraLiveStream.model_validate(response.json())
+        except Exception as exc:
+            raise VenusApiContractError(f"GetCameraLiveStream returned a malformed response: {exc}") from exc
+
+    async def get_camera_image_url(self, camera_id: str) -> str:
+        """Return a URL serving a current still image (JPEG) from one camera.
+
+        Calls ``GET /api/vector/v3/cameras/image?cameraId=<camera_id>``. The
+        server answers with the URL as a JSON string (the OpenAPI document
+        describes a ``CameraMetadataResponse``, which does not match the server).
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusApiContractError
+            If the server returns an unexpected response payload.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_CAMERAS_PREFIX}/image",
+            params={"cameraId": camera_id},
+            error_prefix="GetCameraImageUrl",
+        )
+        payload = response.json()
+        if isinstance(payload, str) and payload:
+            return payload
+        raise VenusApiContractError("GetCameraImageUrl returned an unexpected response payload")
+
+    async def start_camera_recording(self, camera_ids: list[str]) -> None:
+        """Start recording on the given cameras.
+
+        Calls ``POST /api/vector/v3/cameras/start`` with the camera ids as the body.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        await self._request(
+            "POST",
+            f"{_CAMERAS_PREFIX}/start",
+            json=list(camera_ids),
+            error_prefix="StartCameraRecording",
+        )
+
+    async def stop_camera_recording(
+        self,
+        camera_ids: list[str],
+        path_to_save_recording: str | None = None,
+    ) -> None:
+        """Stop recording on the given cameras and save the recordings.
+
+        Calls ``POST /api/vector/v3/cameras/stop``. *path_to_save_recording* is
+        passed through as ``pathToSaveRecording``: ``None`` uses the DeckWatch
+        default location, a directory saves there with generated file names,
+        and a bare file name saves under that name (suffixed with the camera
+        name) in the default location.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        params = {"pathToSaveRecording": path_to_save_recording} if path_to_save_recording else None
+        await self._request(
+            "POST",
+            f"{_CAMERAS_PREFIX}/stop",
+            json=list(camera_ids),
+            params=params,
+            error_prefix="StopCameraRecording",
+        )
+
+    async def add_camera_bookmark(self, bookmark: CameraBookmarkRequest) -> None:
+        """Add a bookmark to the given cameras' recordings.
+
+        Calls ``POST /api/vector/v3/cameras/bookmark``.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        await self._request(
+            "POST",
+            f"{_CAMERAS_PREFIX}/bookmark",
+            json=bookmark.model_dump(mode="json", by_alias=True),
+            error_prefix="AddCameraBookmark",
+        )
+
+    async def export_camera_stream(self, camera_id: str, start_time: datetime, end_time: datetime) -> bytes:
+        """Export one camera's recording between two timestamps as MP4 bytes.
+
+        Calls ``GET /api/vector/v3/cameras/export-stream``. Naive datetimes are
+        treated as local time. The whole clip is held in memory, and the
+        request uses the client's normal HTTP timeout.
+
+        Raises
+        ------
+        MethodError
+            If the server returns a non-success HTTP status code.
+        VenusConnectionError
+            If the server is unreachable after all retry attempts.
+        """
+        response = await self._request(
+            "GET",
+            f"{_CAMERAS_PREFIX}/export-stream",
+            params={
+                "CameraId": camera_id,
+                "StartTimeStamp": start_time.astimezone().isoformat(),
+                "EndTimeStamp": end_time.astimezone().isoformat(),
+            },
+            error_prefix="ExportCameraStream",
+        )
+        return response.content
 
     async def notify_run_message_queued(self, event: RunMessageQueuedEvent) -> None:
         """Queue a run-message notification received from the SignalR listener.

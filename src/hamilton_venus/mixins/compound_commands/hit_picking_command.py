@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
     from hamilton_venus.error_handling.profile import ErrorProfile
     from hamilton_venus.models.compound_results import HitPickingResult
@@ -14,10 +12,6 @@ if TYPE_CHECKING:
 
 class HitPickingCommand:
     """Mixin that exposes the :meth:`hit_picking` compound command on :class:`StarClient`."""
-
-    if TYPE_CHECKING:
-
-        def _liquid_classes_for_command(self, *liquid_classes: Any) -> AbstractContextManager[None]: ...
 
     def hit_picking(
         self,
@@ -41,18 +35,17 @@ class HitPickingCommand:
         """
         from hamilton_venus.compound_commands.hit_picking import execute_hit_picking
 
-        with self._liquid_classes_for_command(liquid_class):
-            return execute_hit_picking(
-                cast("InstrumentClient", self),
-                transfer_csv=transfer_csv,
-                liquid_class=liquid_class,
-                tip_pool=tip_pool,
-                channels=channels,
-                optimized_tip_pickup=optimized_tip_pickup,
-                change_tips=change_tips,
-                minimize_tips=minimize_tips,
-                follow_csv_order=follow_csv_order,
-                aspirate_settings=aspirate_settings,
-                dispense_settings=dispense_settings,
-                error_profile=error_profile,
-            )
+        return execute_hit_picking(
+            cast("InstrumentClient", self),
+            transfer_csv=transfer_csv,
+            liquid_class=liquid_class,
+            tip_pool=tip_pool,
+            channels=channels,
+            optimized_tip_pickup=optimized_tip_pickup,
+            change_tips=change_tips,
+            minimize_tips=minimize_tips,
+            follow_csv_order=follow_csv_order,
+            aspirate_settings=aspirate_settings,
+            dispense_settings=dispense_settings,
+            error_profile=error_profile,
+        )

@@ -3,7 +3,7 @@ function __EvalExpr__()
 {
 device DeviceID("","",hslTrue);
 DeviceID = GetDeviceRef(SDK::DeviceName);
-STARController::statusLight_setFrontLight(DeviceID);
+MPH96Controller::mph96_tipEject(DeviceID);
 }
 
-// $$author=Bare_B$$valid=2$$time=2026-10-30 16:45$$checksum=9930018a$$length=083$$
+// $$author=Bare_B$$valid=2$$time=2026-11-26 11:38$$checksum=5e3a6681$$length=083$$

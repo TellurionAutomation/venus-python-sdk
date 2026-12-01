@@ -20,5 +20,5 @@ Only the Vantage can move its load tray up and down. The STAR's load tray is fix
 ## Autoload
 
 - **Always park the autoload to the right** (`autoload_park_right`) after scanning all labware, so it is not in the way of other carriers and the user can pull carriers out by hand.
-- **STAR**: can safely unload and reload carriers. Before a load, check carrier presence (`autoload_get_carrier_sensor_status`); if the carrier is already pushed in, unload it first. Otherwise VENUS raises a warning the user must acknowledge. Example: `example_scripts/load_unload_dwp_carrier.py`.
-- **Vantage**: cannot safely unload a carrier, because it does not have the locking mechanism that keeps carriers on the load tray. The load commands handle unload and load automatically. **Discourage calling unload on a Vantage.**
+- **STAR**: can safely unload and reload carriers. Before a load, check carrier presence (`autoload_get_carrier_sensor_status`); if the carrier is already pushed in, unload it first. Otherwise VENUS raises a warning the user must acknowledge. Example: `example_scripts/star/load_unload_dwp_carrier.py`.
+- **Vantage**: cannot safely unload a carrier, because it does not have the locking mechanism that keeps carriers on the load tray. The load commands handle unload and load automatically. **Discourage calling unload on a Vantage.** Examples: `example_scripts/vantage/load_unload_dwp_carrier.py` (load, then load again) and `example_scripts/vantage/scan_barcodes.py` (load tray lowered once, autoload parked right, tray raised).

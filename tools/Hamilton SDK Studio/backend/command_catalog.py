@@ -35,13 +35,15 @@ FLOW_CONTROL_GROUP = "Flow Control"
 
 # SDK command category (the class the method lives on) -> palette group, for commands no overlay places.
 _GROUP_BY_SDK_CATEGORY = {
-    "Channel": "Liquid Handling", "Channels5mL": "Liquid Handling", "MPH96": "Liquid Handling", "LiquidClass": "Liquid Handling",
+    "Channel": "Liquid Handling", "Channels5mL": "Liquid Handling", "MPH96": "Liquid Handling", "MPH384": "Liquid Handling", "LiquidClass": "Liquid Handling",
     "TipPool": "Tips",
     "Transport": "Transport",
     "DeckLabware": "Deck & Labware", "Deck": "Deck & Labware", "Labware": "Deck & Labware", "LabwareDefinition": "Deck & Labware",
     "DeckStatus": "Deck & Labware", "TaughtLocation": "Deck & Labware", "SplitWell": "Deck & Labware", "SampleTracking": "Deck & Labware",
     "Autoload": "Instrument", "Configuration": "Instrument", "Status": "Instrument", "FrontCover": "Instrument",
     "PipettingArm": "Instrument", "Maintenance": "Instrument", "Firmware": "Instrument",
+    # VENUS maintenance of the STAR/Vantage itself (status, daily, weekly): Instrument > Maintenance; no session, VENUS idle.
+    "VenusMaintenanceCommands": "Instrument",
 }
 
 # A parameter name implies a picker even when the SDK types it as a plain string. Values are the
@@ -133,7 +135,17 @@ STUDIO_COMMANDS += [
 ]
 
 
+# Commands that run with no session open (they talk to VENUS directly, and need VENUS idle).
+SESSION_FREE_PREFIXES = ("venus_maintenance_",)
+
+
+def is_session_free(name: str) -> bool:
+    return name.startswith(SESSION_FREE_PREFIXES)
+
+
 def group_for_sdk_category(category: str) -> str:
+    if category == "DeckWatchDeviceCommands":  # the DeckWatch cameras belong to VENUS itself: Instrument > DeckWatch
+        return "Instrument"
     if category.endswith("DeviceCommands"):
         return "Devices"
     return _GROUP_BY_SDK_CATEGORY.get(category, "Advanced")
@@ -144,6 +156,8 @@ _SUBGROUP_BY_PREFIX = {"odtc_": "Inheco ODTC"}
 
 
 def _default_subgroup(name: str, group: str) -> str:
+    if name.startswith("deckwatch_"):
+        return "DeckWatch"
     if group != "Devices":
         return ""
     return next((sub for prefix, sub in _SUBGROUP_BY_PREFIX.items() if name.startswith(prefix)), "")
@@ -209,6 +223,8 @@ def widget_for(name: str, schema: dict[str, Any]) -> tuple[str, list[str] | None
 
     if "enum" in schema:
         return "enum", [str(v) for v in schema["enum"]]
+    if name in ("mph_pattern", "mph_selection"):  # the 96 head's channel subset: a grid picker
+        return "mph_pattern", None
     named = _WIDGET_BY_NAME.get(name) or ("liquid_class" if name.endswith("liquid_class") else None)
     takes_text = (not options and schema.get("type") in (None, "string", "array")) or any(o.get("type") == "string" for o in options)
     if named and takes_text:  # a name hint only applies where text is accepted (not to a field that takes an object)
@@ -304,6 +320,7 @@ def build_command(described: dict[str, Any], overlay: dict[str, Any] | None) -> 
         "doc": doc,
         "sdk_category": described["category"],
         "requires": requires_for(described["name"], described["category"]),
+        "session_free": is_session_free(described["name"]),
         "returns": described.get("returns"),
         "return_type": described.get("return_type", ""),
         "params": params,
@@ -370,6 +387,9 @@ class CommandCatalog:
                 for described in sdk_commands(instrument_type)
             ]
             built = [c for c in built if not overlays.get(c["name"], {}).get("hidden")]
+            # an overlay's "instruments" lists the instrument types that support the command (the SDK
+            # client exposes it on both, but VENUS answers it on those only)
+            built = [c for c in built if instrument_type in overlays.get(c["name"], {}).get("instruments", [instrument_type])]
             built += [{**build_command(described, overlay), "studio": True, "flow": CONTROL_KIND.get(described["name"])}
                       for described, overlay in STUDIO_COMMANDS]
             self._cache[instrument_type] = built

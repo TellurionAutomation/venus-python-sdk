@@ -70,27 +70,25 @@ _GUIDE = (
     "the VENUS Python SDK.\n\n"
     "Typical flow:\n"
     "1. start_session() to boot a client for the installed instrument (get_session_status shows "
-    "installed_instrument_type; the other family is refused). The USER always "
-    "chooses simulation vs live and the deck layout -- never pick either for them; pass only "
-    "what the user said. When the app can show forms, start_session always asks them itself "
-    "(simulation or live first; then, with the client up but the instrument not connected, a "
-    "blank layout, the last layout used with a summary, or a saved layout), and anything you "
-    "pass is only pre-selected. Some apps (Claude Desktop's Code tab) cancel these forms without "
-    "showing them, so still ask the user simulation or live in the chat before calling "
-    "start_session. If the result has deck_choice_required=True (the app couldn't show the form "
-    "or the user dismissed it), show the user deck_options -- blank, last_layout_summary and "
-    "saved_layouts -- always offering all three kinds, even when the last layout is empty -- "
-    "ask which they want, and call select_deck_layout(deck_name=... | load_previous_deck=True | "
-    "blank_deck=True), which loads it and connects the instrument (never call start_session "
-    "again for this). connect_instrument refuses until a layout is chosen. If start_session "
-    "errors asking for simulate, ask the user simulation or live and call it again with their "
-    "answer. When the user named the layout up front, pass deck_name, "
-    "load_previous_deck=True or blank_deck=True directly. After connect_instrument(), verify what's "
-    "actually on the deck with call_sdk_command(\"get_added_plates\") / "
+    "installed_instrument_type; the other family is refused). The USER always chooses simulation vs "
+    "live -- never pick it for them; pass only what the user said. When the app can show forms, "
+    "start_session asks them itself (simulation or live). Some apps (Claude Desktop's Code tab) cancel "
+    "these forms without showing them, so still ask the user simulation or live in the chat before "
+    "calling start_session. If start_session errors asking for simulate, ask the user and call it again "
+    "with their answer. A started session does NOT connect the instrument and needs NO deck layout: "
+    "labware (search_labware), liquid classes, tip types and the TADM mode work from the session alone, "
+    "so do not ask for a layout or connect the instrument for those. The deck layout is chosen when the "
+    "instrument is connected (step 2). When the user named the layout up front, you may pass deck_name, "
+    "load_previous_deck=True or blank_deck=True to start_session. After connect_instrument(), verify "
+    "what's actually on the deck with call_sdk_command(\"get_added_plates\") / "
     "\"get_added_carriers\" / \"get_added_tip_racks\" / \"get_added_reservoirs\" rather than "
     "assuming -- there is no single \"get whole deck layout\" command; these are queried "
     "separately per labware category.\n"
-    "2. connect_instrument() to bring the instrument runtime online. Always follow it with "
+    "2. connect_instrument() to bring the instrument runtime online. With no layout chosen yet it asks "
+    "the user (a form), or returns deck_choice_required with deck_options -- blank, last_layout_summary "
+    "and saved_layouts, always offering all three kinds even when the last layout is empty: ask which "
+    "they want and call select_deck_layout(deck_name=... | load_previous_deck=True | blank_deck=True), "
+    "which loads it and connects (never call start_session again for this). Always follow it with "
     "two more calls before running any protocol, real hardware or simulated: "
     "call_sdk_command(\"instrument_get_configuration\") to learn the actual arm/tool "
     "configuration (per-arm channels_1_ml/channels_5_ml/channels_mag_pip/mph96/mph384/"
@@ -234,7 +232,10 @@ _GUIDE = (
     "racks (add_ntr) and tip boxes (add_tip_box) -- NTRs are fine for it. Partial (column / row) "
     "pickups from any of them need a tip support on the carrier site first: "
     "add_tip_support(carrier_id, site), before tip_pick_up_mph96_partial; mph96_clear_tip_support "
-    "clears it.\n\n"
+    "clears it. The MPH384 head (tip_pick_up_mph384, aspirate_mph384, dispense_mph384, "
+    "tip_eject_mph384, ...) always uses all 384 tips: no partial pickup, tip support or well "
+    "subset. To see which wells a selector such as \"Plate1@A1:C3\" expands to without touching "
+    "the instrument, call the normalize_positions tool (rows/cols or labware_layouts set the grid).\n\n"
     "Replacing a labware definition (e.g. a corrected custom one): register it under a NEW name "
     "-- a definition added with the name of one already loaded is not loaded -- and use that "
     "new name from then on.\n\n"
@@ -272,6 +273,14 @@ _GUIDE = (
     "(tip_length minus the collar depth up to the channel's stop disk, e.g. 59.9 - 8 = 51.9 mm for a "
     "300 uL tip -- the length that matters for heights and clearances), filter, conductive, and the "
     "devices that can use it. A tip type not in this list cannot be used.\n"
+    "a2. TADM: call_sdk_command(\"instrument_get_tadm_mode\", {\"channel_type\": 0|1|2}) (0 = 1 mL, "
+    "1 = 5 mL, 2 = MPH96) reports whether TADM is on for that channel type and, if so, its mode "
+    "(recording / monitoring) and upload. It needs only a started session, NOT connect_instrument "
+    "-- start the session (the user picks simulation or live), then read it; never connect the "
+    "instrument just to read the TADM mode. instrument_set_tadm_mode(enabled, channel_type, mode, "
+    "upload) changes it, but only BEFORE the instrument is connected (it is refused once "
+    "connected), so call it right after start_session and before connect_instrument, and ask the "
+    "user first. In Monitoring mode pick a TADM-enabled class that has bands for the volume.\n"
     "b. call_sdk_command(\"find_liquid_classes\", {\"liquid\": ..., \"dispense_mode\": ..., "
     "\"volume\": ..., \"tip_pool\": ...}) -- it takes the tip type loaded in that pool, the "
     "pipetting device from instrument_get_configuration (pass device=\"1mL\"|\"5mL\"|\"MagPip\"|"
@@ -305,7 +314,7 @@ _GUIDE = (
     "on VENUS's own screen, on the instrument PC. Called through this server (locally or "
     "through a hub), there is no way to see or interact with that dialog -- the call simply "
     "blocks until a human at the instrument closes it, then returns whatever the dialog's "
-    "result was. Do not call either of these expecting to read or drive the dialog "
+    "result was (cancelSelected is true if they selected Cancel: don't pick up tips then, ask the user). Do not call either of these expecting to read or drive the dialog "
     "yourself, and do not treat a long-blocked call as stuck -- it is normal for it to wait "
     "on a person at the instrument, or forever if nobody is there. For any tip-counter "
     "change you need to make programmatically (initializing, resetting, or setting counts, "
@@ -339,8 +348,8 @@ _GUIDE = (
     "them -- tilt_module_move_to_position then tilt_labware to tilt, and tilt_labware(..., 0) "
     "then tilt_module_move_to_position(..., 0) before transporting the plate. The module "
     "reports no position; tilt_module_get_status gives the last commanded angle.\n\n"
-    "media_fill_* (Hamilton Media Fill Module, e.g. media_fill_connect) works the same way: "
-    "pure Python, no session needed.\n\n"
+    "media_fill_* (Hamilton Media Fill Module, e.g. media_fill_connect) and star_cap_* (Hamilton "
+    "STAR Cap enclosure, e.g. star_cap_connect) work the same way: pure Python, no session needed.\n\n"
     "Running a whole script instead of one command at a time (for anything with a loop or a "
     "sequence of steps, this is usually better than many call_sdk_command calls):\n"
     "a. import_script(name, content=\"...\") stores a Python script in this spoke's scripts "
@@ -384,7 +393,22 @@ _GUIDE = (
     "get_consumables_levels()/list_low_consumables() for current stock, get_consumables_config()"
     "/set_tip_threshold/register_reagent to configure what is tracked and its low threshold. "
     "record_consumable_event (a manual reload/correction) is HUMAN OPERATORS ONLY, gated by the "
-    "operator token exactly like resolving a prompt -- do not attempt it yourself.\n\n"
+    "operator token exactly like resolving a prompt -- do not attempt it yourself.\n"
+    "i. Maintenance of the STAR/Vantage itself (not a device). Three different things: (1) "
+    "call_sdk_command(\"venus_maintenance_get_procedures\") gives each procedure's status "
+    "(VALID/EXPIRED/FAILED), due date and last run; it reads VENUS live and works AT ANY TIME, "
+    "with or without a session. (2) venus_maintenance_run_daily / venus_maintenance_run_weekly load and run VENUS's "
+    "own maintenance method: they CANNOT run with an active session (VENUS must be idle, no "
+    "method loaded or running -- close_session first, and never start one meanwhile) and CANNOT "
+    "be simulated: they always run live on the real instrument. (3) instrument_get_daily_"
+    "maintenance_data / instrument_get_weekly_maintenance_data / instrument_get_verification_"
+    "data MUST be called within a session connected to an instrument. The run commands move "
+    "hardware, need the user's approval, and BLOCK until the method ends: it shows VENUS dialogs only the "
+    "user can answer, so there is no timeout (timeout_s is optional; a timeout aborts the "
+    "maintenance). Tell the user to answer the dialogs in VENUS. wait=false only starts it and "
+    "leaves it running (follow with get_venus_run_state, venus_abort to stop it). When the method "
+    "ends they return completed, status (\"pass\"/\"fail\", read from VENUS again after the run), "
+    "severityLevel, lastRunDate, dueDate, previousStatus (pass/fail/expired) and previousRunDate.\n\n"
     "Stop / Resume / Resume From for commands sent one at a time (call_sdk_command): every "
     "normal STAR/Vantage command gets a step number (returned as \"step\"). With "
     "start_session(hold_on_error=True) (or set_hold_on_error), a command that fails with an "
@@ -435,11 +459,11 @@ _INSTRUCTIONS = (
     "details before doing something new in this conversation -- e.g. \"positions\", "
     "\"reservoir\", \"reach\", \"transport\", \"tilt\", \"tube carriers\", \"split_wells\", "
     "\"liquid class\", \"tip counter\", \"hhc\", \"run_script\", \"stop_commands\".\n\n"
-    "Session: the USER chooses simulation vs live and the deck layout; never choose for them. "
-    "start_session asks them with forms when the app can; otherwise ask in the chat and pass "
-    "simulate. If its result has deck_choice_required, show deck_options (blank, last layout, "
-    "saved layouts), ask, and call select_deck_layout with the answer (not start_session again). "
-    "Never pass simulate=False unless the user chose live.\n\n"
+    "Session: the USER chooses simulation vs live (start_session asks (form), else ask in chat and "
+    "pass simulate; never simulate=False unless they chose live). A layout is needed only to connect: "
+    "labware, liquid class, tip and TADM queries work after start_session alone. connect_instrument asks "
+    "for the layout; on deck_choice_required show deck_options (blank, last layout, saved), ask, call "
+    "select_deck_layout.\n\n"
     "After connect_instrument: call_sdk_command(\"instrument_get_configuration\") for the arms, "
     "1 mL channels (type Legacy / Fluid Motion), MPH heads, iSWAP / IPG (gripper.type) and reach. "
     "autoload_get_carrier_sensor_status always reads False in simulation; ignore it there.\n\n"
@@ -452,7 +476,7 @@ _INSTRUCTIONS = (
     "t .. t+width-1. add_carrier / move_carrier refuse overlaps and say where it fits -- re-plan, "
     "don't retry one track over.\n"
     "- CO-RE grips are a separate TOOL, not an arm device: instrument_get_configuration NEVER "
-    "reports them (gripper.type is only the iSWAP / IPG), so it never shows there are none. "
+    "reports them (gripper.type is only the iSWAP / IPG). "
     "\"The system has CO-RE grips\" means physically fitted, not in the layout: check "
     "get_transport_tool_ids and, if empty, add them (add_1ml_core_grip for Legacy 1 mL channels, "
     "add_qcg for Fluid Motion channels or a Vantage). Not sure it has them? Ask the user.\n"
@@ -478,6 +502,7 @@ _INSTRUCTIONS = (
     "mode and height, mixing), never the defaults; tell the user what you chose. From a trough or "
     "a container with an unknown level use cLLD with submerge depth and liquid following; liquid "
     "following without LLD runs into the bottom (insufficient liquid level).\n\n"
+    "instrument_get_tadm_mode needs no connect_instrument; set_tadm_mode only before it.\n\n"
     "Script-run error prompts are for a person (the operator page), never for you."
 )
 
@@ -1015,7 +1040,7 @@ def _describe_venus_error(exc: VenusError) -> dict[str, Any]:
         payload["hint"] = (
             "Call connect_instrument first (after start_session and the deck choice); instrument_get_configuration "
             "and the pipetting and deck commands need the connected instrument. Commands that need no connection: "
-            "get_registered_tip_types, find_liquid_classes, search_labware, list_sdk_commands."
+            "get_registered_tip_types, find_liquid_classes, instrument_get_tadm_mode, search_labware, list_sdk_commands."
         )
     return payload
 
@@ -1030,6 +1055,8 @@ _deck_choice_pending = False
 # Whether this session has loaded a layout; a session starts blank, but there's no way to
 # go back to blank after a load other than a new session.
 _deck_loaded = False
+# What the AI passed for the layout, only pre-selected in the form connect_instrument shows.
+_deck_suggestion: str | None = None
 
 _BLANK_DECK = "blank"
 _PREVIOUS_DECK = "previous"
@@ -1248,18 +1275,15 @@ async def start_session(
     any existing session first. Does not connect to the instrument yet -- call
     connect_instrument afterwards.
 
-    The user always chooses simulation vs live and the deck layout. When the app can show
-    forms (Claude Code, Claude Desktop), this tool ALWAYS asks them itself: simulation or
-    live first, then (once the client is up, without connecting the instrument) a blank
-    layout, the last layout used (with a summary) or one of the saved layouts. Anything you
-    pass for simulate or the deck is only pre-selected in those forms, so pass what the
-    user said and nothing more. If the app can't show forms, or a form comes back
-    unanswered (Claude Desktop's Code tab cancels them without showing them), it falls back
-    to the chat: simulate is then required (ask the user first), and with no deck choice
-    the result has deck_choice_required=True with the options (blank, last_layout_summary,
-    saved_layouts): show them to the user, ask, and call select_deck_layout with their
-    answer before connect_instrument. The same happens if the user dismisses the layout
-    form.
+    The user always chooses simulation vs live. When the app can show forms (Claude Code, Claude
+    Desktop), this tool asks them itself; anything you pass for simulate is only pre-selected, so
+    pass what the user said and nothing more. If the app can't show forms, or a form comes back
+    unanswered, simulate is required (ask the user first).
+
+    No deck layout is asked here: a started session already opens labware, liquid class, tip type
+    and TADM queries without the instrument. The layout is asked when the instrument is connected
+    (connect_instrument). Scripts with no person to ask may pass one of deck_name /
+    load_previous_deck / blank_deck to start_session.
 
     Raises if VENUS Run Control is currently executing a method that wasn't started
     from this session -- entering a fresh StarClient/VantageClient silently aborts
@@ -1291,7 +1315,7 @@ async def start_session(
             Letters, digits, spaces, "-" and "_", up to 64 characters. Only pass one the user
             (or the calling workflow) asked for; omitted, the run is "hamilton-venus-mcp".
     """
-    global _deck_choice_pending, _deck_loaded
+    global _deck_choice_pending, _deck_loaded, _deck_suggestion
     parsed_instrument_type = _resolve_instrument_type(instrument_type)
     session_name = _check_session_name(session_name)
     explicit_deck = _deck_choice_count(deck_name, load_previous_deck, blank_deck) == 1
@@ -1377,10 +1401,9 @@ async def start_session(
         result["deck_layout"] = _deck_label(deck_name, load_previous_deck)
         return result
 
-    # Ask now. The client is up, so VENUS can report the last and saved layouts; the
-    # instrument stays unconnected until a layout is chosen.
-    options = await _deck_options()
-    suggested = (
+    # No layout question here: a started session already opens labware, liquid classes and TADM
+    # without the instrument, and a layout is only needed to connect it. connect_instrument asks.
+    _deck_suggestion = (
         _PREVIOUS_DECK
         if load_previous_deck
         else _SAVED_DECK_PREFIX + deck_name
@@ -1389,25 +1412,10 @@ async def start_session(
         if blank_deck
         else None
     )
-    choice = await _elicit_deck(ctx, options, suggested=suggested) if interactive else None
-    if choice is not None:
-        chosen_name, previous = choice
-        async with _lock:
-            await _session.load_deck(chosen_name, previous=previous)
-        _deck_choice_pending = False
-        _deck_loaded = chosen_name is not None or previous
-        result["deck_layout"] = _deck_label(chosen_name, previous)
-        return result
-    result.update(
-        deck_choice_required=True,
-        deck_options=options,
-        next_step=(
-            "Ask the user which deck layout to use, always offering all three kinds even if the last "
-            "layout is empty: a blank layout, the last layout used (describe it with "
-            "deck_options.last_layout_summary) and each saved layout in deck_options.saved_layouts. Then "
-            "call select_deck_layout with their answer -- it loads the layout and connects the "
-            "instrument. Do not call start_session again."
-        ),
+    result["next_step"] = (
+        "Session started; the instrument is not connected and no deck layout is needed yet. Labware, "
+        "liquid class, tip type and TADM queries work now. Ask the user for the deck layout only when "
+        "connecting the instrument: connect_instrument asks (or returns deck_choice_required)."
     )
     return result
 
@@ -1422,7 +1430,7 @@ async def select_deck_layout(
 ) -> dict[str, Any]:
     """Load the deck layout the user chose for the open session -- a saved layout by name, the
     last layout used, or a blank deck (exactly one) -- and connect the instrument. This is the
-    next call after start_session returned deck_choice_required=True: do NOT call
+    next call after connect_instrument returned deck_choice_required=True: do NOT call
     start_session again (that restarts the session). Can also switch layouts later.
 
     Args:
@@ -1479,7 +1487,9 @@ def _check_connection(expected_connection_id: str | None) -> None:
 
 
 @mcp.tool()
-async def connect_instrument(initialize: bool = False, expected_connection_id: str | None = None) -> dict[str, Any]:
+async def connect_instrument(
+    initialize: bool = False, expected_connection_id: str | None = None, ctx: Context | None = None
+) -> dict[str, Any]:
     """Connect the instrument runtime for the active session (must run after start_session).
 
     Args:
@@ -1491,12 +1501,31 @@ async def connect_instrument(initialize: bool = False, expected_connection_id: s
             earlier.
     """
     _check_connection(expected_connection_id)
+    global _deck_choice_pending, _deck_loaded
     if _deck_choice_pending:
-        raise RuntimeError(
-            "No deck layout has been chosen for this session yet. Ask the user whether they want a blank "
-            "layout, the last layout used or a saved layout (start_session's deck_options lists them), "
-            "then call select_deck_layout before connect_instrument."
-        )
+        # The layout is only needed now: ask here (a form when the app can show one), else hand the
+        # options back so the AI asks in the chat and calls select_deck_layout.
+        options = await _deck_options()
+        choice = await _elicit_deck(ctx, options, suggested=_deck_suggestion) if _can_elicit(ctx) else None
+        if choice is None:
+            return {
+                "connected": False,
+                "connection_id": _session.connection_id,
+                "deck_choice_required": True,
+                "deck_options": options,
+                "next_step": (
+                    "Ask the user which deck layout to use, always offering all three kinds even if the last "
+                    "layout is empty: a blank layout, the last layout used (describe it with "
+                    "deck_options.last_layout_summary) and each saved layout in deck_options.saved_layouts. Then "
+                    "call select_deck_layout with their answer -- it loads the layout and connects the "
+                    "instrument. Do not call start_session again."
+                ),
+            }
+        chosen_name, previous = choice
+        async with _lock:
+            await _session.load_deck(chosen_name, previous=previous)
+        _deck_choice_pending = False
+        _deck_loaded = chosen_name is not None or previous
     async with _lock:
         await _session.connect_instrument(initialize=initialize)
     _status_light.reset()
@@ -1515,12 +1544,13 @@ async def close_session(expected_connection_id: str | None = None) -> dict[str, 
             being closed -- important here especially, since closing the wrong workflow's
             session mid-use would otherwise happen silently.
     """
-    global _deck_choice_pending, _deck_loaded
+    global _deck_choice_pending, _deck_loaded, _deck_suggestion
     _check_connection(expected_connection_id)
     await _status_light.off()
     async with _lock:
         await _session.close()
     _deck_choice_pending = _deck_loaded = False
+    _deck_suggestion = None
     _run_control.reset()
     return {"closed": True}
 
@@ -1529,7 +1559,7 @@ async def close_session(expected_connection_id: str | None = None) -> dict[str, 
 async def close_session_on_exit() -> None:
     """The stdio client closed its pipe (its conversation or app ended): close an open session,
     so VENUS's method doesn't keep running with nobody to drive or stop it."""
-    global _deck_choice_pending, _deck_loaded
+    global _deck_choice_pending, _deck_loaded, _deck_suggestion
     if not _session_active():
         return
     _logger.info("Client disconnected with a session open: closing it")
@@ -1540,6 +1570,7 @@ async def close_session_on_exit() -> None:
     except Exception:  # noqa: BLE001 - best effort on the way out
         _logger.warning("Could not close the session on exit", exc_info=True)
     _deck_choice_pending = _deck_loaded = False
+    _deck_suggestion = None
     _run_control.reset()
 
 @mcp.tool()
@@ -1578,6 +1609,50 @@ def list_sdk_categories() -> list[str]:
     list_sdk_commands for the active session's instrument type, e.g. "Channel",
     "Deck", "TipPool", "LiquidClass"."""
     return sorted({spec.category for spec in _active_catalog().values()})
+
+
+@mcp.tool()
+def normalize_positions(
+    positions: Any,
+    rows: int = 8,
+    cols: int = 12,
+    labware_layouts: dict[str, dict[str, Any]] | None = None,
+    well_order: str = "col-asc",
+    channel_count: int | None = None,
+    total_wells: int | None = None,
+    channel_pitch_mm: float | None = None,
+) -> dict[str, Any]:
+    """Expand SDK position selectors into the concrete labware/well list the SDK would use,
+    without touching the instrument (no session needed).
+
+    positions: a selector string such as "Plate1@A1:C3", "Plate1@col:1,3:5", "Plate1@row:A,C:E"
+    or "Plate1@all"; a list of them; or wire-format dicts {"labwareId", "wellId"}.
+    rows / cols: the default grid (8x12 = 96-well) used for every labware; override per labware
+    with labware_layouts, e.g. {"Plate384": {"rows": 16, "cols": 24}} (also accepts
+    "pattern": "ROW_MAJOR" and "well_spacing_x_mm"/"well_spacing_y_mm").
+    well_order: "col-asc" (default), "col-desc", "row-asc" or "row-desc".
+    channel_count: keep the first N positions (a single well repeats to fill N; fewer than N
+    available is an error). total_wells: cap the result at N with no error if fewer exist.
+    channel_pitch_mm: with well spacing in labware_layouts, reorders wells for simultaneous
+    channel reach. Returns {"count": N, "positions": [{"labware", "well"}, ...]}."""
+    from hamilton_venus.models import LabwareLayoutSpec, WellOrder
+    from hamilton_venus.models import normalize_positions as _normalize_positions
+
+    try:
+        order = WellOrder(well_order)
+    except ValueError as exc:
+        raise ValueError(f"well_order must be one of {[o.value for o in WellOrder if o is not WellOrder.CUSTOM]}") from exc
+    default_spec = LabwareLayoutSpec(rows=rows, cols=cols)
+    specs = {name: LabwareLayoutSpec(**layout) for name, layout in (labware_layouts or {}).items()}
+    resolved = _normalize_positions(
+        positions,
+        well_order=order,
+        channel_count=channel_count,
+        get_spec=lambda labware: specs.get(labware, default_spec),
+        channel_pitch_mm=channel_pitch_mm,
+        total_wells=total_wells,
+    )
+    return {"count": len(resolved), "positions": [{"labware": p.labware, "well": p.well} for p in resolved]}
 
 
 @mcp.tool()
@@ -1655,6 +1730,46 @@ def search_labware(category: str | None = None, search: str | None = None) -> li
                 result["width_tracks"] = width
         results.append(result)
     return results
+
+
+# -- DeckWatch cameras (for apps; no session needed) ------------------------------------------
+
+
+@mcp.tool()
+async def deckwatch_status() -> dict[str, Any]:
+    """Whether DeckWatch (instrument cameras) is set up on this spoke's PC: {"enabled", "cameras":
+    [{"id", "name", "connectionState", "selected"}], "configured"} -- configured means enabled with
+    at least one camera. Needs no session and never errors; a PC without DeckWatch answers
+    configured=false. "selected" follows the active session's camera selection when a session is
+    open, else the machine's saved selection. For apps that show camera feeds; for scripting use
+    the deckwatch_* SDK commands."""
+    from hamilton_venus.deckwatch_setup import deckwatch_status as _status
+
+    selector = None
+    try:
+        star = _session.star
+        selector = lambda cameras: star._deckwatch_selection(cameras)[1]  # noqa: E731 - selection lives on the client
+    except Exception:  # no session: the machine's saved selection applies
+        selector = None
+    return await asyncio.to_thread(_status, None, selector)
+
+
+@mcp.tool()
+async def deckwatch_snapshot(camera_id: str) -> dict[str, Any]:
+    """The latest still image of one camera, fetched on this spoke's PC: {"cameraId",
+    "contentType", "imageBase64"}. Needs no session. Meant for apps that show a camera feed by
+    refreshing this about once a second -- it returns the picture itself (large), so an AI
+    should not call it.
+
+    Args:
+        camera_id: A camera "id" from deckwatch_status.
+    """
+    import base64
+
+    from hamilton_venus.deckwatch_setup import deckwatch_snapshot as _snapshot
+
+    content, content_type = await asyncio.to_thread(_snapshot, camera_id)
+    return {"cameraId": camera_id, "contentType": content_type, "imageBase64": base64.b64encode(content).decode("ascii")}
 
 
 # -- command execution -----------------------------------------------------------------

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hamilton_venus._internal._signalr_listener import (
+    DECKWATCH_RECORDING_EXPORT_STARTED,
     DEVICE_CREATED,
     DEVICE_ERROR_HANDLED_RESPONSE,
     INSTRUMENT_CHANGED,
@@ -17,6 +18,7 @@ from hamilton_venus._internal._signalr_listener import (
     LABWARE_STATE_CHANGED,
     LOAD_METHOD,
     PROGRESS_CHANGED,
+    RECOVERY_DIALOG_DISPLAYED,
     RUN_MESSAGE_QUEUED,
     RUNTIME_ERROR,
     RUNTIME_STATUS,
@@ -73,6 +75,8 @@ class TestSignalRListenerInit:
             INSTRUMENT_ERROR_EVENT,
             INSTRUMENT_ERROR_NOTIFICATION,
             DEVICE_ERROR_HANDLED_RESPONSE,
+            RECOVERY_DIALOG_DISPLAYED,
+            DECKWATCH_RECORDING_EXPORT_STARTED,
         }
         assert mock_signalr_client.on.call_count == len(expected_event_names)
         assert set(event_names) == expected_event_names

@@ -86,4 +86,4 @@ The probe is the only way to see whether a pump is running, and works only while
 
 When contacting support, include the output of `hamilton-media-fill --diagnose`, `--list-ports` and
 `--probe COMn`, the firmware version, and the log and report written by
-`example_scripts/media_fill_hardware_test.py` (in `Documents\MFM Hardware Test\logs`).
+`example_scripts/devices/media_fill_hardware_test.py` (in `Documents\MFM Hardware Test\logs`).

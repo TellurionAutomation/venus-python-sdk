@@ -242,6 +242,49 @@ class TestChannelCommands:
         assert "madThreshold" not in star.venus.send_command.await_args.kwargs["parameters"]
         assert "ADC" not in star.venus.send_command.await_args.kwargs["parameters"]
 
+    def test_aspirate_definitions_are_matched_to_channels_by_liquid_class(self, config, mock_async_star_class):
+        from hamilton_venus.models import CommandResponse
+
+        star = mock_async_star_class.return_value
+        # each class once, in an order unrelated to the channels, in VENUS's own casing
+        star.venus.send_command.return_value = CommandResponse(
+            return_status="Success",
+            return_code=0,
+            return_parameters={"channels": [], "definitions": [{"id": "Ethanol"}, {"id": "Water"}]},
+        )
+
+        with StarClient(config) as client:
+            result = client.aspirate(
+                "Plate1@A1:C1", channels=[2, 4, 5], volumes=10.0, liquid_class=["water", "ETHANOL", "water"]
+            )
+
+        returned = result.return_parameters
+        assert [returned.definition_for(c)["id"] for c in (2, 4, 5)] == ["Water", "Ethanol", "Water"]
+        assert returned.definition_for(1) is None
+
+    def test_aspirate_definition_for_one_liquid_class_on_every_channel(self, config, mock_async_star_class):
+        from hamilton_venus.models import CommandResponse
+
+        star = mock_async_star_class.return_value
+        star.venus.send_command.return_value = CommandResponse(
+            return_status="Success",
+            return_code=0,
+            return_parameters={"channels": [], "definitions": [{"id": "Water"}]},
+        )
+
+        with StarClient(config) as client:
+            result = client.aspirate("Plate1@A1:B1", channels=[1, 3], volumes=10.0, liquid_class="Water")
+
+        assert [result.return_parameters.definition_for(c)["id"] for c in (1, 3)] == ["Water", "Water"]
+        assert result.return_parameters.definition_for(2) is None
+
+    def test_aspirate_without_definitions_returns_none_for_a_channel(self, config, mock_async_star_class):
+        with StarClient(config) as client:
+            result = client.aspirate("Plate1@A1", channels=[1], volumes=10.0, liquid_class="Water")
+
+        assert result.return_parameters.definitions == []
+        assert result.return_parameters.definition_for(1) is None
+
     def test_aspirate_with_mad_and_adc(self, config, mock_async_star_class):
         positions = [Position(labware="Plate1", well="A1")]
         star = mock_async_star_class.return_value

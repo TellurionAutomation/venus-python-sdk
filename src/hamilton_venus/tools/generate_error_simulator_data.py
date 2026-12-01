@@ -112,13 +112,18 @@ def _build_payload(conn: Any, mdb: Path) -> dict[str, Any]:
     }
 
     for row in _rows(conn, "SELECT * FROM [MODULE]"):
+        prefix = {"STAR": _clean(row["STAR"]), "VANTAGE": _clean(row["VANTAGE"])}
+        # The MDB lists "N" for Vantage X1 channels, but the translator only
+        # surfaces simulated errors when the reply uses "P" (like the 1mL channels).
+        if _clean(row["TABLE"]) == "X1" and prefix["VANTAGE"] == "N":
+            prefix["VANTAGE"] = "P"
         payload["modules"].append(
             {
                 "table": _clean(row["TABLE"]),
                 "description": _clean(row["DESCRIPTION"]),
                 "key1": _clean(row["KEY1"]),
                 "key2": _clean(row["KEY2"]),
-                "prefix": {"STAR": _clean(row["STAR"]), "VANTAGE": _clean(row["VANTAGE"])},
+                "prefix": prefix,
             }
         )
 

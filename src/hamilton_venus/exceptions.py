@@ -38,21 +38,23 @@ class VenusCommandUnsupportedError(VenusError):
     configuration does not report (e.g. an MPH96 head, autoload, or iSWAP/IPG gripper)."""
 
 
-class LiquidClassPushError(VenusError):
-    """Raised when VENUS fails to import a custom liquid class the SDK pushed before a
-    command (its JSON in the SDK ``Liquid Class`` folder changed, or it was first used
-    this session). Fix the liquid class JSON; the command was not sent."""
-
-
 class LiquidClassMismatchError(VenusError):
     """Raised before sending a pipetting command whose liquid class is made for another
-    pipetting device (e.g. a MagPip class on the 1 mL channels) or for the other instrument.
+    pipetting device (e.g. a MagPip class on the 1 mL channels).
     ``find_liquid_classes`` lists the classes that fit; the command was not sent."""
 
 
 class LabwareTiltedError(VenusError):
     """Raised before sending a transport command for labware that ``tilt_labware``
     has tilted. Tilt it back with ``tilt_labware(labware_name, 0)`` first."""
+
+
+class DeckPositionError(VenusError):
+    """Raised when a deck position named in a layout cannot be found.
+
+    Either the name is not a labware ID the imported ``.lay`` or the loaded saved layout
+    places on a carrier site, no layout was imported or loaded by name (``deck_load(previous=True)``
+    names none), or the layout could not be read."""
 
 
 class SplitWellCapacityError(VenusError):
@@ -78,6 +80,14 @@ class VenusCommandFailedError(VenusError):
             f"returnParameters={response.return_parameters!r}"
         )
         self.response = response
+
+
+class DeckWatchNotConfiguredError(VenusError):
+    """Raised by a DeckWatch command when VENUS has no usable DeckWatch cameras.
+
+    DeckWatch is not set up on the system, the plugin is not enabled in VENUS,
+    or it reports no cameras. The message says which.
+    """
 
 
 class MethodError(VenusError):
@@ -136,6 +146,17 @@ class TiltModuleError(VenusError):
     def __init__(self, message: str, *, error_code: int | None = None) -> None:
         super().__init__(message)
         self.error_code = error_code
+
+
+class StarCapError(VenusError):
+    """Raised when a Hamilton STAR Cap (STAR_CAP) operation fails.
+
+    Covers a missing vendor driver, a COM error or non-zero vendor return code (the message
+    includes the vendor's last error message when it has one), an unknown ``device_id`` or a
+    command before :meth:`~hamilton_venus.StarCapClient.star_cap_connect`. The driver talks to
+    the enclosure directly and does not go through the VENUS runtime, but this subclasses
+    :class:`VenusError` so existing ``except VenusError`` handlers keep working.
+    """
 
 
 class MediaFillError(VenusError):

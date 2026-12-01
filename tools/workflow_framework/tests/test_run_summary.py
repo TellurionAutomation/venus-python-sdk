@@ -123,6 +123,29 @@ class SummarizeRunTests(unittest.TestCase):
         self.assertEqual(summary["step_count"], 4)
         self.assertEqual(summary["error_count"], 0)
 
+    def test_mph384_tips_and_reservoir_volume(self):
+        entries = []
+        entries += _command_pair(
+            "r1", "labware.addReservoir", "Deck Layout",
+            {"labwareName": "Buffer", "labwareDefinition": "Nun_300ml_384C_Rgt", "carrier": "PlateCarrier", "site": "1"}, {},
+        )
+        entries += _command_pair(
+            "rack", "labware.addNTR", "Deck Layout",
+            {"tipPool": "Tips384", "labwareDefinition": "Tip_Nested_50ul_384Head", "carrier": "TipCarrier", "site": "1", "stack": 4}, {},
+        )
+        # MPH384 pickup: no channel list on the wire, always all 384 (it has no partial pickup).
+        entries += _command_pair("p1", "mph384.tipPickup", "Instrument", {"tipPool": "Tips384"}, {})
+        entries += _command_pair(
+            "a1", "mph384.aspirate", "Instrument",
+            {"labwareName": "Buffer", "volume": 20.0, "liquidClass": "Water"}, {},
+        )
+        summary = summarize_run(self._build_log(entries))
+        self.assertEqual(summary["tip_pickup_calls"], 1)
+        self.assertEqual(summary["tips_used"], 384)
+        self.assertEqual(summary["tips_by_type"][0]["tip_type"], "Tip_Nested_50ul_384Head")
+        self.assertEqual(summary["tips_by_type"][0]["count"], 384)
+        self.assertEqual(summary["reservoir_volumes"], [{"labware": "Buffer", "volume_ul": 384 * 20.0}])
+
     def test_tips_by_type_resolves_pool_to_labware_definition(self):
         entries = []
         entries += _command_pair(

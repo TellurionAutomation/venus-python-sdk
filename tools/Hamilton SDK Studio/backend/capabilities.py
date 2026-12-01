@@ -98,7 +98,7 @@ def describe(capabilities: dict[str, Any] | None) -> str:
 
 
 def requires_for(name: str, sdk_category: str) -> str | None:
-    """The capability a command needs: channels_5ml, channels_magpip, mph96, autoload, gripper, channels_1ml,
+    """The capability a command needs: channels_5ml, channels_magpip, mph96, mph384, autoload, gripper, channels_1ml,
     or None when it runs on any system."""
     if sdk_category == "Channels5mL" or "_5ml" in name or name.startswith("core_5ml"):
         return "channels_5ml"
@@ -106,6 +106,8 @@ def requires_for(name: str, sdk_category: str) -> str | None:
         return "channels_magpip"
     if sdk_category == "MPH96" or "mph96" in name:
         return "mph96"
+    if sdk_category == "MPH384" or "mph384" in name:
+        return "mph384"
     if sdk_category == "Autoload" or name.startswith("autoload_"):
         return "autoload"
     if name.startswith("iswap_"):

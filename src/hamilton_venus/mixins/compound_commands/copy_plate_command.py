@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
     from hamilton_venus.error_handling.profile import ErrorProfile
     from hamilton_venus.models.compound_results import CopyPlateResult
@@ -13,10 +11,6 @@ if TYPE_CHECKING:
 
 class CopyPlateCommand:
     """Mixin that exposes the :meth:`copy_plate` compound command on :class:`StarClient`."""
-
-    if TYPE_CHECKING:
-
-        def _liquid_classes_for_command(self, *liquid_classes: Any) -> AbstractContextManager[None]: ...
 
     def copy_plate(
         self,
@@ -39,17 +33,16 @@ class CopyPlateCommand:
         """
         from hamilton_venus.compound_commands.copy_plate import execute_copy_plate
 
-        with self._liquid_classes_for_command(liquid_class):
-            return execute_copy_plate(
-                cast("InstrumentClient", self),
-                source_plate_id,
-                dest_plate_id,
-                volume=volume,
-                liquid_class=liquid_class,
-                channels=channels,
-                tip_pool=tip_pool,
-                reuse_tips=reuse_tips,
-                aspirate_settings=aspirate_settings,
-                dispense_settings=dispense_settings,
-                error_profile=error_profile,
-            )
+        return execute_copy_plate(
+            cast("InstrumentClient", self),
+            source_plate_id,
+            dest_plate_id,
+            volume=volume,
+            liquid_class=liquid_class,
+            channels=channels,
+            tip_pool=tip_pool,
+            reuse_tips=reuse_tips,
+            aspirate_settings=aspirate_settings,
+            dispense_settings=dispense_settings,
+            error_profile=error_profile,
+        )

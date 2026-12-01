@@ -108,10 +108,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import subprocess
 import sys
 import tempfile
 import uuid
 from collections import deque
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -137,6 +139,7 @@ _TK_DIALOG_REQUEST_MARKER = b"\x00TK_DIALOG_REQUEST\x00"
 _TK_FILEDIALOG_REQUEST_MARKER = b"\x00TK_FILEDIALOG_REQUEST\x00"
 _SAMPLE_MARKER = b"\x00SAMPLE\x00"
 _SAMPLE_LABWARE_INFO_MARKER = b"\x00SAMPLE_LABWARE_INFO\x00"
+_SAMPLE_STEP_MARKER = b"\x00SAMPLE_STEP\x00"
 _TADM_MARKER = b"\x00TADM\x00"
 _COMTRACE_MARKER = b"\x00COMTRACE\x00"
 _SERIAL_MARKER = b"\x00SERIAL\x00"
@@ -338,6 +341,10 @@ _sample_labware_payloads = {}
 # "source_transfer_id" on _record_sample_event) is attributed heuristically
 # from whatever this channel last picked up.
 _sample_channel_source = {}
+# Transfer popup records (see _emit_sample_step): step id counter and the
+# layout of every labware a step has touched.
+_sample_step_counter = [0]
+_sample_layouts = {}
 
 # Monotonic id minted once per (call, channel) aspirate/dispense event -- lets
 # the frontend pair a dispense's own TADM curve with its source aspirate's
@@ -1047,7 +1054,23 @@ def _check_tip_threshold(tip_pool):
     pool["below_threshold"] = now_low
 
 
-_RACK_CAPACITY = 96  # standard tip rack size, used to size missing racks below
+_RACK_CAPACITY = 96  # standard tip rack size: the fallback when a rack's own size can't be read
+_rack_tip_counts: dict[str, int] = {}
+
+
+def _rack_tip_count(client, rack_id):
+    # A rack holds rows x columns tips: 96 for a standard rack, 384 for a 384-head rack. Read once
+    # per rack from its labware layout; 96 when it can't be read (a rack is never 1 tip).
+    if rack_id not in _rack_tip_counts:
+        count = _RACK_CAPACITY
+        try:
+            spec = client.get_labware_spec(rack_id)
+            if spec.rows * spec.cols > 1:
+                count = spec.rows * spec.cols
+        except Exception:  # noqa: BLE001 - capacity is advisory
+            pass
+        _rack_tip_counts[rack_id] = count
+    return _rack_tip_counts[rack_id]
 
 
 def _fetch_tip_counter(client, tip_pool):
@@ -1073,8 +1096,8 @@ def _fetch_tip_counter(client, tip_pool):
         rack_ids.update(entry.keys())
     for entry in params.empty_tips:
         rack_ids.update(entry.keys())
-    rack_count = len(rack_ids) + len(params.missing_racks)
-    total_capacity = _RACK_CAPACITY * rack_count if rack_count else None
+    all_racks = rack_ids | set(params.missing_racks)
+    total_capacity = sum(_rack_tip_count(client, rack) for rack in all_racks) or None
     return available, total_capacity
 
 
@@ -1310,6 +1333,32 @@ def _patch_tip_pool_tracking(client_cls, method_name, impl_name):
 
 
 def _patch_mph96_tip_pool_tracking(client_cls):
+    def _full_head_required(arguments):
+        return 96
+
+    def _partial_required(arguments):
+        # A 96-well plate is 8 rows x 12 columns -- a column pickup grabs 8
+        # tips per column, a row pickup grabs 12 tips per row.
+        mode = arguments.get("mode")
+        count = arguments.get("count") or 0
+        mode_value = getattr(mode, "value", mode)
+        if mode_value == "rows":
+            return count * 12
+        return count * 8
+
+    _patch_mph_tip_pool_tracking(
+        client_cls,
+        {"tip_pick_up_mph96": _full_head_required, "tip_pick_up_mph96_partial": _partial_required},
+        label="mph96",
+    )
+
+
+def _patch_mph384_tip_pool_tracking(client_cls):
+    # The 384 head has no partial pickup: every pickup takes the full 384 tips.
+    _patch_mph_tip_pool_tracking(client_cls, {"tip_pick_up_mph384": lambda arguments: 384}, label="mph384")
+
+
+def _patch_mph_tip_pool_tracking(client_cls, required_by_method, *, label):
     from hamilton_venus.exceptions import OperatorCancelledError
 
     def _wrap(method_name, required_fn):
@@ -1330,32 +1379,19 @@ def _patch_mph96_tip_pool_tracking(client_cls):
             except OperatorCancelledError:
                 raise
             except Exception as exc:
-                print(f"[script-runner] consumable tracking error (pre-mph96-pickup): {exc}", flush=True)
+                print(f"[script-runner] consumable tracking error (pre-{label}-pickup): {exc}", flush=True)
             result = _call_pickup(original, self, tip_pool, args, kwargs)
             try:
                 if tip_pool:
                     _record_tip_pickup(tip_pool, result)
             except Exception as exc:
-                print(f"[script-runner] consumable tracking error (post-mph96-pickup): {exc}", flush=True)
+                print(f"[script-runner] consumable tracking error (post-{label}-pickup): {exc}", flush=True)
             return result
 
         setattr(client_cls, method_name, patched)
 
-    def _full_head_required(arguments):
-        return 96
-
-    def _partial_required(arguments):
-        # A 96-well plate is 8 rows x 12 columns -- a column pickup grabs 8
-        # tips per column, a row pickup grabs 12 tips per row.
-        mode = arguments.get("mode")
-        count = arguments.get("count") or 0
-        mode_value = getattr(mode, "value", mode)
-        if mode_value == "rows":
-            return count * 12
-        return count * 8
-
-    _wrap("tip_pick_up_mph96", _full_head_required)
-    _wrap("tip_pick_up_mph96_partial", _partial_required)
+    for method_name, required_fn in required_by_method.items():
+        _wrap(method_name, required_fn)
 
 
 # -- Reservoir (reagent) tracking (module docstring item 7) ------------------
@@ -1677,8 +1713,8 @@ def _patch_reservoir_tracking(client_cls, method_name, channel_pitch_mm, impl_na
     setattr(client_cls, method_name, patched)
 
 
-def _patch_mph96_reservoir_tracking(client_cls):
-    original = getattr(client_cls, "aspirate_mph96", None)
+def _patch_mph96_reservoir_tracking(client_cls, method_name="aspirate_mph96", head="mph96", head_tips=96):
+    original = getattr(client_cls, method_name, None)
     if original is None:
         return
     sig = inspect.signature(original)
@@ -1686,8 +1722,9 @@ def _patch_mph96_reservoir_tracking(client_cls):
     # stash the true, still-unwrapped signature under a name that wrap never
     # itself replaces, so that later call can bind real argument names instead
     # of the generic (self, *args, **kwargs) this wrapper's own `patched` has.
-    if not hasattr(client_cls, "_aspirate_mph96_impl"):
-        client_cls._aspirate_mph96_impl = original
+    impl_name = f"_{method_name}_impl"
+    if not hasattr(client_cls, impl_name):
+        setattr(client_cls, impl_name, original)
 
     def patched(self, *args, **kwargs):
         result = original(self, *args, **kwargs)
@@ -1698,8 +1735,8 @@ def _patch_mph96_reservoir_tracking(client_cls):
             mph_pattern = bound.arguments.get("mph_pattern")
             volume = bound.arguments.get("volume") or 0.0
             # Number of active channels/tips: from the given pattern, else the
-            # full 96-channel head by default (per spec).
-            channels_used = len(mph_pattern) if mph_pattern else 96
+            # full head by default (96 / 384; the 384 has no pattern argument).
+            channels_used = len(mph_pattern) if mph_pattern else head_tips
             rp = result.return_parameters
             level = None
             vol_detected = None
@@ -1708,17 +1745,17 @@ def _patch_mph96_reservoir_tracking(client_cls):
                 vol_detected = rp.get("liquidVolume_uL")
             except AttributeError:
                 pass
-            key = f"{labware_id}@mph96"
+            key = f"{labware_id}@{head}"
             if not _should_track_reservoir(self, key, labware_id):
                 return result
             existing_label = _reservoirs.get(key, {}).get("label")
             readings = [(level or 0.0, vol_detected or 0.0, channels_used * volume)]
-            _update_reservoir(self, key, labware_id, "mph96", existing_label, readings)
+            _update_reservoir(self, key, labware_id, head, existing_label, readings)
         except Exception as exc:
-            print(f"[script-runner] consumable tracking error (mph96 aspirate): {exc}", flush=True)
+            print(f"[script-runner] consumable tracking error ({head} aspirate): {exc}", flush=True)
         return result
 
-    setattr(client_cls, "aspirate_mph96", patched)
+    setattr(client_cls, method_name, patched)
 
 
 def _sample_source_key(labware, well):
@@ -1730,12 +1767,8 @@ def _sample_source_key(labware, well):
     return _sample_source_color_index[key]
 
 
-def _announce_sample_labware(client, labware):
-    # Sent once per labware per run, the first time it becomes a target (see
-    # _record_sample_event). Aspirate-only labware is never announced.
-    if labware in _sample_labware_announced:
-        return
-    _sample_labware_announced.add(labware)
+def _sample_labware_layout(client, labware):
+    # (labware_class, rows, cols, numeric_addressing, pattern) as the UI draws it.
     definition = _get_labware_definition(client, labware)
     labware_class = (getattr(definition, "labware_class", "") or "").strip().lower() if definition else ""
     rows, cols, numeric_addressing, pattern = 8, 12, False, "COLUMN_MAJOR"
@@ -1747,10 +1780,20 @@ def _announce_sample_labware(client, labware):
         pattern = spec.pattern or pattern
     except Exception as exc:
         print(f"[script-runner] sample tracking: could not resolve layout for {labware!r}: {exc}", flush=True)
+    return labware_class or "unknown", rows, cols, numeric_addressing, pattern
+
+
+def _announce_sample_labware(client, labware):
+    # Sent once per labware per run, the first time it becomes a target (see
+    # _record_sample_event). Aspirate-only labware is never announced.
+    if labware in _sample_labware_announced:
+        return
+    _sample_labware_announced.add(labware)
+    labware_class, rows, cols, numeric_addressing, pattern = _sample_labware_layout(client, labware)
     barcode = _tracked_labware_barcodes(client, [labware]).get(str(labware).lower()) or _resolve_labware_barcode(labware)
     payload = {
         "labware": labware,
-        "labware_class": labware_class or "unknown",
+        "labware_class": labware_class,
         "rows": rows,
         "cols": cols,
         "numeric_addressing": numeric_addressing,
@@ -1960,10 +2003,91 @@ def _sample_step_errors(mark, channel, operation, source=None):
     return own
 
 
+def _next_sample_step_id():
+    _sample_step_counter[0] += 1
+    return f"s{_sample_step_counter[0]}"
+
+
+def _sample_step_settings(bound, settings_model):
+    # The command's settings as one dict (values may still be per-channel
+    # lists): the settings object the script passed, else the command's
+    # defaults, plus the loose pipetting arguments that were given.
+    values = {}
+    try:
+        settings = bound.arguments.get("settings")
+        if settings is None and settings_model:
+            import hamilton_venus.models as venus_models
+
+            settings = getattr(venus_models, settings_model)()
+        if settings is not None:
+            values.update(settings.model_dump(mode="json"))
+    except Exception as exc:
+        print(f"[script-runner] sample tracking: could not read the command settings: {exc}", flush=True)
+    for name in ("adc", "mad_enabled", "mad_threshold", "labware_surface_distance", "start_x_offset", "x_speed",
+                 "x_acceleration_distance", "dispense_direction"):
+        if bound.arguments.get(name) is not None:
+            values[name] = bound.arguments[name]
+    return values
+
+
+def _sample_step_definitions(result):
+    if result is None:
+        return {}
+    try:
+        from hamilton_workflow_framework.run_log import transfer_steps
+
+        return transfer_steps.definitions_of(getattr(result, "return_parameters", None))
+    except Exception as exc:
+        print(f"[script-runner] sample tracking: could not read the liquid class definitions: {exc}", flush=True)
+        return {}
+
+
+def _emit_sample_step(client, step_id, operation, success, error, positions, definitions):
+    # One sample_step per aspirate/dispense command: everything the transfer
+    # popup shows besides the per-well events, which only reference it by id
+    # (see hamilton_workflow_framework.run_log.transfer_steps). Sent for every
+    # labware, including sources that never get a card.
+    try:
+        from hamilton_workflow_framework.run_log import transfer_steps
+
+        step = transfer_steps.new_step(
+            step_id, operation, timestamp=_datetime.now(_timezone.utc).isoformat(), success=success, error=error,
+        )
+        step["definitions"] = definitions or {}
+        for item in positions:
+            labware = item["labware"]
+            if labware not in step["labware"]:
+                if labware not in _sample_layouts:
+                    _sample_layouts[labware] = _sample_labware_layout(client, labware)
+                labware_class, rows, cols, numeric_addressing, pattern = _sample_layouts[labware]
+                if _is_reservoir_labware(client, labware):
+                    labware_class = "reservoir"
+                step["labware"][labware] = {
+                    "labware_class": labware_class, "rows": rows, "cols": cols,
+                    "numeric_addressing": numeric_addressing, "pattern": pattern,
+                    "barcode": _resolve_labware_barcode(labware),
+                }
+            step["positions"].append(transfer_steps.position_entry(**item))
+        print(f"\x00SAMPLE_STEP\x00{json.dumps(step, default=str)}", flush=True)
+    except Exception as exc:
+        print(f"[script-runner] sample tracking: could not record step details: {exc}", flush=True)
+
+
+def _sample_position(index, settings, **values):
+    # One position_entry's arguments; per-channel settings resolved for *index*.
+    try:
+        from hamilton_workflow_framework.run_log import transfer_steps
+
+        values["settings"] = transfer_steps.settings_for(settings, index)
+    except Exception:
+        values["settings"] = {}
+    return values
+
+
 def _record_sample_event(
     client, labware, well, *, operation, channel, volume, success, error, source_labware, source_well,
     transfer_id=None, source_transfer_id=None, source_barcode=None, details=None, errors=None,
-    source_barcode_type=None, source_lineage=None,
+    source_barcode_type=None, source_lineage=None, step_id=None, source_step_id=None,
 ):
     # operation: "aspirate" | "dispense". channel: int, or the literal string
     # "MPH" for the 96-head. source_labware/source_well are only meaningful
@@ -2028,6 +2152,8 @@ def _record_sample_event(
         "source_key": _sample_source_key(source_labware, source_well),
         "transfer_id": transfer_id,
         "source_transfer_id": source_transfer_id,
+        "step_id": step_id,
+        "source_step_id": source_step_id,
         "source_barcode": source_barcode,
         "source_barcode_type": source_barcode_type if source_barcode else None,
         "liquid_class": None,
@@ -2068,11 +2194,13 @@ def _sample_transfer_details(bound, channels_arg, channel, channel_data=None):
         index = -1
     liquid_class = _per_channel_value(bound.arguments.get("liquid_class"), index)
     settings = bound.arguments.get("settings")
-    clld = _per_channel_value(getattr(settings, "capacitive_lld", 0), index) if settings is not None else 0
-    try:
-        lld = int(getattr(clld, "value", clld) or 0) > 0
-    except (TypeError, ValueError):
-        lld = False
+    lld = False
+    for name in ("capacitive_lld", "pressure_lld"):
+        value = _per_channel_value(getattr(settings, name, 0), index) if settings is not None else 0
+        try:
+            lld = lld or int(getattr(value, "value", value) or 0) > 0
+        except (TypeError, ValueError):
+            pass
     level = getattr(channel_data, "liquid_level_mm", None) if (lld and channel_data is not None) else None
     measured = getattr(channel_data, "liquid_volume_ul", None) if (lld and channel_data is not None) else None
     return {
@@ -2081,6 +2209,13 @@ def _sample_transfer_details(bound, channels_arg, channel, channel_data=None):
         "liquid_level_mm": level,
         "liquid_volume_ul": measured,
     }
+
+
+def _sample_definition(definitions, name):
+    if not name:
+        return None
+    wanted = str(name).casefold()
+    return next((d for key, d in definitions.items() if key.casefold() == wanted), None)
 
 
 def _record_tadm_result(transfer_id, channel, curve):
@@ -2137,6 +2272,16 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
             overall_success = caught_exc is None and (result.success if result is not None else False)
             error_message = str(caught_exc) if caught_exc is not None else None
 
+            step_id = _next_sample_step_id()
+            step_positions = []
+            step_definitions = _sample_step_definitions(result) if operation == "aspirate" else {}
+            settings_values = _sample_step_settings(
+                bound,
+                None if method_name.endswith("magpip") else
+                ("AspirateSettings" if operation == "aspirate" else "DispenseSettings"),
+            )
+            liquid_classes = bound.arguments.get("liquid_class")
+            requested = volumes_arg if isinstance(volumes_arg, list) else [volumes_arg] * len(channels_arg)
             channel_data = getattr(result.return_parameters, "channels", None) if result is not None else None
             normalized = normalize_positions(
                 positions_arg, channel_count=len(channels_arg),
@@ -2167,7 +2312,7 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                     if actual_volume is None:
                         actual_volume = getattr(cd, "dispensed_volume", None)
                     source_labware = source_well = source_transfer_id = source_barcode = None
-                    source_barcode_type = source_lineage = None
+                    source_barcode_type = source_lineage = src = None
                     if operation == "dispense":
                         src = _sample_channel_source.get(cd.channel)
                         details = (src or {}).get("details")
@@ -2179,9 +2324,23 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                             source_lineage = src.get("lineage")
                     else:
                         details = _sample_transfer_details(bound, channels_arg, cd.channel, cd)
+                    index = list(channels_arg).index(cd.channel)
+                    liquid_class = (src or {}).get("liquid_class") if operation == "dispense" else _per_channel_value(liquid_classes, index)
+                    if operation == "dispense" and src and src.get("definition"):
+                        step_definitions[src["definition"]["id"]] = src["definition"]
+                    aspirated = _sample_source_barcode(self, pos.labware, pos.well) if operation == "aspirate" else None
+                    step_positions.append(_sample_position(
+                        index, settings_values, channel=cd.channel, labware=pos.labware, well=pos.well,
+                        volume_requested=requested[index] if index < len(requested) else None, volume=actual_volume,
+                        liquid_class=str(liquid_class) if liquid_class else None,
+                        liquid_level_mm=getattr(cd, "liquid_level_mm", None),
+                        liquid_volume_ul=getattr(cd, "liquid_volume_ul", None),
+                        barcode=aspirated[0] if aspirated else _resolve_well_barcode(pos.labware, pos.well),
+                    ))
                     transfer_id = _next_sample_transfer_id()
                     _record_sample_event(
                         self, pos.labware, pos.well, operation=operation, channel=cd.channel,
+                        step_id=step_id, source_step_id=(src or {}).get("step_id") if operation == "dispense" else None,
                         volume=actual_volume, success=overall_success, error=error_message,
                         source_labware=source_labware, source_well=source_well,
                         transfer_id=transfer_id, source_transfer_id=source_transfer_id,
@@ -2194,12 +2353,14 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                         _record_tadm_result(transfer_id, cd.channel, curve)
                     if operation == "aspirate" and overall_success:
                         src_labware, src_well = _sample_source_position(self, pos.labware, pos.well)
-                        barcode, barcode_type, lineage = _sample_source_barcode(self, pos.labware, pos.well)
+                        barcode, barcode_type, lineage = aspirated
                         _sample_channel_source[cd.channel] = {
                             "labware": src_labware, "well": src_well, "transfer_id": transfer_id,
                             "barcode": barcode, "barcode_type": barcode_type, "lineage": lineage,
                             "details": details,
                             "errors": _sample_step_errors(error_mark, cd.channel, operation),
+                            "step_id": step_id, "liquid_class": str(liquid_class) if liquid_class else None,
+                            "definition": _sample_definition(step_definitions, liquid_class),
                         }
             else:
                 # No usable response (the call raised before returning one, or
@@ -2207,9 +2368,9 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                 # actually requested, so a failed transfer still produces one
                 # event per intended well.
                 volumes_list = volumes_arg if isinstance(volumes_arg, list) else [volumes_arg] * len(channels_arg)
-                for channel, pos, volume in zip(channels_arg, normalized, volumes_list):
+                for index, (channel, pos, volume) in enumerate(zip(channels_arg, normalized, volumes_list)):
                     source_labware = source_well = source_transfer_id = source_barcode = None
-                    source_barcode_type = source_lineage = None
+                    source_barcode_type = source_lineage = src = None
                     if operation == "dispense":
                         src = _sample_channel_source.get(channel)
                         details = (src or {}).get("details")
@@ -2221,9 +2382,17 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                             source_lineage = src.get("lineage")
                     else:
                         details = _sample_transfer_details(bound, channels_arg, channel)
+                    liquid_class = (src or {}).get("liquid_class") if operation == "dispense" else _per_channel_value(liquid_classes, index)
+                    if operation == "dispense" and src and src.get("definition"):
+                        step_definitions[src["definition"]["id"]] = src["definition"]
+                    step_positions.append(_sample_position(
+                        index, settings_values, channel=channel, labware=pos.labware, well=pos.well,
+                        volume_requested=volume, volume=None, liquid_class=str(liquid_class) if liquid_class else None,
+                    ))
                     transfer_id = _next_sample_transfer_id()
                     _record_sample_event(
                         self, pos.labware, pos.well, operation=operation, channel=channel,
+                        step_id=step_id, source_step_id=(src or {}).get("step_id") if operation == "dispense" else None,
                         volume=volume, success=overall_success, error=error_message,
                         source_labware=source_labware, source_well=source_well,
                         transfer_id=transfer_id, source_transfer_id=source_transfer_id,
@@ -2234,6 +2403,7 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
                     curve = tadm_curves_by_channel.get(channel)
                     if curve is not None:
                         _record_tadm_result(transfer_id, channel, curve)
+            _emit_sample_step(self, step_id, operation, overall_success, error_message, step_positions, step_definitions)
         except Exception as exc:
             print(f"[script-runner] sample tracking error ({operation}): {exc}", flush=True)
         if caught_exc is not None:
@@ -2243,7 +2413,7 @@ def _patch_sample_tracking(client_cls, method_name, impl_name, operation, channe
     setattr(client_cls, method_name, patched)
 
 
-def _patch_mph96_sample_tracking(client_cls, method_name, operation, impl_name=None):
+def _patch_mph96_sample_tracking(client_cls, method_name, operation, impl_name=None, head="MPH96"):
     original = getattr(client_cls, method_name, None)
     if original is None:
         return
@@ -2289,29 +2459,57 @@ def _patch_mph96_sample_tracking(client_cls, method_name, operation, impl_name=N
             try:
                 normalized = normalize_positions(selector, get_spec=self.get_labware_spec)
             except Exception as exc:
-                print(f"[script-runner] sample tracking: could not resolve MPH96 wells for {labware_id!r}: {exc}", flush=True)
+                print(f"[script-runner] sample tracking: could not resolve {head} wells for {labware_id!r}: {exc}", flush=True)
                 normalized = []
 
+            step_id = _next_sample_step_id()
+            src = _sample_channel_source.get("MPH") if operation == "dispense" else None
+            if operation == "aspirate":
+                step_definitions = _sample_step_definitions(result)
+                liquid_class = bound.arguments.get("liquid_class")
+            else:
+                definition = (src or {}).get("definition")
+                step_definitions = {definition["id"]: definition} if definition else {}
+                liquid_class = (src or {}).get("liquid_class")
+            settings_values = _sample_step_settings(
+                bound, f"{head}{'Aspirate' if operation == 'aspirate' else 'Dispense'}Settings",
+            )
+            returned = getattr(result, "return_parameters", None) if result is not None else None
+            returned = returned if isinstance(returned, dict) else {}
+            step_positions = []
             for pos in normalized:
                 source_labware = source_well = None
-                if operation == "dispense":
-                    src = _sample_channel_source.get("MPH")
-                    if src:
-                        source_labware, source_well = src["labware"], src["well"]
+                if src:
+                    source_labware, source_well = src["labware"], src["well"]
+                step_positions.append(_sample_position(
+                    0, settings_values, channel="MPH", labware=pos.labware, well=pos.well,
+                    volume_requested=volume, volume=volume, liquid_class=str(liquid_class) if liquid_class else None,
+                    liquid_level_mm=returned.get("detectedLiquidHeight"),
+                    liquid_volume_ul=returned.get("detectedLiquidVolume"),
+                ))
                 _record_sample_event(
                     self, pos.labware, pos.well, operation=operation, channel="MPH",
                     volume=volume, success=overall_success, error=error_message,
                     source_labware=source_labware, source_well=source_well,
-                    errors=_sample_errors_since(error_mark),
+                    step_id=step_id, source_step_id=(src or {}).get("step_id"),
+                    errors=list((src or {}).get("errors") or [])
+                    + [dict(entry, during=operation) for entry in _sample_errors_since(error_mark)],
                 )
+            if normalized:
+                _emit_sample_step(self, step_id, operation, overall_success, error_message, step_positions, step_definitions)
             if operation == "aspirate" and overall_success and normalized:
                 # The MPH96 head lifts from (up to) 96 wells at once and has
                 # no per-well fan-out on dispense -- "source" for a later MPH
                 # dispense is attributed to this whole labware (well "*" is a
                 # sentinel, never itself rendered as a real breakdown entry).
-                _sample_channel_source["MPH"] = {"labware": labware_id, "well": "*"}
+                _sample_channel_source["MPH"] = {
+                    "labware": labware_id, "well": "*", "step_id": step_id,
+                    "liquid_class": str(liquid_class) if liquid_class else None,
+                    "definition": _sample_definition(step_definitions, liquid_class),
+                    "errors": [dict(entry, during=operation) for entry in _sample_errors_since(error_mark)],
+                }
         except Exception as exc:
-            print(f"[script-runner] sample tracking error (mph96 {operation}): {exc}", flush=True)
+            print(f"[script-runner] sample tracking error ({head} {operation}): {exc}", flush=True)
         if caught_exc is not None:
             raise caught_exc
         return result
@@ -2369,6 +2567,12 @@ def _patch_dispense_on_the_fly_sample_tracking(client_cls, method_name, impl_nam
                 if src:
                     source_labware, source_well = src["labware"], src["well"]
 
+            step_id = _next_sample_step_id()
+            src = _sample_channel_source.get(channels_arg[0]) if channels_arg else None
+            definition = (src or {}).get("definition")
+            liquid_class = (src or {}).get("liquid_class")
+            settings_values = _sample_step_settings(bound, None)
+            step_positions = []
             all_wells = normalize_positions(f"{labware}@all", get_spec=self.get_labware_spec)
             for pos in all_wells:
                 if pos.well in excluded:
@@ -2377,7 +2581,18 @@ def _patch_dispense_on_the_fly_sample_tracking(client_cls, method_name, impl_nam
                     self, pos.labware, pos.well, operation="dispense", channel=channel_label,
                     volume=volume, success=overall_success, error=error_message,
                     source_labware=source_labware, source_well=source_well,
-                    errors=_sample_errors_since(error_mark),
+                    step_id=step_id, source_step_id=(src or {}).get("step_id"),
+                    errors=list((src or {}).get("errors") or [])
+                    + [dict(entry, during="dispense") for entry in _sample_errors_since(error_mark)],
+                )
+                step_positions.append(_sample_position(
+                    0, settings_values, channel=channel_label, labware=pos.labware, well=pos.well,
+                    volume_requested=volume, volume=volume, liquid_class=liquid_class,
+                ))
+            if step_positions:
+                _emit_sample_step(
+                    self, step_id, "dispense", overall_success, error_message, step_positions,
+                    {definition["id"]: definition} if definition else {},
                 )
         except Exception as exc:
             print(f"[script-runner] sample tracking error (dispense_on_the_fly): {exc}", flush=True)
@@ -2531,16 +2746,22 @@ def _patch_instrument_clients():
         _patch_tip_pool_tracking(client_cls, "tip_pickup", "_tip_pickup_impl")
         _patch_tip_pool_tracking(client_cls, "tip_pickup_5ml", "_tip_pickup_impl")
         _patch_mph96_tip_pool_tracking(client_cls)
+        _patch_mph384_tip_pool_tracking(client_cls)
         _patch_tip_counter_invalidation(client_cls)
         _patch_reservoir_tracking(client_cls, "aspirate", CHANNEL_PITCH_MM_1ML, "_aspirate_impl")
         _patch_reservoir_tracking(client_cls, "aspirate_5ml", CHANNEL_PITCH_MM_5ML, "_aspirate_impl")
         _patch_mph96_reservoir_tracking(client_cls)
+        _patch_mph96_reservoir_tracking(client_cls, "aspirate_mph384", "mph384", 384)
         _patch_sample_tracking(client_cls, "aspirate", "_aspirate_impl", "aspirate", CHANNEL_PITCH_MM_1ML)
         _patch_sample_tracking(client_cls, "aspirate_5ml", "_aspirate_impl", "aspirate", CHANNEL_PITCH_MM_5ML)
         _patch_sample_tracking(client_cls, "dispense", "_dispense_impl", "dispense", CHANNEL_PITCH_MM_1ML)
         _patch_sample_tracking(client_cls, "dispense_5ml", "_dispense_impl", "dispense", CHANNEL_PITCH_MM_5ML)
         _patch_mph96_sample_tracking(client_cls, "aspirate_mph96", "aspirate", impl_name="_aspirate_mph96_impl")
         _patch_mph96_sample_tracking(client_cls, "dispense_mph96", "dispense")
+        _patch_mph96_sample_tracking(
+            client_cls, "aspirate_mph384", "aspirate", impl_name="_aspirate_mph384_impl", head="MPH384"
+        )
+        _patch_mph96_sample_tracking(client_cls, "dispense_mph384", "dispense", head="MPH384")
         _patch_dispense_on_the_fly_sample_tracking(client_cls, "dispense_on_the_fly", "_dispense_on_the_fly_impl")
         _patch_dispense_on_the_fly_sample_tracking(client_cls, "dispense_on_the_fly_5ml", "_dispense_on_the_fly_impl")
         # MagPip (Vantage only -- StarClient has none of these methods, so every
@@ -3263,6 +3484,7 @@ _tk_filedialog.asksaveasfilename = _tk_asksaveasfilename
 _tk_filedialog.askdirectory = _tk_askdirectory
 threading.Thread(target=_line_reporter, name="line-reporter", daemon=True).start()
 _line_monitoring_tool = _start_line_monitoring()
+sys.argv = [_SCRIPT_PATH, *sys.argv[1:]]  # the script's own arguments follow this bootstrap's path
 try:
     runpy.run_path(_SCRIPT_PATH, run_name="__main__")
 except KeyboardInterrupt:
@@ -3569,7 +3791,11 @@ class ScriptRunner:
         except asyncio.CancelledError:
             pass
 
-    async def run(self, script_path: Path, simulate: bool, shortcut_id: str) -> None:
+    async def run(
+        self, script_path: Path, simulate: bool, shortcut_id: str, argv: Sequence[str] = ()
+    ) -> None:
+        """Run *script_path* in its own subprocess. *argv* is the script's own command line
+        (``sys.argv[1:]``): the bootstrap receives it as its arguments and hands it on."""
         if self.is_running():
             await self._send({"type": "error", "message": "A script is already running."})
             return
@@ -3642,9 +3868,16 @@ class ScriptRunner:
             ) as bootstrap_file:
                 bootstrap_file.write(bootstrap)
                 bootstrap_path = Path(bootstrap_file.name)
+            if argv:
+                await self._send({
+                    "type": "log", "source": "backend", "level": "INFO",
+                    "text": f"Arguments: {subprocess.list2cmdline(list(argv))}",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
             self._proc = await asyncio.create_subprocess_exec(
                 sys.executable,
                 str(bootstrap_path),
+                *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -3834,6 +4067,15 @@ class ScriptRunner:
                     _logger.warning("Malformed sample-labware-info payload from subprocess: %r", raw_json)
                     continue
                 await self._send({"type": "sample_labware_info", **payload})
+                continue
+            if is_stdout and line.startswith(_SAMPLE_STEP_MARKER):
+                raw_json = line[len(_SAMPLE_STEP_MARKER):].strip().decode(errors="replace")
+                try:
+                    payload = json.loads(raw_json)
+                except ValueError:
+                    _logger.warning("Malformed sample-tracking step payload from subprocess: %r", raw_json[:500])
+                    continue
+                await self._send({"type": "sample_step", **payload})
                 continue
             if is_stdout and line.startswith(_SAMPLE_MARKER):
                 raw_json = line[len(_SAMPLE_MARKER):].strip().decode(errors="replace")

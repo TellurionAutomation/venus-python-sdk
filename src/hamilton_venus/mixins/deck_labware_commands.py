@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from hamilton_venus._internal._async_instrument_client import _AsyncInstrumentClient
+    from hamilton_venus.models import AddedTipRacksResponse
 
 _ResponseT = TypeVar("_ResponseT", bound=CommandResponse)
 
@@ -106,6 +107,8 @@ class DeckLabwareCommandsMixin:
         def _connected_instrument(self) -> _AsyncInstrumentClient: ...
 
         def _run(self, coro: Coroutine[Any, Any, Any]) -> Any: ...
+
+        def get_added_tip_racks(self) -> AddedTipRacksResponse: ...
 
     def add_carrier(
         self,
@@ -230,6 +233,15 @@ class DeckLabwareCommandsMixin:
         return LayoutAddTubesToCarrierResponse.model_validate(response.model_dump(by_alias=True))
 
 
+    def _next_free_tip_rack_name(self, labware_definition: str) -> str:
+        """``<definition>_NNNN`` with the lowest NNNN not used by a tip rack or tip box already on the deck."""
+        used = {name.lower() for name in self.get_added_tip_racks().return_parameters.tip_racks_added}
+        base = labware_definition.lower()
+        n = 1
+        while f"{base}_{n:04d}" in used:
+            n += 1
+        return f"{base}_{n:04d}"
+
     def add_tip_rack(
         self,
         labware_definition: str,
@@ -244,7 +256,13 @@ class DeckLabwareCommandsMixin:
         automatically; read them back from the response's return_parameters.
         Either way, VENUS stores (and reports back) the name lower-cased -- see
         this module's docstring.
+
+        When ``labware_id`` is omitted the SDK picks a name no tip rack on the deck
+        already uses (``<definition>_0001``, ``_0002``, ...), so racks of the same type
+        in different tip pools never collide.
         """
+        if labware_id is None:
+            labware_id = self._next_free_tip_rack_name(labware_definition)
         parameters = LayoutAddTipRackParameters(
             tip_pool=tip_pool,
             labware_definition=labware_definition,
@@ -273,7 +291,12 @@ class DeckLabwareCommandsMixin:
 
         If ``tip_pool``/``labware_id`` are omitted, VENUS assigns names
         automatically; read them back from the response's return_parameters.
+
+        When ``labware_id`` is omitted the SDK picks a name no tip rack or tip box on the
+        deck already uses (``<definition>_0001``, ``_0002``, ...).
         """
+        if labware_id is None:
+            labware_id = self._next_free_tip_rack_name(labware_definition)
         parameters = LayoutAddTipRackParameters(
             tip_pool=tip_pool,
             labware_definition=labware_definition,

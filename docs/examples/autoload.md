@@ -82,7 +82,7 @@ with StarClient() as star:
 
 A carrier can already be pushed in when the load step runs: left in from a previous run, or pushed in by hand. The two instruments handle this differently.
 
-**STAR: unload first.** The STAR load step does not take back a carrier that is already pushed in, so check the carrier sensor status and unload the carrier before loading it. This is the pattern used in `example_scripts/load_unload_dwp_carrier.py`:
+**STAR: unload first.** The STAR load step does not take back a carrier that is already pushed in, so check the carrier sensor status and unload the carrier before loading it. This is the pattern used in `example_scripts/star/load_unload_dwp_carrier.py`:
 
 ```python
 from hamilton_venus import StarClient
@@ -104,7 +104,7 @@ def load_by_id(star: StarClient, carrier_id: str) -> None:
 
 Match the carrier by name (`item.carrier`) rather than by track: the sensor reports a carrier at its own sensor track, which is not necessarily the track the carrier was added on. Carrier names come back lower-cased, hence the case-insensitive comparison.
 
-**Vantage: just load.** The Vantage load step unloads a carrier that is already pushed in as part of the load, so call `autoload_load_carrier_by_id()` / `autoload_load_carrier_by_track()` directly. Do **not** unload before loading on the Vantage: the unload step then raises a load tray error (`C0:13/83`, "Load tray full."), which stops the run for error handling.
+**Vantage: just load.** The Vantage load step unloads a carrier that is already pushed in as part of the load, so call `autoload_load_carrier_by_id()` / `autoload_load_carrier_by_track()` directly. Do **not** unload before loading on the Vantage: the unload step then raises a load tray error (`C0:13/83`, "Load tray full."), which stops the run for error handling. See `example_scripts/vantage/load_unload_dwp_carrier.py` for a full script, and `example_scripts/vantage/scan_barcodes.py` for loading with the load tray lowered and the autoload parked afterwards.
 
 ```python
 from hamilton_venus import VantageClient

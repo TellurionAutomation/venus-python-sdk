@@ -1,13 +1,13 @@
 ---
 name: hamilton-gripper-transport
-description: 'Moving labware on a Hamilton STAR or Vantage with the QCG (Quick Change Gripper), CO-RE grips or the iSWAP / IPG, and what blocks pipetting while a gripper is in use. Use when adding a QCG (ask which type), choosing between QCG, CO-RE grips and iSWAP / IPG, planning a series of plate moves, picking channels for a QCG, transporting 1 mL tip boxes, setting grip and open widths for SBS plates, or when pipetting fails or is unsafe because grips are still picked up or a plate is still held.'
+description: 'Moving labware on a Hamilton STAR or Vantage with the QCG (Quad CO-RE Grip), CO-RE grips or the iSWAP / IPG, and what blocks pipetting while a gripper is in use. Use when adding a QCG (ask which type), choosing between QCG, CO-RE grips and iSWAP / IPG, planning a series of plate moves, picking channels for a QCG, transporting 1 mL tip boxes, setting grip and open widths for SBS plates, or when pipetting fails or is unsafe because grips are still picked up or a plate is still held.'
 ---
 
 # Gripper and transport rules
 
-## QCG (Quick Change Gripper)
+## QCG (Quad CO-RE Grip)
 
-- A QCG uses **4 consecutive channels**.
+- QCG stands for **Quad CO-RE Grip**: "quad" because it uses **4 consecutive channels** (the standard CO-RE grips use 2).
 - Prefer the **middle channels**: 3-6 on an 8 channel system. This gives the best random access on the deck.
 - More than 8 channels: use the channel group that reaches the sites needed. A 16 channel system should use channels 5-8, and even then cannot reach every site.
 - **Ask the user which QCG they have** whenever you are asked to add one. The type changes access and Z heights:

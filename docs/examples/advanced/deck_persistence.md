@@ -100,6 +100,35 @@ with StarClient() as star:
     print("Last-used deck layout loaded")
 ```
 
+### Copy a Layout to Another VENUS
+
+When the client drives a VENUS on another PC (`base_url=...`), passing `deck_name` is enough: the client reads the layout of that name from the VENUS on this PC, writes it to the remote VENUS (replacing one of the same name) and loads it:
+
+```python
+with StarClient(base_url="192.168.86.35", deck_name="MyDeckLayout", simulate=True) as remote:
+    print(remote.get_deck_positions())
+```
+
+If this PC has no layout of that name (or no VENUS to read it from), nothing is copied and the remote's own layout of that name is loaded. Reading it starts a short session on the VENUS on this PC, which stops a method running there, so make sure it is idle.
+
+To do it by hand, for example to change the layout in between, a saved layout is a JSON file. `deck_get_saved_layout()` returns it whole, and `deck_set_saved_layout()` writes one on the connected VENUS. Build and test a deck on one PC, then push it to the VENUS that will run it, for example when one SDK drives VENUS on other PCs:
+
+```python
+import dataclasses
+from hamilton_venus import StarClient
+from hamilton_venus.config import load_config
+
+with StarClient() as local:                        # the PC where the deck was built and tested
+    layout = local.deck_get_saved_layout("MyDeckLayout")
+
+remote_config = dataclasses.replace(load_config(), base_url="http://192.168.86.35:42400")
+with StarClient(remote_config) as remote:
+    remote.deck_set_saved_layout("MyDeckLayout", layout, overwrite=True)
+    remote.deck_load("MyDeckLayout")
+```
+
+Both calls work before connecting to the instrument. The layout holds the sections `Layout`, `Carriers`, `Racks`, `Lids`, `Containers`, `LayoutTracking`, `CarrierTracking`, `TipCounterTracking`, `ToolTracking`, `TipSupportTracking`, `ModelManifest` and `TaughtLocations`. The layout carries the definitions of all its carriers, racks, lids and containers, so the target VENUS doesn't need the labware beforehand: loading recreates it. After `deck_load(name)`, `get_deck_positions()` / `get_deck_position(name)` give the carrier and site of each labware in the layout. `deck_import()` of a `.lay` is only a helper for building a layout once; the saved JSON is what you keep and reuse.
+
 ### Save with Overwrite
 
 Replace an existing saved layout:

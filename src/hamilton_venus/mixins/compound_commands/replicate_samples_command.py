@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from hamilton_venus.models.enums import PreAliquotDisposal, WellOrder
 
@@ -11,8 +11,6 @@ from hamilton_venus.models.enums import PreAliquotDisposal, WellOrder
 from hamilton_venus.models.position import Position
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
     from hamilton_venus.error_handling.profile import ErrorProfile
     from hamilton_venus.models.compound_results import ReplicateSamplesResult
@@ -21,10 +19,6 @@ if TYPE_CHECKING:
 
 class ReplicateSamplesCommand:
     """Mixin that exposes the :meth:`replicate_samples` compound command on :class:`StarClient`."""
-
-    if TYPE_CHECKING:
-
-        def _liquid_classes_for_command(self, *liquid_classes: Any) -> AbstractContextManager[None]: ...
 
     def replicate_samples(
         self,
@@ -55,25 +49,24 @@ class ReplicateSamplesCommand:
         """
         from hamilton_venus.compound_commands.replicate_samples import execute_replicate_samples
 
-        with self._liquid_classes_for_command(liquid_class):
-            return execute_replicate_samples(
-                cast("InstrumentClient", self),
-                source_plate=source_plate,
-                dest_plate=dest_plate,
-                replicates_per_source=replicates_per_source,
-                volume_per_replicate=volume_per_replicate,
-                liquid_class=liquid_class,
-                tip_pool=tip_pool,
-                channels=channels,
-                source_order=source_order,
-                dest_order=dest_order,
-                multi_dispense=multi_dispense,
-                pre_aliquot_volume=pre_aliquot_volume,
-                pre_aliquot_disposal=pre_aliquot_disposal,
-                post_aliquot_volume=post_aliquot_volume,
-                post_aliquot_height=post_aliquot_height,
-                optimized_tip_pickup=optimized_tip_pickup,
-                aspirate_settings=aspirate_settings,
-                dispense_settings=dispense_settings,
-                error_profile=error_profile,
-            )
+        return execute_replicate_samples(
+            cast("InstrumentClient", self),
+            source_plate=source_plate,
+            dest_plate=dest_plate,
+            replicates_per_source=replicates_per_source,
+            volume_per_replicate=volume_per_replicate,
+            liquid_class=liquid_class,
+            tip_pool=tip_pool,
+            channels=channels,
+            source_order=source_order,
+            dest_order=dest_order,
+            multi_dispense=multi_dispense,
+            pre_aliquot_volume=pre_aliquot_volume,
+            pre_aliquot_disposal=pre_aliquot_disposal,
+            post_aliquot_volume=post_aliquot_volume,
+            post_aliquot_height=post_aliquot_height,
+            optimized_tip_pickup=optimized_tip_pickup,
+            aspirate_settings=aspirate_settings,
+            dispense_settings=dispense_settings,
+            error_profile=error_profile,
+        )

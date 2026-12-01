@@ -1,7 +1,7 @@
 """Which hamilton-venus tool calls need a person's approval because they may move real hardware.
 
 One policy for every AI harness: the Claude Code plugin's hook
-(ai_harness/claude_code/hamilton-venus/hooks/hardware_gate.py) and the Hamilton AI Assistant
+(tools/ai_harness/claude_code/hamilton-venus/hooks/hardware_gate.py) and the Hamilton AI Assistant
 app both call approval_needed(). Like command_kinds, it imports nothing heavy.
 
 Approval is asked once, not per command: approving (or choosing "live" in start_session's
@@ -58,6 +58,9 @@ def _command_kwargs(tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+NOT_SIMULATABLE_PREFIXES = ("venus_maintenance_",)
+
+
 def device_grant(command_name: str) -> str:
     prefix = next((p for p in STANDALONE_DEVICE_PREFIXES if command_name.startswith(p)), command_name)
     return f"device:{prefix}"
@@ -99,7 +102,9 @@ def approval_needed(
         return None
     if is_standalone_device_command(name):
         grant = device_grant(name)
-        if kwargs.get("simulate") is True or grant in granted:
+        # VENUS maintenance cannot be simulated: `simulate` never skips its approval.
+        simulated_call = kwargs.get("simulate") is True and not name.startswith(NOT_SIMULATABLE_PREFIXES)
+        if simulated_call or grant in granted:
             return None
         return Approval(f"{name} drives a REAL DEVICE ({grant.split(':', 1)[1].rstrip('_')})", grant)
     if simulated is True or live_granted:

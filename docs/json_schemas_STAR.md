@@ -91,6 +91,51 @@
   "instrumentType": "STAR"
 }
 ```
+#### status.getTADMMode
+Works without a connected instrument. `channelType`: 0 = 1 mL (or Fluid Motion 1 mL, default), 1 = 5 mL, 2 = MPH96.
+```json
+{
+  "category": "Instrument",
+  "actionName": "status.getTADMMode",
+  "parameters": { "channelType": 0 }
+}
+```
+**Returns** (`mode` and `upload` are only present while `enabled` is true):
+```json
+{
+  "channel": "1mL Channel",
+  "enabled": true,
+  "mode": "recording",
+  "upload": "error curves only"
+}
+```
+`channel` is `"1mL Channel"`, `"5mL Channel"` or `"MPH96"`; `mode` is `"recording"` or `"monitoring"`; `upload` is `"none"`, `"error curves only"` or `"all curves"`.
+#### status.setTADMMode
+**Cannot be called while connected to an instrument: call it before connecting.** `enabled` is required; `mode` and `upload` keep the current setting when omitted.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `channelType` | 0 = 1 mL (or Fluid Motion 1 mL), 1 = 5 mL, 2 = MPH96 | 0 |
+| `enabled` | `true` / `false` | required |
+| `mode` | 0 = recording, 1 = monitoring | current setting |
+| `upload` | 0 = none, 1 = error curves only, 2 = all curves | current setting |
+
+```json
+{
+  "category": "Instrument",
+  "actionName": "status.setTADMMode",
+  "parameters": { "channelType": 0, "enabled": true, "mode": 0, "upload": 2 }
+}
+```
+**Returns** (same shape as `status.getTADMMode`; `mode` and `upload` only while `enabled` is true):
+```json
+{
+  "channel": "1mL Channel",
+  "enabled": true,
+  "mode": "recording",
+  "upload": "all curves"
+}
+```
 ---
 ### Configuration
 #### configuration.getConfiguration
@@ -821,6 +866,8 @@
 > `volumes`: single value `100` or array values `[100,50,100,50,100,50,100,50]`
 > `liquidClass`, `aspirateMode`, `capacitiveLLD`, `pressureLLD`, `liquidFollowing`, `submergeDepth`, `fixedHeight`, `maxLLdDifference`, `mixCycles`, `mixPosition`, `mixVolume`, `airTransportRetractDist`, `touchOff`, and `touchOffHeight` all can accept single values or array values  
 > Optional: `madEnabled` (bool, default `false`), `madThreshold` (int, default `30`, Range: 1–1023), `ADC` (bool, default `false`), `tipTrackingFactor` (float, default `1.0`, single value only, Range: 0.1–5.0) – liquid-following movement factor; `0.5` tracks half the distance, `2.0` twice
+> `definitions`: the full definition (the liquid class JSON) of each liquid class the aspirate used, each class once, in no relation to the channel numbers; match them to channels by `id`. The SDK does this with `return_parameters.definition_for(channel)`.
+
 **Returns:**
 ```json
 {
@@ -873,6 +920,9 @@
       "liquidLevel_mm":0.0,
       "liquidVolume_uL":0.0
     }
+  ],
+  "definitions": [
+    { "id": "StandardVolume_Water_DispenseSurface_Empty", "appliesTo": {}, "pipettingProperties": {} }
   ],
   "TADM":{
     "tadmCurves": [
@@ -1290,6 +1340,8 @@
 > `volumes`: single value `100` or array values `[100,50,100,50,100,50,100,50]`
 > `liquidClass`, `aspirateMode`, `capacitiveLLD`, `pressureLLD`, `liquidFollowing`, `submergeDepth`, `fixedHeight`, `maxLLdDifference`, `mixCycles`, `mixPosition`, `mixVolume`, `airTransportRetractDist`, `touchOff`, and `touchOffHeight` all can accept single values or array values  
 > Optional: `madEnabled` (bool, default `false`), `madThreshold` (int, default `30`, Range: 1–1023), `ADC` (bool, default `false`), `tipTrackingFactor` (float, default `1.0`, single value only, Range: 0.1–5.0) – liquid-following movement factor; `0.5` tracks half the distance, `2.0` twice
+> `definitions`: the full definition (the liquid class JSON) of each liquid class the aspirate used, each class once; match them to channels by `id`. The SDK does this with `return_parameters.definition_for(channel)`.
+
 **Returns:**
 ```json
 {
@@ -1756,12 +1808,15 @@ Aspirate Mode enum:
 Capacitive LLD enum:
 0 = Off, 1 = Max, 2 = High, 3 = Mid, 4 = Low, 5 = From labware definition
 ```
+> `definition`: an object, the full definition (the liquid class JSON) of the liquid class the head aspirated with. The SDK gives it as `response.definition`.
+
 **Returns:**
 ```json
 {
   "aspiratedVolume": 100,
   "detectedLiquidHeight": 0,
-  "detectedLiquidVolume": 0
+  "detectedLiquidVolume": 0,
+  "definition": { "id": "StandardVolume_96COREHead1000ul_Water_DispenseSurface_Empty", "appliesTo": {}, "pipettingProperties": {} }
 }
 ```
 #### mph96.dispense
@@ -1907,6 +1962,254 @@ Safety Bypass Token = "OVERRIDE_SAFETY_CHECKS"
   "data": {
     "category": "Instrument",
     "actionName": "mph96.detectLiquidLevel",
+    "parameters": {
+      "labwareName": "Plate 1",
+      "capacitiveLLD": 1
+    }
+  }
+}
+```
+```text
+Capacitive LLD enum:
+1 = Max, 2 = High, 3 = Mid, 4 = Low, 5 = From labware definition
+```
+**Returns:**
+```json
+{
+  "detectedLiquidHeight": 0.0,
+  "detectedLiquidVolume": 0.0
+}
+```
+---
+
+### MPH384
+
+> The MPH384 always works on the full 384-tip set. `mphSelection` (well subset) is not supported yet.
+
+#### mph384.tipPickup
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.tipPickup",
+    "parameters": {
+      "tipPool": "tips384box"
+    }
+  }
+}
+```
+> Use `labwareName` (string) for manual mode **or** `tipPool` (string) for tip pool mode.
+```json
+{
+  "category": "Instrument",
+  "actionName": "mph384.tipPickup",
+  "parameters": {
+    "labwareName": "TipRack_1"
+  }
+}
+```
+**Returns:**
+```json
+{
+  "remainingTips": 368
+}
+```
+#### mph384.tipEject
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.tipEject",
+    "parameters": {
+      "ejectMode": "waste"
+    }
+  }
+}
+```
+> `ejectMode` values:
+> - `"waste"` — eject to waste (no extra params)
+> - `"return"` — return to pickup position (no extra params)
+> - `"tipPool"` — add `"tipPool"` (string)
+> - `"positions"` — add `"labwareName"` (string)
+**Returns:**
+```json
+{}
+```
+#### mph384.aspirate
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.aspirate",
+    "parameters": {
+      "labwareName": "Plate 1",
+      "volume": 100.0,
+      "liquidClass": "",
+      "aspirateMode": 0,
+      "capacitiveLLD": 0,
+      "liquidFollowing": false,
+      "submergeDepth": 2.0,
+      "fixedHeight": 1.0,
+      "mixCycles": 0,
+      "mixPosition": 0.0,
+      "mixVolume": 0.0,
+      "airTransportRetractDist": 5.0,
+      "tipTrackingFactor": 1.0
+    }
+  }
+}
+```
+```text
+Aspirate Mode enum:
+0 = Normal, 1 = Consecutive, 2 = Aspirate All
+
+Capacitive LLD enum:
+0 = Off, 1 = Max, 2 = High, 3 = Mid, 4 = Low, 5 = From labware definition
+```
+> `definition`: an object, the full definition (the liquid class JSON) of the liquid class the head aspirated with. The SDK gives it as `response.definition`.
+
+**Returns:**
+```json
+{
+  "aspiratedVolume": 100,
+  "detectedLiquidHeight": 0,
+  "detectedLiquidVolume": 0,
+  "definition": { "id": "StandardVolume_96COREHead1000ul_Water_DispenseSurface_Empty", "appliesTo": {}, "pipettingProperties": {} }
+}
+```
+#### mph384.dispense
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.dispense",
+    "parameters": {
+      "labwareName": "Plate 1",
+      "volume": 100.0,
+      "dispenseMode": 0,
+      "capacitiveLLD": 0,
+      "liquidFollowing": false,
+      "submergeDepth": 2.0,
+      "fixedHeight": 1.0,
+      "mixCycles": 0,
+      "mixPosition": 0.0,
+      "mixVolume": 0.0,
+      "airTransportRetractDist": 5.0,
+      "useSideTouch": false,
+      "tipTrackingFactor": 1.0
+    }
+  }
+}
+```
+```text
+Dispense Mode enum:
+0 = Jet part volume, 1 = Jet empty tip, 2 = Surface part volume, 3 = Surface empty tip, 4 = Drain tip in jet mode, 8 = From liquid class definition, 9 = Blowout tip
+
+Capacitive LLD enum:
+0 = Off, 1 = Max, 2 = High, 3 = Mid, 4 = Low, 5 = From labware definition
+```
+**Returns:**
+```json
+{
+  "dispensedVolume": 100,
+  "detectedLiquidHeight": 0,
+  "detectedLiquidVolume": 0
+}
+```
+#### mph384.parkBack
+```json
+{
+  "channel": "action",
+  "data": { "category": "Instrument", "actionName": "mph384.parkBack", "parameters": {} }
+}
+```
+**Returns:**
+```json
+{}
+```
+#### mph384.parkFront
+```json
+{
+  "channel": "action",
+  "data": { "category": "Instrument", "actionName": "mph384.parkFront", "parameters": {} }
+}
+```
+**Returns:**
+```json
+{}
+```
+#### mph384.moveAxis
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.moveAxis",
+    "parameters": {
+      "axis": 0,
+      "value": 132.1,
+      "mode": 0,
+      "safetyBypassToken": "OVERRIDE_SAFETY_CHECKS"
+    }
+  }
+}
+```
+> `safetyBypassToken` (optional): `"OVERRIDE_SAFETY_CHECKS"` or blank
+```text
+Mode Enum:
+0 = Absolute coordinates
+1 = Relative movement
+
+Axis Enum:
+0 = X
+1 = Y
+2 = Z
+
+Safety Bypass Token = "OVERRIDE_SAFETY_CHECKS"
+```
+**Returns:**
+```json
+{
+  "x": 0.0,
+  "y": 0.0,
+  "z": 0.0
+}
+```
+#### mph384.getStatus
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.getStatus",
+    "parameters": {}
+  }
+}
+```
+> The VENUS controller currently returns the status block under the key `mph96Status`; the SDK also accepts `mph384Status`.
+
+**Returns:**
+```json
+{
+  "mph96Status": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0,
+    "tipLoaded": 0
+  }
+}
+```
+#### mph384.detectLiquidLevel
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Instrument",
+    "actionName": "mph384.detectLiquidLevel",
     "parameters": {
       "labwareName": "Plate 1",
       "capacitiveLLD": 1

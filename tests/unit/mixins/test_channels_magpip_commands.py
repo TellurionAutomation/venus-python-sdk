@@ -89,6 +89,22 @@ class TestMagPipTipCommands:
 
 
 class TestMagPipAspirate:
+    def test_aspirate_magpip_matches_definitions_to_channels(self, config, mock_async_instrument_class):
+        instrument = mock_async_instrument_class.return_value
+        instrument.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"channels": [], "definitions": [{"id": "Water"}]},
+            )
+        )
+        with VantageClient(config) as client:
+            result = client.aspirate_magpip(
+                positions="Plate_1@col:1", channels=[1, 2], volumes=10.0, liquid_class="water"
+            )
+
+        assert [result.return_parameters.definition_for(c)["id"] for c in (1, 2)] == ["Water", "Water"]
+
     def test_aspirate_magpip_basic_no_tip_tracking_factor(self, config, mock_async_instrument_class):
         instrument = mock_async_instrument_class.return_value
         instrument.venus.send_command = AsyncMock(

@@ -43,6 +43,25 @@ class InstrumentTests(unittest.TestCase):
 
         self.assertEqual(fake_run.call_args.args, ("http://spoke", "FM STARlet", "some_not_yet_generated_command", {"foo": 1}))
 
+    def test_maintenance_run_waits_far_longer_than_the_usual_call_timeout(self):
+        # The maintenance methods show VENUS dialogs a person answers: no 60 s cut-off.
+        with mock.patch.object(orchestrator_session, "run_command", return_value={"ok": True}) as fake_run:
+            inst = Instrument("http://spoke", None)
+            inst.venus_maintenance_run_daily()
+            inst.venus_maintenance_run_weekly(timeout_s=600, call_timeout_s=700)
+
+        daily, weekly = fake_run.call_args_list
+        self.assertEqual(daily.args[2:], ("venus_maintenance_run_daily", {"wait": True, "timeout_s": None}))
+        self.assertGreaterEqual(daily.kwargs["call_timeout_s"], 3600)
+        self.assertEqual(weekly.args[2:], ("venus_maintenance_run_weekly", {"wait": True, "timeout_s": 600}))
+        self.assertEqual(weekly.kwargs["call_timeout_s"], 700)
+
+    def test_maintenance_status_is_a_normal_generated_call(self):
+        with mock.patch.object(orchestrator_session, "run_command", return_value={"ok": True}) as fake_run:
+            Instrument("http://spoke", None).venus_maintenance_get_procedures()
+        self.assertEqual(fake_run.call_args.args[2:], ("venus_maintenance_get_procedures", {}))
+        self.assertEqual(fake_run.call_args.kwargs["call_timeout_s"], 60.0)
+
     def test_an_sdk_argument_called_name_does_not_collide(self):
         with mock.patch.object(orchestrator_session, "run_command", return_value={"ok": True}) as fake_run:
             Instrument("http://spoke").get_liquid_class(name="HighVolume_Water_DispenseJet_Empty")

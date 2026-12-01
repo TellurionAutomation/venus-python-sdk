@@ -76,7 +76,7 @@ per channel. Single modules (`IPG`, `MPH96`, `MPH384`, `IDL`) take no channels.
 > firmware simulator misbehaves with more than one registered at once. Call it
 > immediately before the step it targets; don't stack several up front.
 
-See `example_scripts/simulate_firmware_error.py` (`--instrument star|vantage`).
+See `example_scripts/star/simulate_firmware_error.py` and `example_scripts/vantage/simulate_firmware_error.py`.
 
 ---
 

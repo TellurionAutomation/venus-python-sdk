@@ -69,7 +69,7 @@ if not reach.ok:
 - Aspirate, dispense and liquid level detection on the channels and the 96 head make the same check on their own, using the tips each channel picked up (from a tip pool or a tip rack). A risk is logged, written to the run log as a `warning` entry, and returned by `pop_command_warnings()`. The MCP server adds these to the command's result as `"warnings"`.
 - The command still runs; the warning is for the person to act on.
 
-Pipetting commands also check their liquid class before anything is sent to VENUS. Aspirate, dispense and the compound commands refuse a class made for another pipetting device (for example a MagPip class on the 1 mL channels), or one that only exists in the other instrument's library, with `LiquidClassMismatchError`.
+Pipetting commands also check their liquid class before anything is sent to VENUS. Aspirate, dispense and the compound commands refuse a class made for another pipetting device (for example a MagPip class on the 1 mL channels) with `LiquidClassMismatchError`. The check reads what the class applies to from the connected VENUS's database, the first time the session uses it. A class VENUS has no definition for is left to VENUS.
 
 ---
 
@@ -114,22 +114,38 @@ with StarClient() as star:
 
 ---
 
-## Automatic Push Before Pipetting
+## Liquid Classes Are Pushed Before an Aspirate
 
-You don't need to push a liquid class before using it. Before any command that names a liquid class (aspirate, dispense, MPH96, MagPip, ...), the SDK checks the JSON library in the SDK `Liquid Class` folder (`<STAR|VANTAGE>\System|User\...\<name>.json`):
+You don't need to push a liquid class yourself. Before every aspirate (1 mL, 5 mL, MagPip, MPH96, MPH384) the SDK sends `liquidClass.pushLiquidClasses` with the classes that aspirate names, each once, so VENUS imports them from their JSON in the `Liquid Class` folder on the VENUS PC. A compound command (`add_reagent`, `serial_dilution_by_volume`, ...) behaves the same, since it aspirates with these commands.
 
-- **Original liquid classes** (the `System` folder) are never pushed. VENUS already has them.
-- **Custom liquid classes** (the `User` folder) are pushed the first time a session uses them, and again whenever their JSON file changes. While you develop a liquid class, each saved edit is picked up by the next command.
-- **Compound commands** (`add_reagent`, `serial_dilution_by_volume`, ...) push their liquid class(es) once at the start, then use them for the whole command without re-checking.
-- A name that isn't in the JSON library isn't pushed: it is assumed to exist only in VENUS's database.
+- A new or edited class JSON on the VENUS PC is therefore used by the next aspirate that names it.
+- The push is sent on every aspirate; the SDK does not remember what it has pushed.
+- If the push fails, the SDK logs a warning (see `pop_command_warnings()`) and still sends the aspirate; VENUS reports it if it can't use the class.
+- The SDK never reads the `Liquid Class` folder on the machine running Python: that folder may belong to another VENUS than the one the SDK drives, for example when VENUS runs on another PC.
+- Before a pipetting command, the SDK reads the named class's definition from VENUS and refuses the command (`LiquidClassMismatchError`) when the class is for another pipetting device, such as a MagPip class on the 1 mL channels.
 
-If VENUS rejects a pushed liquid class, the command is not sent and `LiquidClassPushError` is raised with VENUS's reason.
+---
+
+## The Definitions an Aspirate Used
+
+An aspirate returns the full definition of each liquid class it used, so you can log or check the settings VENUS pipetted with without a second call:
+
+```python
+result = star.aspirate("Trough@1", channels=[1, 2], volumes=100.0, liquid_class=[water, ethanol], settings=settings)
+
+for channel in (1, 2):
+    definition = result.return_parameters.definition_for(channel)
+    if definition is not None:
+        print(channel, definition["id"], definition["pipettingProperties"]["aspirate"])
+```
+
+`return_parameters.definitions` holds each class once, whatever the number of channels using it. `definition_for()` returns `None` for a channel that was not part of the aspirate, or when VENUS returned no definition. It works on the response object `aspirate()` returned, not on one rebuilt from its serialized form. `aspirate_5ml()` and `aspirate_magpip()` work the same way. The MPH heads use one class, so `aspirate_mph96()` and `aspirate_mph384()` give it as `result.definition`.
 
 ---
 
 ## Pull and Push Named Liquid Classes
 
-`pull_liquid_classes()` and `push_liquid_classes()` operate on a list of liquid class names. Pushing explicitly is optional. It can load several custom liquid classes up front in one call.
+`pull_liquid_classes()` and `push_liquid_classes()` operate on a list of liquid class names. Pushing explicitly is optional, since each aspirate pushes its own classes. It can load several custom liquid classes up front in one call.
 
 ```python
 from hamilton_venus import StarClient
@@ -145,6 +161,38 @@ with StarClient() as star:
 
     star.push_liquid_classes(names=names)
     print("Pushed liquid class definitions back to the instrument")
+```
+
+## Read and Import Definitions in Bulk
+
+`get_liquid_class_definitions()` returns the full JSON of every class matching the filters (one request; the whole set takes a few seconds), and `import_liquid_class_definitions()` imports a list of definitions straight into VENUS's database. Neither needs JSON files on the VENUS PC, so a whole set can be copied to a VENUS on another PC:
+
+```python
+import dataclasses
+from hamilton_venus import StarClient
+from hamilton_venus.config import load_config
+
+with StarClient() as local:
+    custom = local.get_liquid_class_definitions(is_original=0).return_parameters.definitions
+
+remote_config = dataclasses.replace(load_config(), base_url="http://192.168.86.35:42400")
+with StarClient(remote_config) as remote:
+    result = remote.import_liquid_class_definitions(custom)
+    print(result.return_parameters.imported_classes, result.return_parameters.failed_imports)
+    # Write the imported classes to their JSON files on the VENUS PC
+    remote.pull_liquid_classes(names=result.return_parameters.imported_classes)
+```
+
+Hamilton's own classes are skipped (`skipped_originals`). `validation_errors` and `failed_imports` say why a definition was refused.
+
+## Delete a Liquid Class
+
+`delete_liquid_class(name)` removes a user-defined class, and its TADM bands, from the database of the connected VENUS (a VENUS on another PC too). Hamilton's own classes cannot be deleted, and neither can a name VENUS doesn't have; both fail the command. Deleting is permanent, and the class's exported JSON file stays in the `Liquid Class` folder, so remove it as well if it should not be imported again. Once deleted, VENUS no longer lists the class, and the SDK drops what the session had cached about it.
+
+```python
+with StarClient(auto_connect=False) as star:
+    result = star.delete_liquid_class("MyTestClass")
+    print(result.return_parameters.deleted_class, result.return_parameters.tadm_bands_deleted)
 ```
 
 ---
@@ -214,6 +262,9 @@ with StarClient() as star:
 | `get_liquid_devices()` | `LiquidDevicesResponse` | `.return_parameters.devices` | List available liquid handling devices |
 | `get_liquid_names()` | `LiquidNamesResponse` | `.return_parameters.liquid_names` | List available liquid names |
 | `get_tip_types()` | `TipTypesResponse` | `.return_parameters.tip_types` | List available tip types |
+| `get_liquid_class_definitions(*, tip_type=-1, device=-1, dispense_mode=-1, is_original=-1, has_tadm_enabled=-1)` | `LiquidClassDefinitionsResponse` | `.return_parameters.definitions`, `.return_parameters.count` | Full JSON definitions of the matching classes in one call (the whole set takes a few seconds). |
+| `import_liquid_class_definitions(definitions)` | `LiquidClassImportResponse` | `.return_parameters.imported_classes`, `.skipped_originals`, `.failed_imports`, `.validation_errors` | Import definitions given as JSON into the database |
+| `delete_liquid_class(name)` | `LiquidClassDeleteResponse` | `.return_parameters.deleted_class`, `.tadm_bands_deleted` | Delete a user-defined class and its TADM bands from the database (permanent) |
 | `pull_liquid_classes(names)` | `CommandResponse` | — | Pull named definitions from the instrument database |
 | `push_liquid_classes(names)` | `CommandResponse` | — | Push named definitions back to the instrument database |
 

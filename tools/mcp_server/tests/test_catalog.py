@@ -313,5 +313,16 @@ class TeachingCatalogTests(unittest.TestCase):
         self.assertEqual(tuple(kwargs["well_width"]), (8.0, 7.0))
 
 
+    def test_deckwatch_cameras_accept_camera_objects_from_a_kept_result(self):
+        # Studio passes {{connectedCameras}} as JSON dicts; the Annotated validator on the SDK's
+        # CameraSelection type must survive catalog building (get_type_hints needs include_extras).
+        cameras = [{"id": "a", "name": "LHS", "connectionState": "CONNECTED"}, {"id": "b", "name": "N8"}]
+        for catalog in CATALOG_BY_INSTRUMENT.values():
+            for command in ("deckwatch_get_live_streams", "deckwatch_start_recording"):
+                self.assertEqual(coerce_kwargs(catalog[command], {"cameras": cameras}), {"cameras": ["a", "b"]})
+            kwargs = coerce_kwargs(catalog["deckwatch_export_clip"], {"output_path": "x.mp4", "camera": cameras[0]})
+            self.assertEqual(kwargs["camera"], "a")
+
+
 if __name__ == "__main__":
     unittest.main()

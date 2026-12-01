@@ -22,7 +22,6 @@ from hamilton_venus._internal._async_instrument_client import _AsyncInstrumentCl
 from hamilton_venus._internal._base_sync_client import _BaseSyncClient
 from hamilton_venus._internal._console_proxy import ConsoleProxy
 from hamilton_venus._internal._error_profile_resolver import OperatorEscalationCallback
-from hamilton_venus._internal._liquid_class_sync import liquid_class_names
 from hamilton_venus._internal._operator_escalation_bridge import OperatorEscalationBridge
 from hamilton_venus._internal._operator_prompts import LiquidReloadPromptCallback, TipReloadPromptCallback
 from hamilton_venus._internal._run_log import RunLog
@@ -62,6 +61,7 @@ STAR_UNSUPPORTED_ACTIONS = frozenset({"frontCover.isLocked"})
 # A feature is only enforced once the instrument configuration has been read.
 _FEATURE_ACTION_PREFIXES = {
     "mph96.": ("mph96", "an MPH96 head"),
+    "mph384.": ("mph384", "an MPH384 head"),
     "autoload.": ("autoload", "an autoload"),
     "transport.iswap.": ("gripper", "an iSWAP/IPG gripper"),
 }
@@ -134,6 +134,8 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
         on_tip_reload_prompt: TipReloadPromptCallback | None,
         on_liquid_reload_prompt: LiquidReloadPromptCallback | None,
         instrument_type: InstrumentType,
+        deckwatch_error_clips: bool | None = None,
+        deckwatch_clip_viewer: bool | None = None,
     ) -> None:
         _validate_shutdown_timeout(shutdown_timeout)
         _validate_logging_level(logging_level)
@@ -167,6 +169,10 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
         self._labware_spec_lock = threading.Lock()
         self._error_profile = error_profile
         self._instrument_type = instrument_type
+        self._deckwatch_error_clips = deckwatch_error_clips
+        self._deckwatch_clip_viewer = deckwatch_clip_viewer
+        # Kept after stop() so the clips exported during the session can still be listed.
+        self._deckwatch_exporter: Any = None
         self._com_trace_tailer: Any = None
         self._operator_escalation_bridge = OperatorEscalationBridge(
             on_operator_error_escalation,
@@ -414,12 +420,21 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
             error_profile=self._error_profile,
             on_operator_error_escalation=resolver_callback,
             instrument_type=self._instrument_type,
+            deckwatch_error_clips=self._deckwatch_error_clips,
+            deckwatch_camera_filter=self._deckwatch_error_clip_cameras,
+            deckwatch_clip_viewer=self._deckwatch_clip_viewer,
         )
+        self._deckwatch_exporter = self._instrument.deckwatch_error_clips
         self._instrument.venus.set_command_guard(self._check_command_supported)
         await self._instrument.start(auto_connect=self._auto_connect, deck_name=self._deck_name)
         if self._auto_connect:
             await self._load_instrument_config()
         _logger.info("%s started", type(self).__name__)
+
+    def _deckwatch_error_clip_cameras(self, available: list[Any]) -> list[Any]:
+        """The cameras SDK error clips are exported from: the DeckWatch selection, if the client has one."""
+        selection = getattr(self, "_deckwatch_selection", None)
+        return selection(available)[1] if selection is not None else available
 
     def _check_command_supported(self, category: str, action_name: str) -> None:
         """Reject commands for hardware the instrument configuration says is not there."""
@@ -488,6 +503,7 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
         self._channel_types = channel_types
         self._feature_support = {
             "mph96": any(arm.mph96 not in (None, False) for arm in arms),
+            "mph384": any(arm.mph384 not in (None, False) for arm in arms),
             "autoload": params.autoload is True,
             "gripper": any(arm.gripper is not None and bool(arm.gripper.type) for arm in arms),
         }
@@ -668,17 +684,6 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
             yield
         finally:
             resolver.set_active_profile(previous)
-
-    @contextmanager
-    def _liquid_classes_for_command(self, *liquid_classes: Any) -> Iterator[None]:
-        """Push a compound command's custom liquid classes once, up front, then skip
-        the per-command check for them until the command returns -- it uses the same
-        liquid class(es) throughout. Each argument is a name or a per-channel list."""
-        names = [name for value in liquid_classes for name in liquid_class_names(value)]
-        sync = self._connected_instrument.liquid_class_sync
-        self._run(sync.ensure(names))
-        with sync.hold(names):
-            yield
 
     # -- command execution ----------------------------------------------------
 

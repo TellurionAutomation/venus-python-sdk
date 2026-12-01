@@ -2,7 +2,8 @@
 name = "hamilton-venus-sdk"
 dynamic = ["version"]
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 description = "Python SDK for Hamilton Liquid Handling Platforms"
 authors = [
@@ -12,7 +13,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -37,6 +37,8 @@ hamilton-odtc = "hamilton_venus.odtc:main"
 hamilton-inheco-tec = "hamilton_venus.inheco_tec:main"
 hamilton-tilt-module = "hamilton_venus.tilt_module:main"
 hamilton-media-fill = "hamilton_venus.media_fill:main"
+hamilton-deckwatch = "hamilton_venus.deckwatch_setup:main"
+hamilton-star-cap = "hamilton_venus.star_cap:main"
 
 [project.optional-dependencies]
 dev = [
@@ -61,7 +63,7 @@ Repository = "https://github.com/hamilton-software/venus-python-sdk"
 Issues = "https://discourse.hamiltoncompany.com/c/our-software/python-sdk"
 
 [build-system]
-requires = ["setuptools>=75", "setuptools-scm>=8"]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools-scm]
@@ -90,6 +92,8 @@ ignore = ["UP040", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/hamilton_venus/catalog/*.py" = ["E501", "N801"]
+"src/hamilton_venus/deckwatch_setup.py" = ["E501"]  # embedded HTML page
+"src/hamilton_venus/dialogs/*.py" = ["E501", "F401", "N999", "RUF100"]  # modules exported by the Dialog Designer: named after the dialog, definition on one line
 "src/hamilton_venus/error_simulator/_generated_*.py" = ["E501"]
 "src/hamilton_venus/error_simulator/exceptions.py" = ["N818"]
 
@@ -106,6 +110,11 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["hamilton_venus.mixins.*"]
 disable_error_code = ["no-any-return"]
+
+[[tool.mypy.overrides]]
+# Written by the Dialog Designer on export (the dialogs and the runtime loader), so not edited by hand.
+module = ["hamilton_venus.dialogs", "hamilton_venus.dialogs.*"]
+disable_error_code = ["arg-type", "union-attr", "no-any-return"]
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

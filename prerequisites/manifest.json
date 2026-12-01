@@ -46,14 +46,14 @@
     {
       "name": "hslliquidsconverter",
       "display_name": "HSL Liquids Converter",
-      "required_version": "1.4",
+      "required_version": "1.5",
       "installer_pattern": "^HSLLiquidsConverter_([0-9][0-9.]*)_Setup\\.exe$",
       "registry_name_pattern": "HSL ?Liquids ?Converter"
     },
     {
       "name": "tipmanagement",
       "display_name": "Hamilton Advanced Tip Management Library",
-      "required_version": "3.1.0",
+      "required_version": "3.2.0",
       "installer_pattern": "^Install Hamilton Advanced Tip Management Library [Vv]([0-9][0-9.]*)\\.exe$",
       "registry_name_pattern": "Advanced Tip Management"
     },

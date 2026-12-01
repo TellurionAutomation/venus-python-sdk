@@ -55,3 +55,8 @@ tools/*/appsettings.local.json
 
 # Debug symbols
 *.pdb
+
+# Hamilton Dialog Designer: per-PC saved projects, themes and folder settings
+tools/Hamilton Dialog Designer/dialogs/
+tools/Hamilton Dialog Designer/themes/
+tools/Hamilton Dialog Designer/settings.json

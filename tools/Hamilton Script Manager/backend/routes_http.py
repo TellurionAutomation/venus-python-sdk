@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from hamilton_workflow_framework.routes_http import build_carrier_sites_router
 from hamilton_workflow_framework.run_summary import RunLogError, load_run_log, summarize_run
 
+from backend import deckwatch
 from backend.config import load_backend_config
 from backend.routes_ws import close_all_runs
 
@@ -32,6 +33,25 @@ def _resolve_run_log_path(filename: str) -> Path:
     if not log_path.is_file():
         raise HTTPException(status_code=404, detail="No run log found with that filename.")
     return log_path
+
+
+@router.get("/api/deckwatch/cameras")
+async def deckwatch_cameras() -> dict[str, Any]:
+    """The DeckWatch cameras to show in the live view (the saved selection, else all)."""
+    try:
+        return {"cameras": await asyncio.to_thread(deckwatch.active_cameras)}
+    except Exception as exc:  # noqa: BLE001 - the modal shows the reason
+        raise HTTPException(status_code=502, detail=f"DeckWatch cameras are not available: {exc}") from exc
+
+
+@router.get("/api/deckwatch/{camera_id}/snapshot")
+async def deckwatch_snapshot(camera_id: str) -> Response:
+    """The camera's latest still image."""
+    try:
+        content, content_type = await asyncio.to_thread(deckwatch.snapshot, camera_id)
+    except Exception as exc:  # noqa: BLE001 - one camera failing must not break the page
+        raise HTTPException(status_code=502, detail=f"No picture from that camera: {exc}") from exc
+    return Response(content=content, media_type=content_type, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/browse-files")

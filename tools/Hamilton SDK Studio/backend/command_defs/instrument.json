@@ -100,11 +100,32 @@
     }
    }
   },
+  "firmware_debug_mode": {
+   "label": "Firmware Debug Mode",
+   "group": "Instrument",
+   "subgroup": "Firmware",
+   "description": "Turn the firmware debug mode on or off.",
+   "params": {
+    "enable": {
+     "label": "Enable",
+     "order": 0
+    }
+   }
+  },
   "front_cover_is_closed": {
    "label": "Is Cover Closed?",
    "group": "Instrument",
    "subgroup": "Front Cover",
    "description": "Query the front cover closed-state."
+  },
+  "front_cover_is_locked": {
+   "label": "Is Cover Locked?",
+   "group": "Instrument",
+   "subgroup": "Front Cover",
+   "description": "Query whether the front cover is locked. Vantage only.",
+   "instruments": [
+    "Vantage"
+   ]
   },
   "front_cover_lock": {
    "label": "Lock Front Cover",
@@ -119,63 +140,74 @@
    "description": "Unlock the front cover through the system command channel."
   },
   "instrument_connect": {
-   "label": "Connect Instrument",
-   "group": "Instrument",
-   "description": "Connect to the instrument runtime, optionally initializing it.",
-   "params": {
-    "initialize": {
-     "label": "Initialize",
-     "order": 0
-    }
-   }
+   "hidden": true,
+   "description": "Same as the Session > Connect Instrument step (hidden as a duplicate)."
   },
   "instrument_disable_cleanup": {
    "label": "Disable Cleanup",
    "group": "Instrument",
-   "description": "Disable the automatic cleanup routine."
+   "description": "Disable the automatic cleanup routine.",
+   "subgroup": "Session"
   },
   "instrument_get_configuration": {
    "label": "Get Configuration",
    "group": "Instrument",
-   "description": "Return the instrument's configuration."
+   "description": "Return the instrument's configuration.",
+   "subgroup": "Instrument Query"
   },
   "instrument_get_daily_maintenance_data": {
    "label": "Get Daily Maintenance Data",
    "group": "Instrument",
    "subgroup": "Maintenance",
-   "description": "Return daily maintenance data."
+   "description": "Return daily maintenance data. Needs a session connected to an instrument."
   },
   "instrument_get_deck_dimensions": {
    "label": "Get Deck Dimensions",
    "group": "Instrument",
-   "description": "Return the instrument's deck dimensions."
+   "description": "Return the instrument's deck dimensions.",
+   "subgroup": "Instrument Query"
   },
   "instrument_get_deck_tracks": {
    "label": "Get Deck Tracks",
    "group": "Instrument",
-   "description": "Return the instrument's deck track layout."
+   "description": "Return the instrument's deck track layout.",
+   "subgroup": "Instrument Query"
   },
   "instrument_get_serial_number": {
    "label": "Get Serial Number",
    "group": "Instrument",
-   "description": "Return the instrument's serial number."
+   "description": "Return the instrument's serial number.",
+   "subgroup": "Instrument Query"
+  },
+  "instrument_get_tadm_mode": {
+   "label": "Get TADM Mode",
+   "group": "Instrument",
+   "subgroup": "TADM",
+   "description": "Read whether TADM is on for a channel type and, when it is, its mode (recording / monitoring) and upload setting. Works without a connected instrument.",
+   "params": {
+    "channel_type": {
+     "label": "Channel Type",
+     "order": 0
+    }
+   }
   },
   "instrument_get_verification_data": {
    "label": "Get Verification Data",
    "group": "Instrument",
    "subgroup": "Maintenance",
-   "description": "Return verification data."
+   "description": "Return verification data. Needs a session connected to an instrument."
   },
   "instrument_get_waste_locations": {
    "label": "Get Waste Locations",
    "group": "Instrument",
-   "description": "Return the instrument's configured waste locations."
+   "description": "Return the instrument's configured waste locations.",
+   "subgroup": "Instrument Query"
   },
   "instrument_get_weekly_maintenance_data": {
    "label": "Get Weekly Maintenance Data",
    "group": "Instrument",
    "subgroup": "Maintenance",
-   "description": "Return weekly maintenance data."
+   "description": "Return weekly maintenance data. Needs a session connected to an instrument."
   },
   "instrument_init": {
    "label": "Initialize Instrument",
@@ -186,22 +218,50 @@
      "label": "Force Init",
      "order": 0
     }
-   }
+   },
+   "subgroup": "Session"
   },
   "instrument_is_connected": {
    "label": "Is Connected?",
    "group": "Instrument",
-   "description": "Query whether the instrument runtime is connected."
+   "description": "Query whether the instrument runtime is connected.",
+   "subgroup": "Session"
   },
   "instrument_is_idle": {
    "label": "Is Idle?",
    "group": "Instrument",
-   "description": "Query whether the instrument runtime is idle."
+   "description": "Query whether the instrument runtime is idle.",
+   "subgroup": "Session"
+  },
+  "instrument_set_tadm_mode": {
+   "label": "Set TADM Mode",
+   "group": "Instrument",
+   "subgroup": "TADM",
+   "description": "Turn TADM on or off for a channel type and choose its mode and upload setting. Leave Mode or Upload empty to keep the current setting. Must run BEFORE the instrument is connected: it is refused once connected.",
+   "params": {
+    "enabled": {
+     "label": "Enabled",
+     "order": 0
+    },
+    "channel_type": {
+     "label": "Channel Type",
+     "order": 1
+    },
+    "mode": {
+     "label": "Mode",
+     "order": 2
+    },
+    "upload": {
+     "label": "Upload",
+     "order": 3
+    }
+   }
   },
   "instrument_terminate": {
    "label": "Terminate Method",
    "group": "Instrument",
-   "description": "Terminate the current method execution."
+   "description": "Terminate the current method execution.",
+   "subgroup": "Session"
   },
   "load_tray_lower": {
    "label": "Lower Load Tray",

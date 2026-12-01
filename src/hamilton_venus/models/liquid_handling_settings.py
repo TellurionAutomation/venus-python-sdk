@@ -110,6 +110,39 @@ class MPH96AspirateSettings(_LiquidHandlingSettingsModel):
     air_transport_retract_dist: float = 5.0
 
 
+class MPH384AspirateSettings(_LiquidHandlingSettingsModel):
+    """Reusable settings for `StarClient.aspirate_mph384()`."""
+
+    aspirate_mode: AspirateMode = AspirateMode.NORMAL
+    capacitive_lld: CapacitiveLLD = CapacitiveLLD.OFF
+    liquid_following: bool = False
+    tip_tracking_factor: float = 1.0
+    """Liquid-following movement factor; ``1.0`` (default) is normal tracking."""
+    submerge_depth: float = 2.0
+    fixed_height: float = 5.0
+    mix_cycles: int = 0
+    mix_position: float = 0.0
+    mix_volume: float = 0.0
+    air_transport_retract_dist: float = 5.0
+
+
+class MPH384DispenseSettings(_LiquidHandlingSettingsModel):
+    """Reusable settings for `StarClient.dispense_mph384()`."""
+
+    dispense_mode: DispenseMode = DispenseMode.FROM_LIQUID_CLASS
+    capacitive_lld: CapacitiveLLD = CapacitiveLLD.OFF
+    liquid_following: bool = False
+    tip_tracking_factor: float = 1.0
+    """Liquid-following movement factor; ``1.0`` (default) is normal tracking."""
+    submerge_depth: float = 2.0
+    fixed_height: float = 5.0
+    mix_cycles: int = 0
+    mix_position: float = 0.0
+    mix_volume: float = 0.0
+    air_transport_retract_dist: float = 5.0
+    use_side_touch: bool = False
+
+
 class MPH96DispenseSettings(_LiquidHandlingSettingsModel):
     """Reusable settings for `StarClient.dispense_mph96()`."""
 

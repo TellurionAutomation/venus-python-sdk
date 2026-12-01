@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 4:30:20 PM
+// Generated at 11/29/2026 2:01:59 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -17,10 +17,12 @@ function tipPool_resetTipCounter( device & Device ) variable {  return (0); }
 function tipPool_setTipCounter( device & Device ) variable {  return (0); }
 function tipPool_showTipCounter( device & Device ) variable {  return (0); }
 function tipPool_showTipCounters( device & Device ) variable {  return (0); }
+function tipPool_startLogging(  ) variable {  return (0); }
+function tipPool_stopLogging(  ) variable {  return (0); }
 } // namespace
 #endif
 
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:30$$checksum=0884afe5$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-29 14:01$$checksum=604d0dfa$$length=083$$

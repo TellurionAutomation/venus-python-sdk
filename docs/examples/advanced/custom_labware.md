@@ -75,7 +75,7 @@ from hamilton_venus import StarClient
 with StarClient() as star:
 	result = star.labware_definition_import_definition(
 		r"C:\Program Files (x86)\HAMILTON\Labware\Corning-Costar\Cos_96_Rd.rck",
-		labware_name="Cos_96_Rd_Imported",  # optional: defaults to the file name
+		labware_file_name="Cos_96_Rd_Imported",  # optional: defaults to the file name from the path
 	)
 	definition = result.return_parameters.definition
 	print(result.return_parameters.models)
@@ -306,7 +306,7 @@ with StarClient() as star:
 | `labware_definition_update_definition(labware_name, labware_definition)` | `CommandResponse` | Update an existing definition |
 | `labware_definition_delete_definition(labware_name)` | `CommandResponse` | Remove a definition |
 | `labware_definition_get_definitions(filter=None)` | `LabwareDefinitionDefinitionsResponse` | List definition names grouped by labware type (`.return_parameters.labware`), optionally filtered by type |
-| `labware_definition_get_definition(labware_name)` | `LabwareDefinitionSingleResponse` | Get a single definition by name |
+| `labware_definition_get_definition(labware_name)` | `LabwareDefinitionResponse` | Get a single definition by name (`.return_parameters.definition` only) |
 | `labware_definition_get_params_from_id(labware_name)` | `LabwareDefinitionSingleResponse` | Get definition for a labware instance by ID |
 
 ### Deck File Import

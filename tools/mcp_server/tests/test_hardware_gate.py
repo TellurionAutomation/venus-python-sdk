@@ -117,6 +117,16 @@ def test_close_session_forgets_mode(monkeypatch):
     assert pre("call_sdk_command", {"name": "tip_pickup"}, monkeypatch) == "ask"
 
 
+def test_maintenance_run_asks_but_status_is_free(monkeypatch):
+    assert pre("call_sdk_command", {"name": "venus_maintenance_get_procedures"}, monkeypatch) is None
+    assert pre("call_sdk_command", {"name": "venus_maintenance_run_daily", "kwargs": {}}, monkeypatch) == "ask"
+    assert pre("call_sdk_command", {"name": "venus_maintenance_run_weekly", "kwargs": {}}, monkeypatch) == "ask"
+    # maintenance cannot be simulated, so simulate=true never skips the approval
+    sim = {"name": "venus_maintenance_run_daily", "kwargs": {"simulate": True}}
+    assert pre("call_sdk_command", sim, monkeypatch) == "ask"
+    assert pre("call_sdk_command", {"name": "venus_maintenance_get_procedures", "kwargs": {}}, monkeypatch) is None
+
+
 def test_standalone_device_asks_in_simulated_session_unless_simulated(monkeypatch):
     post("start_session", {"simulate": True}, monkeypatch)
     assert pre("call_sdk_command", {"name": "tilt_module_move_to_position", "kwargs": {}}, monkeypatch) == "ask"

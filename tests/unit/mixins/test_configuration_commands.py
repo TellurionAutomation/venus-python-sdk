@@ -272,3 +272,67 @@ class TestConfigurationCommands:
         assert result.return_parameters.waste_locations[0]["1"].is_mph384_waste is True
         assert result.return_parameters.waste_locations[0]["1"].is_mag_pip_waste is False
         assert result.return_parameters.waste_locations[0]["2"].is_mag_pip_waste is True
+
+
+class TestTadmMode:
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            ({"channel": "1mL Channel", "enabled": False}, "OFF"),
+            ({"channel": "1mL Channel", "enabled": True, "mode": "recording", "upload": "none"}, "RECORDING"),
+            ({"channel": "MPH96", "enabled": True, "mode": "monitoring", "upload": "all curves"}, "MONITORING"),
+        ],
+    )
+    def test_instrument_get_tadm_mode(self, config, mock_async_star_class, params, expected):
+        from hamilton_venus.models import TadmChannelType
+
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(return_status="Success", return_code=0, return_parameters=params),
+        )
+        with StarClient(config) as client:
+            result = client.instrument_get_tadm_mode(TadmChannelType.MPH96)
+
+        kwargs = star.venus.send_command.call_args.kwargs
+        assert kwargs["action_name"] == "status.getTADMMode"
+        assert kwargs["parameters"] == {"channelType": 2}
+        assert result.tadm_mode.name == expected
+        assert result.return_parameters.enabled is params["enabled"]
+
+
+class TestSetTadmMode:
+    def _client(self, config, cls, connected):
+        star = cls.return_value
+        star.status_is_connected = AsyncMock(return_value=connected)
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"channel": "5mL Channel", "enabled": True, "mode": "monitoring", "upload": "none"},
+            ),
+        )
+        return star
+
+    def test_sends_only_given_settings(self, config, mock_async_star_class):
+        from hamilton_venus.models import TadmChannelType, TadmRecordMode, TadmUploadMode
+
+        star = self._client(config, mock_async_star_class, connected=False)
+        with StarClient(config) as client:
+            result = client.instrument_set_tadm_mode(
+                True, TadmChannelType.CHANNEL_5ML, TadmRecordMode.MONITORING, TadmUploadMode.NONE
+            )
+            client.instrument_set_tadm_mode(False)
+
+        calls = star.venus.send_command.call_args_list
+        assert calls[0].kwargs["action_name"] == "status.setTADMMode"
+        assert calls[0].kwargs["parameters"] == {"channelType": 1, "enabled": True, "mode": 1, "upload": 0}
+        assert calls[1].kwargs["parameters"] == {"channelType": 0, "enabled": False}
+        assert result.tadm_mode.name == "MONITORING"
+
+    def test_refused_when_connected(self, config, mock_async_star_class):
+        from hamilton_venus.exceptions import VenusError
+
+        star = self._client(config, mock_async_star_class, connected=True)
+        with StarClient(config) as client, pytest.raises(VenusError, match="before the instrument is connected"):
+            client.instrument_set_tadm_mode(True)
+        star.venus.send_command.assert_not_called()

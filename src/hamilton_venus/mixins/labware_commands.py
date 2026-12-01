@@ -9,6 +9,7 @@ from hamilton_venus.models import (
     LabwareDefinition,
     LabwareDefinitionDefinitionsResponse,
     LabwareDefinitionParameters,
+    LabwareDefinitionResponse,
     LabwareDefinitionSingleResponse,
     LabwareDefinitionTypesResponse,
     LabwareFilterParameters,
@@ -61,7 +62,7 @@ class LabwareCommandsMixin:
         )
         return self._parse_response(LabwareDefinitionDefinitionsResponse, response)
 
-    def labware_get_definition(self, labware_name: str) -> LabwareDefinitionSingleResponse:
+    def labware_get_definition(self, labware_name: str) -> LabwareDefinitionResponse:
         """Return the definition for the specified labware type."""
         parameters = LabwareNameParameters(labware_definition=labware_name)
         response = self._run(
@@ -71,7 +72,7 @@ class LabwareCommandsMixin:
                 parameters=parameters.model_dump(by_alias=True),
             )
         )
-        return self._parse_response(LabwareDefinitionSingleResponse, response)
+        return self._parse_response(LabwareDefinitionResponse, response)
 
     def labware_add_definition(
         self,

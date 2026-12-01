@@ -63,6 +63,10 @@ _CHILD_SCRIPT = Path(__file__).with_name("child_bootstrap.py")
 _FINISHED = {"completed", "failed", "stopped"}
 
 
+# A session on a VENUS PC other than this one can't run under its own name: VENUS shows the
+# installed executor. Only one SDK session can run per VENUS, so that run is this script's.
+_INSTALLED_EXECUTOR = "venus_sdk_executor"
+
 class RunError(RuntimeError):
     """A request the run manager refuses, with a message meant for the caller."""
 
@@ -520,7 +524,7 @@ class RunManager:
                 guid = str(data.get("runGuid") or "").replace("-", "")
                 method = re.split(r"[\\/]", str(data.get("methodName") or ""))[-1]
                 method_stem = method.rsplit(".", 1)[0].lower() if method else ""
-                if guid and (not method_stem or method_stem == wanted):
+                if guid and (not method_stem or method_stem in (wanted, _INSTALLED_EXECUTOR)):
                     serial = next(
                         (
                             str(item["instrumentSerialNumber"])
@@ -645,7 +649,7 @@ class RunManager:
         guid = str(data.get("runGuid") or "").replace("-", "")
         method = re.split(r"[\\/]", str(data.get("methodName") or ""))[-1].rsplit(".", 1)[0].lower()
         ours = (run.venus_run_guid and guid == run.venus_run_guid) or (
-            not run.venus_run_guid and method == Path(run.script).stem.lower()
+            not run.venus_run_guid and method in (Path(run.script).stem.lower(), _INSTALLED_EXECUTOR)
         )
         if not ours:
             return

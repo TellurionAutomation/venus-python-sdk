@@ -137,7 +137,7 @@
   },
   "firmware_command": {
    "label": "Send Firmware Command",
-   "group": "Advanced",
+   "group": "Instrument",
    "description": "Send a raw firmware command to the instrument (advanced/low-level). Requires the safety bypass token.",
    "params": {
     "command": {
@@ -153,7 +153,8 @@
      "order": 2,
      "help": "Type 'OVERRIDE_SAFETY_CHECKS' to confirm you want to bypass safety checks."
     }
-   }
+   },
+   "subgroup": "Firmware"
   },
   "hit_picking": {
    "label": "Hit Picking",
@@ -206,6 +207,18 @@
      "profile_source": "define_dispense_settings"
     }
    }
+  },
+  "list_simulatable_errors": {
+   "group": "Advanced",
+   "subgroup": "Error Simulation"
+  },
+  "list_simulatable_modules": {
+   "group": "Advanced",
+   "subgroup": "Error Simulation"
+  },
+  "list_simulatable_steps": {
+   "group": "Advanced",
+   "subgroup": "Error Simulation"
   },
   "pool_samples": {
    "label": "Pool Samples",
@@ -276,6 +289,10 @@
      "profile_source": "define_dispense_settings"
     }
    }
+  },
+  "pop_command_warnings": {
+   "group": "Advanced",
+   "description": "Warnings the SDK's checks raised before commands since the last call, for example a tip too short for the labware it pipetted in, so the channel itself went inside the container (contamination risk). They are also logged and written to the run log. Returns them oldest first and clears the list."
   },
   "replicate_samples": {
    "label": "Replicate Samples",

@@ -879,3 +879,34 @@ class TestLoadConfig:
 
         with pytest.raises(ValueError, match=expected_message):
             load_config(toml)
+
+
+class TestResolveBaseUrl:
+    @pytest.mark.parametrize(
+        ("address", "expected"),
+        [
+            ("192.168.86.35", "http://192.168.86.35:42400"),
+            ("venus-pc-07:42401", "http://venus-pc-07:42401"),
+            ("localhost", "http://localhost:42400"),
+            ("https://venus.lab", "https://venus.lab:42400"),
+            ("http://192.168.86.35:42400/", "http://192.168.86.35:42400"),
+            (" 10.0.0.5 ", "http://10.0.0.5:42400"),
+        ],
+    )
+    def test_short_addresses_become_full_urls(self, address, expected):
+        from hamilton_venus.config import resolve_base_url
+
+        assert resolve_base_url(address) == expected
+
+    def test_a_bad_scheme_is_refused(self):
+        from hamilton_venus.config import resolve_base_url
+
+        with pytest.raises(ValueError, match="scheme"):
+            resolve_base_url("ftp://venus")
+
+    def test_none_keeps_the_config(self):
+        from hamilton_venus.config import SdkConfig, with_base_url
+
+        config = SdkConfig(base_url="http://other:1")
+        assert with_base_url(config, None) is config
+        assert with_base_url(config, "10.0.0.5").base_url == "http://10.0.0.5:42400"

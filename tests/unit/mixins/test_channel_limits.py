@@ -158,14 +158,14 @@ class TestOptionalHardwareGuard:
                 client,
                 Autoload=True,
                 LeftArm={"MPH96": {"total": 96}, "gripper": {"type": "iSWAP"}},
-                RightArm={},
+                RightArm={"MPH384": True},
             )
-        assert client._feature_support == {"mph96": True, "autoload": True, "gripper": True}
+        assert client._feature_support == {"mph96": True, "mph384": True, "autoload": True, "gripper": True}
 
     def test_missing_hardware_is_flagged_unavailable(self, config, mock_async_star_class):
         with StarClient(config) as client:
             self._configure(client, Autoload=False, LeftArm={"MPH96": None, "gripper": {}}, RightArm={})
-        assert client._feature_support == {"mph96": False, "autoload": False, "gripper": False}
+        assert client._feature_support == {"mph96": False, "mph384": False, "autoload": False, "gripper": False}
 
     @pytest.mark.parametrize(
         ("action_name", "label"),

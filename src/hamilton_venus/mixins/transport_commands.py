@@ -32,6 +32,7 @@ from hamilton_venus.models import (
     TransportReturnPlateParameters,
     TransportToWasteParameters,
 )
+from hamilton_venus.models.command_types import CheckPresence
 from hamilton_venus.models.enums import CMOrientation, GripInverse, InstrumentType, PlaceRotation
 
 if TYPE_CHECKING:
@@ -143,7 +144,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         offset_grip: float | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         eject_grip: bool | None = None,
     ) -> CommandResponse:
         """Transport a plate to a carrier site using the CO-RE gripper."""
@@ -209,7 +210,7 @@ class TransportCommandsMixin:
         mode: str = "return",
         carrier: str | None = None,
         site: str | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         grip_z_speed: float | None = None,
         x_acceleration: int | None = None,
         press_distance: float | None = None,
@@ -249,7 +250,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         offset_grip: float | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         eject_grip: bool | None = None,
     ) -> CommandResponse:
         """Transport a plate to the waste position."""
@@ -294,7 +295,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         eject_grip: bool | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
     ) -> TransportPresentAndScanResponse:
         """Transport labware to a scan position and return barcode (STAR only)."""
         self._reject_on_vantage("core_present_and_scan")
@@ -334,7 +335,7 @@ class TransportCommandsMixin:
         tool_id: int | None = None,
         front_channel: int | None = None,
         grip_force: int | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         x_acceleration: int | None = None,
@@ -380,7 +381,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         offset_grip: float | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         eject_grip: bool | None = None,
     ) -> CommandResponse:
         """Transport a plate to a carrier site using the 5 mL CO-RE gripper."""
@@ -446,7 +447,7 @@ class TransportCommandsMixin:
         mode: str = "return",
         carrier: str | None = None,
         site: str | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         grip_z_speed: float | None = None,
         x_acceleration: int | None = None,
         press_distance: float | None = None,
@@ -486,7 +487,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         offset_grip: float | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         eject_grip: bool | None = None,
     ) -> CommandResponse:
         """Transport a plate to the waste position using the 5 mL gripper."""
@@ -531,7 +532,7 @@ class TransportCommandsMixin:
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         eject_grip: bool | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
     ) -> TransportPresentAndScanResponse:
         """Transport labware to a scan position and return barcode using the 5 mL gripper."""
         self._validate_not_tilted(labware_name)
@@ -570,7 +571,7 @@ class TransportCommandsMixin:
         tool_id: int | None = None,
         front_channel: int | None = None,
         grip_force: int | None = None,
-        check_presence: dict[str, bool] | None = None,
+        check_presence: CheckPresence | None = None,
         grip_close_speed: float | None = None,
         grip_z_speed: float | None = None,
         x_acceleration: int | None = None,

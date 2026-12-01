@@ -269,7 +269,10 @@ def summarize_run(log: dict[str, Any], line_timeline: list[Any] | None = None) -
             # MPH96 head has no per-channel selection -- a full pickup is
             # always all 96, and a partial pickup's count is columns/rows of
             # tips on a standard 96-well (8x12) grid, not a literal channel list.
-            if "mph96" in action_lower:
+            if "mph384" in action_lower:
+                # The 384 head has no partial pickup: always the full 384.
+                n = 384
+            elif "mph96" in action_lower:
                 if "partial" in action_lower:
                     mode = ctx["parameters"].get("mode")
                     count = ctx["parameters"].get("count") or 0
@@ -298,11 +301,12 @@ def summarize_run(log: dict[str, Any], line_timeline: list[Any] | None = None) -
         # aspirate instead names one labware directly with a single "volume"
         # applied across the whole head (or the mphSelection subset, when set).
         if "aspirate" in action_lower:
-            if "mph96" in action_lower:
+            if "mph96" in action_lower or "mph384" in action_lower:
                 labware = ctx["parameters"].get("labwareName")
                 if isinstance(labware, str) and labware in reservoir_ids:
                     mph_selection = ctx["parameters"].get("mphSelection")
-                    channels_used = len(mph_selection) if isinstance(mph_selection, list) else 96
+                    head_tips = 384 if "mph384" in action_lower else 96
+                    channels_used = len(mph_selection) if isinstance(mph_selection, list) else head_tips
                     try:
                         volume = float(ctx["parameters"].get("volume") or 0.0)
                     except (TypeError, ValueError):

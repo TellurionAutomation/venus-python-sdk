@@ -6,7 +6,7 @@ import logging
 import os
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -56,6 +56,33 @@ def _validate_http_url(url: str, *, field_name: str) -> str:
     if not parsed.hostname:
         raise ValueError(f"Invalid {field_name} {normalized!r}: missing hostname.")
     return normalized
+
+
+_DEFAULT_WEB_API_PORT = 42400
+
+
+def resolve_base_url(address: str) -> str:
+    """The VENUS Web API URL for a short address.
+
+    Accepts a full URL (``http://192.168.86.35:42400``) or just a host or ``host:port``
+    (``192.168.86.35``, ``venus-pc-07:42400``, ``localhost``): the scheme defaults to ``http``
+    and the port to 42400.
+    """
+    text = address.strip()
+    if "://" not in text:
+        text = f"http://{text}"
+    parsed = urlparse(text)
+    if parsed.hostname and parsed.port is None:
+        host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+        text = f"{parsed.scheme}://{host}:{_DEFAULT_WEB_API_PORT}{parsed.path}"
+    return _validate_http_url(text, field_name="base_url")
+
+
+def with_base_url(config: SdkConfig, base_url: str | None) -> SdkConfig:
+    """*config* pointed at *base_url* (see :func:`resolve_base_url`); unchanged when it is None."""
+    if base_url is None:
+        return config
+    return replace(config, base_url=resolve_base_url(base_url))
 
 
 def _get_env_string(name: str) -> str | None:
@@ -280,6 +307,9 @@ class MethodConfig:
     """Configuration for method loading and execution."""
 
     parent_window_handle: int = _DEFAULT_PARENT_WINDOW_HANDLE
+    # Names the method VENUS shows for a VENUS on this PC. A VENUS on another PC (base_url
+    # not loopback) gets the executor as installed: this client can't copy it there, so
+    # VENUS shows VENUS_SDK_Executor whatever this is set to.
     method_display_name: str = ""
     # When True, the VENUS method skips its per-command status messages on the
     # "communication" run-message channel ("Command Received", "Pickup tips...",

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, TypeVar
 from hamilton_venus.models import (
     CommandResponse,
     SetTipCounterParameters,
+    ShowTipCounterResponse,
     ShowTipCountersParameters,
     ShowTipCountersResponse,
     TipPoolAvailableTipsResponse,
@@ -157,8 +158,12 @@ class TipPoolCommandsMixin:
             )
         )
 
-    def tip_pool_show_tip_counter(self, tip_pool: str) -> CommandResponse:
+    def tip_pool_show_tip_counter(self, tip_pool: str) -> ShowTipCounterResponse:
         """Show the tip counter dialog for the specified tip pool.
+
+        ``return_parameters.cancel_selected`` is ``True`` when the dialog was
+        closed with Cancel. The command still succeeds then, so check it before
+        picking up tips. After a Cancel, ``available_tips`` is empty.
 
         This blocks on user interaction with the dialog, so like every tip pool
         command it runs with the command timeout disabled.
@@ -175,17 +180,22 @@ class TipPoolCommandsMixin:
         none of those open a dialog.
         """
         parameters = TipPoolParameters(tip_pool=tip_pool)
-        return self._run_untimed(
+        response = self._run_untimed(
             self._connected_instrument.venus.send_command(
                 category="System",
                 action_name="tipPool.showTipCounter",
                 parameters=parameters.model_dump(by_alias=True),
             )
         )
+        return self._parse_response(ShowTipCounterResponse, response)
 
     def tip_pool_show_tip_counters(self, tip_pools: list[str] | None = None) -> ShowTipCountersResponse:
         """Show the tip counter dialog for the specified tip pools, or every tip
         pool if *tip_pools* is omitted.
+
+        ``return_parameters.cancel_selected`` is ``True`` when the dialog was
+        closed with Cancel. The command still succeeds then, so check it before
+        picking up tips. After a Cancel, ``tip_counters`` is an empty list.
 
         This blocks on user interaction with the dialog, so like every tip pool
         command it runs with the command timeout disabled.
@@ -207,3 +217,26 @@ class TipPoolCommandsMixin:
         )
         return self._parse_response(ShowTipCountersResponse, response)
 
+    def tip_pool_start_logging(self) -> CommandResponse:
+        """Start logging the tip counter library (optional diagnostics).
+
+        Opens a ``TipCounterLog_<unique id>`` file in the VENUS log files folder
+        on the instrument PC and records what the tip counter library does until
+        ``tip_pool_stop_logging`` is called. Logging is off by default and needs
+        no tip pool; use it to help diagnose tip counter or tip pickup problems.
+        """
+        return self._run_untimed(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="tipPool.startLogging",
+            )
+        )
+
+    def tip_pool_stop_logging(self) -> CommandResponse:
+        """Stop the tip counter library logging started by ``tip_pool_start_logging``."""
+        return self._run_untimed(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="tipPool.stopLogging",
+            )
+        )

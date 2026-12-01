@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from backend import flow, params as params_mod, variables as variables_mod
-from backend.command_catalog import STUDIO_CONNECT
+from backend.command_catalog import CONTROL_KIND, STUDIO_CONNECT
 from backend.mcp_bridge import BridgeError
 
 MODES = ("all", "only", "from", "to", "range")
@@ -30,6 +30,20 @@ _MAX_RESPONSE_CHARS = 20_000
 
 class RunError(Exception):
     """The run cannot start (bad selection, nothing to run, already running)."""
+
+
+class SessionRequired(RunError):
+    """The selected cards need an open session and none is open."""
+
+
+def step_needs_session(step: dict[str, Any], find_command: Callable[[str], dict[str, Any] | None]) -> bool:
+    """Whether a card needs an open session: not a flow-control card, not a session-free command
+    (VENUS maintenance)."""
+    name = step.get("command", "")
+    if name in CONTROL_KIND:
+        return False
+    command = find_command(name)
+    return not (command and command.get("session_free"))
 
 
 def select_steps(steps: list[dict[str, Any]], mode: str, start_id: str | None = None, end_id: str | None = None) -> list[dict[str, Any]]:
@@ -112,6 +126,7 @@ class FlowRunner:
         self._answer_value: str | None = None
         self._stop = False
         self._held = False  # the running card is held on the spoke after an instrument error
+        self._session_free_running = False  # the running card is a session-free command (VENUS maintenance)
         self.state = "idle"  # idle | running | paused | stopped | done | error
         self.message: str | None = None  # why the last run ended in error
         self.run_id: str | None = None
@@ -134,6 +149,7 @@ class FlowRunner:
         overrides: dict[str, Any] | None = None,
         subflows: list[dict[str, Any]] | None = None,
         main: list[dict[str, Any]] | None = None,
+        session_open: bool = True,
     ) -> str:
         with self._lock:
             if self.active:
@@ -149,6 +165,8 @@ class FlowRunner:
             picked = [s for s in flow.flat(steps) if (included is None or s["id"] in included) and s.get("enabled", True)]
             if not picked:
                 raise RunError("Nothing to run: every selected card is skipped")
+            if not session_open and any(step_needs_session(s, self._find_command) for s in picked):
+                raise SessionRequired("Start a session first.")
             problems = validate(steps, values, included, self._find_command, flow.names_elsewhere(main, subflows))
             if problems:
                 raise RunError(f"{len(problems)} problem(s) stop this run. {problems[0][1]}")
@@ -186,6 +204,12 @@ class FlowRunner:
                     self._bridge.release_hold("Stopped from SDK Studio")
                 except BridgeError:
                     pass  # the hold may have been released or retried meanwhile
+            if self._session_free_running:
+                # No session to stop: abort the maintenance method in VENUS, which ends the waiting card.
+                try:
+                    self._bridge.venus_abort()
+                except BridgeError:
+                    pass  # it may just have finished
 
     def answer(self, value: str | None) -> None:
         """The person's reply to a Prompt card (None = cancel, which stops the run)."""
@@ -269,17 +293,25 @@ class FlowRunner:
             if step["command"] == STUDIO_CONNECT:
                 result = self._bridge.connect_instrument(initialize=params.get("initialize", True))
             else:
-                fitted = params_mod.coerce_references(step.get("params", {}), params, self._find_command(step["command"]))
-                result = self._bridge.run_command(step["command"], fitted, on_held=held)
+                command = self._find_command(step["command"])
+                fitted = params_mod.coerce_references(step.get("params", {}), params, command)
+                free = bool(command and command.get("session_free"))
+                self._session_free_running = free
+                if free:
+                    result = self._bridge.run_command(step["command"], fitted, on_held=held, session_free=True)
+                else:
+                    result = self._bridge.run_command(step["command"], fitted, on_held=held)
         except BridgeError as exc:
             message = str(exc)
         except Exception as exc:  # noqa: BLE001
             message = f"{type(exc).__name__}: {exc}"
         else:
             self._held = False
+            self._session_free_running = False
             self._event({"id": step_id, "status": "success", "response": _summarize(result), "duration_ms": int((time.monotonic() - started) * 1000)})
             return result
         self._held = False
+        self._session_free_running = False
         self._event({"id": step_id, "status": "error", "message": message, "duration_ms": int((time.monotonic() - started) * 1000)})
         raise flow.StepFailed(step_id, message)
 

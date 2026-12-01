@@ -21,8 +21,10 @@ import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from backend import deckwatch
 from backend.config import BackendConfig, load_backend_config
 from backend.consumables_store import ConsumablesStore
+from backend.script_args import ArgumentError, argv_for_run, detect_arguments
 from backend.script_runner import ScriptRunner
 from backend.settings_store import SettingsStore
 from backend.shortcuts_store import ShortcutsStore, ShortcutsStoreError
@@ -109,10 +111,17 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     async def send_settings() -> None:
         await websocket.send_json({"type": "settings", **settings_store.get_settings()})
 
+    async def send_deckwatch() -> None:
+        # The probe asks VENUS, which can take a few seconds when it is not running: it must not delay the page.
+        available = await asyncio.to_thread(deckwatch.is_available, refresh=True)
+        await _safe_send({"type": "deckwatch", "available": available})
+
+    deckwatch_task: asyncio.Task | None = None
     try:
         await send_tree()
         await send_consumables_config()
         await send_settings()
+        deckwatch_task = asyncio.create_task(send_deckwatch())
         # "idle", or the current/last run replayed -- this connection may be a
         # relaunched window reattaching to a run that's still going.
         await runner.attach(_safe_send)
@@ -164,13 +173,21 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "name": shortcut.name,
                         "source": source,
                         **sync_status,
+                        **detect_arguments(source),
                     })
                 elif isinstance(message, RunShortcut):
                     if runner.is_running():
                         await websocket.send_json({"type": "error", "message": "A script is already running."})
                     else:
                         script_path = store.get_script_copy_path(message.shortcut_id)
-                        asyncio.create_task(runner.run(script_path, message.simulate, message.shortcut_id))
+                        try:
+                            argv = argv_for_run(
+                                store.read_script(message.shortcut_id), message.arguments, message.extra_arguments
+                            )
+                        except ArgumentError as exc:
+                            await websocket.send_json({"type": "error", "message": str(exc)})
+                            continue
+                        asyncio.create_task(runner.run(script_path, message.simulate, message.shortcut_id, argv))
                 elif isinstance(message, Pause):
                     await runner.request_pause()
                 elif isinstance(message, Resume):
@@ -207,5 +224,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        if deckwatch_task is not None:
+            deckwatch_task.cancel()
         if runner.detach(_safe_send):
             runner.fail_pending_run_control()

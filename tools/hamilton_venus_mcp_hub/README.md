@@ -569,7 +569,7 @@ aspirate runs again and the loop carries on.
 the instrument PC -- through a spoke this is already invisible over the network, and going
 through the hub adds nothing: `call_tool_on(spoke_id, "call_sdk_command", {"name":
 "tip_pool_show_tip_counter", ...})` just blocks until a person at that instrument closes the
-dialog, then returns its result. Treat a long-blocked call to either as normal, not a dead
+dialog, then returns its result (`cancelSelected` is `true` if they selected Cancel). Treat a long-blocked call to either as normal, not a dead
 spoke. For programmatic tip-counter reads/changes (from an agent, a hub-driven script, or
 anything else automated), call `tip_pool_get_tip_counter(s)` / `tip_pool_initialize_tip_counter`
 / `tip_pool_reset_tip_counter` / `tip_pool_set_tip_counter` instead -- see the spoke README's

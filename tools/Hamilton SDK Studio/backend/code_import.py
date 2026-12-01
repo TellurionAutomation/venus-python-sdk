@@ -62,6 +62,8 @@ def _param_order(command: str) -> list[str]:
 
 
 def _step(command: str, params: dict[str, Any], children: list[dict[str, Any]] | None = None, else_children: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    if command == "instrument_connect":  # the palette has one Connect Instrument card: Session > Connect Instrument
+        command = "studio_connect_instrument"
     card: dict[str, Any] = {"id": "s" + uuid.uuid4().hex[:10], "kind": "command", "command": command, "params": params, "enabled": True}
     if children is not None:
         card["children"] = children
@@ -74,7 +76,7 @@ class _Importer:
     def __init__(self) -> None:
         self.names = _safe_namespace()
         self.commands = _known_commands()
-        self.client_vars: set[str] = {"star", "hhc", "odtc", "tec", "tilt", "media_fill"}
+        self.client_vars: set[str] = {"star", "hhc", "odtc", "tec", "tilt", "media_fill", "star_cap"}
         self.constants: dict[str, Any] = {}  # script constant -> typed value (becomes a variable)
         self.models: dict[str, Any] = {}  # script variable holding a settings object -> its dict
         self.warnings: list[str] = []

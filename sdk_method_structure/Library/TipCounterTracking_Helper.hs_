@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 4:35:24 PM
+// Generated at 11/29/2026 2:02:54 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -28,10 +28,12 @@ function PerformMultiLayerDefragmentation( device & ML_STAR, variable i_strTipCo
 function PerformTransportForCleanUp_ATML( device & ML_STAR, sequence & i_seqTipSupportPosition, variable i_blnPickupColumnWise ) variable {  return (0); }
 function PerformTransportForLowerLayer_ATML( device & ML_STAR, variable i_strTipCounter, variable i_intNumberOfRequiredColsRows, variable i_blnPickupColumnWise, variable i_blnTransportForCleanupRequired ) variable {  return (0); }
 function PerformTransport_ATML( device & ML_STAR, variable i_strTipCounter, variable i_strChannelPattern ) variable {  return (0); }
+function ResetTipCounterEvent(  ) void { }
 function ResetTipCounter_ATML( device & Device, variable i_strTipCounter ) void { }
-function ShowTipCounter_ATML( device & ML_STAR, variable i_strTipCounter, sequence & o_seqPositions ) void { }
-function ShowTipCounters_ATML( device & ML_STAR, variable & i_arrTipCounter[], sequence & o_arrPositions[] ) void { }
+function ShowTipCounter_ATML( device & ML_STAR, variable i_strTipCounter, sequence & o_seqPositions ) variable {  return (0); }
+function ShowTipCounters_ATML( device & ML_STAR, variable & i_arrTipCounter[], sequence & o_arrPositions[] ) variable {  return (0); }
 function StartLogging_ATML(  ) void { }
+function StopLogging_ATML(  ) void { }
 function TipCounterCheck( device & Device, variable i_strParameterName, variable i_strTipCounter ) void { }
 function UpdateTipCountingTracking( variable i_strTipCounter, sequence i_seqPositions, variable i_intTipType, variable & i_arrDeviceCompatibility[], variable i_intRackType ) void { }
 function UpdateTipSupportTracking( variable i_strLabwareName, sequence i_seqPositions ) void { }
@@ -41,4 +43,4 @@ function UpdateTipSupportTracking( variable i_strLabwareName, sequence i_seqPosi
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:35$$checksum=189fdac8$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-29 14:02$$checksum=fce7f489$$length=083$$

@@ -442,3 +442,122 @@ class TestLiquidClassCommands:
         assert sent_defn["tipTypeId"] == 1
         assert sent_defn["tadmEnabled"] is True
         assert sent_defn["liquidDeviceIds"] == [0, 1]
+
+
+class TestLiquidClassDefinitions:
+    def test_get_liquid_class_definitions_sends_filters(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"count": 1, "definitions": [{"id": "Water"}]},
+            )
+        )
+
+        with StarClient(config) as client:
+            result = client.get_liquid_class_definitions(tip_type=3, is_original=0)
+
+        assert result.return_parameters.count == 1
+        assert result.return_parameters.definitions == [{"id": "Water"}]
+        star.venus.send_command.assert_awaited_once_with(
+            category="System",
+            action_name="liquidClass.getLiquidClassDefinitions",
+            parameters={"tipType": 3, "device": -1, "dispenseMode": -1, "isOriginal": 0, "hasTadmEnabled": -1},
+        )
+
+    def test_without_filters_definitions_are_fetched_in_a_single_request(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success", return_code=0, return_parameters={"count": 0, "definitions": []}
+            )
+        )
+
+        with StarClient(config) as client:
+            client.get_liquid_class_definitions()
+
+        star.venus.send_command.assert_awaited_once()
+        assert star.venus.send_command.await_args.kwargs["parameters"]["device"] == -1
+        assert star.venus.send_command.await_args.kwargs["parameters"]["tipType"] == -1
+
+    def test_delete_liquid_class_sends_the_name_and_returns_what_was_deleted(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"deletedClass": "MyClass", "tadmBandsDeleted": "2"},
+            )
+        )
+
+        with StarClient(config) as client:
+            result = client.delete_liquid_class("MyClass")
+
+        assert result.return_parameters.deleted_class == "MyClass"
+        assert result.return_parameters.tadm_bands_deleted == 2
+        star.venus.send_command.assert_awaited_once_with(
+            category="System",
+            action_name="liquidClass.deleteLiquidClass",
+            parameters={"name": "MyClass"},
+        )
+
+    def test_delete_liquid_class_drops_what_the_session_cached(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success", return_code=0, return_parameters={"deletedClass": "X"}
+            )
+        )
+        library = star.liquid_class_library
+
+        with StarClient(config) as client:
+            client.delete_liquid_class("X")
+
+        library.forget.assert_called_once_with("X")
+
+    def test_import_liquid_class_definitions_returns_the_import_result(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={
+                    "filesProcessed": 2,
+                    "recordsUpdated": 1,
+                    "importedClasses": ["MyClass"],
+                    "skippedOriginals": ["Water"],
+                },
+            )
+        )
+        definitions = [{"id": "MyClass"}, {"id": "Water"}]
+
+        with StarClient(config) as client:
+            result = client.import_liquid_class_definitions(definitions)
+
+        assert result.return_parameters.imported_classes == ["MyClass"]
+        assert result.return_parameters.skipped_originals == ["Water"]
+        star.venus.send_command.assert_awaited_once_with(
+            category="System",
+            action_name="liquidClass.importLiquidClassDefinitions",
+            parameters={"definitions": definitions},
+        )
+
+
+class TestDeleteLiquidClassFailures:
+    def test_a_success_that_names_no_deleted_class_is_an_error(self, config, mock_async_star_class):
+        from hamilton_venus.exceptions import VenusError
+
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"deletedClass": None, "tadmBandsDeleted": None},
+            )
+        )
+
+        with StarClient(config) as client, pytest.raises(VenusError, match="was not deleted"):
+            client.delete_liquid_class("Nope")
+
+        star.liquid_class_library.forget.assert_not_called()

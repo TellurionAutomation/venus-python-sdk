@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from hamilton_venus.exceptions import VenusError
 from hamilton_venus.liquid_class_library import (
     DEVICE_LABELS,
     LiquidClassSearchResult,
@@ -19,8 +20,14 @@ from hamilton_venus.models import (
     GetLiquidClassParameters,
     GetLiquidClassResponse,
     LiquidClassDefinition,
+    LiquidClassDefinitionsParameters,
+    LiquidClassDefinitionsResponse,
+    LiquidClassDeleteParameters,
+    LiquidClassDeleteResponse,
     LiquidClassesParameters,
     LiquidClassesResponse,
+    LiquidClassImportParameters,
+    LiquidClassImportResponse,
     LiquidClassNamesParameters,
     LiquidDevicesResponse,
     LiquidNamesResponse,
@@ -56,12 +63,44 @@ class LiquidClassCommandsMixin:
             )
         )
 
+    def delete_liquid_class(self, name: str) -> LiquidClassDeleteResponse:
+        """Delete a user-defined liquid class, with its TADM bands, from VENUS's database.
+
+        Hamilton's own (original) classes cannot be deleted, and an unknown or empty name deletes
+        nothing: the command fails (:class:`~hamilton_venus.exceptions.VenusCommandFailedError`
+        with VENUS's reason, or :class:`~hamilton_venus.exceptions.VenusError` when VENUS answers
+        success but names no deleted class). The
+        class's exported JSON file is not touched; remove it from the ``Liquid Class`` folder
+        too if it should not be imported again. ``return_parameters.deleted_class`` and
+        ``tadm_bands_deleted`` say what was removed. Works against a VENUS on another PC.
+        Deleting is permanent: there is no undo.
+        """
+        parameters = LiquidClassDeleteParameters(name=name)
+        response = self._run(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="liquidClass.deleteLiquidClass",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        result = LiquidClassDeleteResponse.model_validate(response.model_dump(by_alias=True))
+        if not result.return_parameters.deleted_class:
+            # A VENUS controller that does not turn the converter's error into a failed command
+            # answers success with no class named: nothing was deleted.
+            raise VenusError(
+                f"Liquid class {name!r} was not deleted: VENUS reported no class deleted (the name is empty or "
+                "unknown, or it is one of Hamilton's own classes)."
+            )
+        # What this session read about the class, or the names it listed, is out of date now.
+        self._connected_instrument.liquid_class_library.forget(name)
+        return result
+
     def push_liquid_classes(self, names: list[str]) -> CommandResponse:
         """Push liquid class definitions to the instrument database.
 
-        Not needed before pipetting: custom liquid classes a command uses are pushed
-        automatically the first time a session uses them and whenever their JSON
-        changes. Use this to load a set up front in one call.
+        VENUS imports each one from its JSON in the ``Liquid Class`` folder on the VENUS PC.
+        Not needed before pipetting: every aspirate pushes the liquid classes it uses first.
+        Use this to load a set up front in one call.
         """
         parameters = LiquidClassNamesParameters(names=names)
         response = self._run(
@@ -71,8 +110,57 @@ class LiquidClassCommandsMixin:
                 parameters=parameters.model_dump(by_alias=True),
             )
         )
-        self._connected_instrument.liquid_class_sync.record_pushed(names)
         return response
+
+    def get_liquid_class_definitions(
+        self,
+        *,
+        tip_type: int = -1,
+        device: int = -1,
+        dispense_mode: int = -1,
+        is_original: int = -1,
+        has_tadm_enabled: int = -1,
+    ) -> LiquidClassDefinitionsResponse:
+        """Get the full JSON definitions of the liquid classes matching the filters, in one call.
+
+        The filters are those of :meth:`get_liquid_classes` (-1 = any). The definitions are
+        read from the connected VENUS, so this also works for a VENUS on another PC. VENUS
+        returns the whole set (hundreds of classes) in a few seconds.
+        """
+        parameters = LiquidClassDefinitionsParameters(
+            tip_type=tip_type,
+            device=device,
+            dispense_mode=dispense_mode,
+            is_original=is_original,
+            has_tadm_enabled=has_tadm_enabled,
+        )
+        response = self._run(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="liquidClass.getLiquidClassDefinitions",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        return LiquidClassDefinitionsResponse.model_validate(response.model_dump(by_alias=True))
+
+    def import_liquid_class_definitions(self, definitions: list[dict[str, Any]]) -> LiquidClassImportResponse:
+        """Import liquid class definitions, given as JSON, into the connected VENUS's database.
+
+        Use it to load a whole set at once, including onto a VENUS on another PC, with no JSON
+        files placed there first. Hamilton's own classes are skipped (``skipped_originals``);
+        the result lists what was imported, unchanged, failed or invalid. Follow with
+        :meth:`pull_liquid_classes` to write the imported classes back to their JSON files.
+        """
+        parameters = LiquidClassImportParameters(definitions=definitions)
+        response = self._run(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="liquidClass.importLiquidClassDefinitions",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        result = LiquidClassImportResponse.model_validate(response.model_dump(by_alias=True))
+        return result
 
     def get_liquid_devices(self) -> LiquidDevicesResponse:
         """Get the list of available liquid handling devices."""
@@ -158,6 +246,10 @@ class LiquidClassCommandsMixin:
         Raises ValueError, with the reason, for a device that is not fitted, a tip type that is
         not registered or cannot be used on the device, or a volume above the tip's maximum.
 
+        The classes come from the connected VENUS's database: the first search for a tip type
+        reads each of its classes from VENUS (about 0.2 s a class), later ones reuse them for
+        the rest of the session.
+
         Args:
             liquid: The liquid being transferred (e.g. "Water", "Ethanol 70%", "Serum"); the
                 closest liquid wins when no class is made for it exactly.
@@ -213,14 +305,13 @@ class LiquidClassCommandsMixin:
 
         mode = normalize_dispense_mode(dispense_mode) if dispense_mode is not None else None
         library = self._connected_instrument.liquid_class_library
-        if not library.available:
-            notes.append(f"No local liquid class library at {library.root / library.instrument_folder}.")
+        classes = self._run(library.classes_for_tip(tip.id))
         candidates, rank_notes = rank_candidates(
-            library, liquid=liquid, device=device, tip_type_id=tip.id, dispense_mode=mode,
+            classes, liquid=liquid, device=device, tip_type_id=tip.id, dispense_mode=mode,
             volume=volume, include_custom=include_custom, limit=limit,
         )
         return LiquidClassSearchResult(
-            instrument=library.instrument_folder, device=device, device_label=DEVICE_LABELS[device],
+            instrument=library.instrument, device=device, device_label=DEVICE_LABELS[device],
             tip_type_id=tip.id, tip=tip, dispense_mode=mode, liquid=liquid, volume=volume,
             candidates=candidates, notes=notes + rank_notes,
         )

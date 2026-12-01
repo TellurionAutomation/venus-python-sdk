@@ -52,7 +52,7 @@ generic "server failed to connect."
 The installer's **Set up AI assistants** option does this for you. It installs the
 `hamilton-venus` Claude Code plugin (this server, the Hamilton skills, and an approval
 prompt before real hardware moves) and adds the server to Claude Desktop. See
-[ai-assistants.md](../ai_harness/ai-assistants.md). To register the server by hand instead:
+[ai-assistants.md](../../docs/tools/ai-assistants.md). To register the server by hand instead:
 
 ```powershell
 claude mcp add --transport stdio hamilton-venus -- "C:\Program Files (x86)\HAMILTON\Python\.venv\Scripts\hamilton-venus-mcp.exe"
@@ -142,9 +142,9 @@ instructions text, which the connected agent sees automatically.
 
 Without forms (the hub, scripts, orchestrators), `simulate` is required and an explicit
 `deck_name` / `load_previous_deck` / `blank_deck` is used as given. With no deck choice,
-`start_session` returns `deck_choice_required` and `deck_options`, and `select_deck_layout`
-loads the answer and connects the instrument. `connect_instrument` refuses until a layout is
-chosen. A repeated `start_session` with the same mode and instrument that names a layout
+`start_session` needs no layout (labware, liquid class, tip type and TADM queries work from the
+session alone); `connect_instrument` returns `deck_choice_required` and `deck_options`, and
+`select_deck_layout` loads the answer and connects the instrument. A repeated `start_session` with the same mode and instrument that names a layout
 while one is pending reuses the open session the same way instead of restarting it.
 
 ## Optional: capture the firmware COM trace
@@ -409,7 +409,8 @@ tip-counter-editing dialog **drawn by VENUS on the instrument PC's own screen**.
 no network presence at all -- calling either through this server (directly, or via the hub)
 cannot show it, read it, or click anything in it. What actually happens: the call blocks (tip
 pool commands never time out) until a person physically at the instrument closes the dialog,
-and only then does it return with whatever that person left in the counter. A long-blocked call
+and only then does it return with whatever that person left in the counter. The result's
+`cancelSelected` is `true` if they selected Cancel (the call still succeeds). A long-blocked call
 to one of these two is expected behavior, not a stuck spoke -- there is no way to tell, from
 here, whether anyone is even at the instrument to close it.
 

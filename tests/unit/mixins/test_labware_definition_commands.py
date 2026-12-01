@@ -145,7 +145,7 @@ class TestLabwareDefinitionCommands:
         with StarClient(config) as client:
             result = client.labware_definition_import_definition(
                 labware_path=r"C:\Labware\MyRack.rck",
-                labware_name="MyImportedPlate",
+                labware_file_name="MyImportedPlate",
             )
 
         assert result.success is True
@@ -181,6 +181,20 @@ class TestLabwareDefinitionCommands:
     def test_labware_import_definition_refuses_the_old_labware_type(self, config, mock_async_star_class):
         with StarClient(config) as client, pytest.raises(TypeError, match="no longer takes a labware type"):
             client.labware_definition_import_definition(r"C:\Labware\MyRack.rck", LabwareType.PLATE)
+
+    def test_labware_import_definition_default_file_name(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success", return_code=0, return_parameters={"definition": {"labwareClass": "plate"}}
+            )
+        )
+        with StarClient(config=config) as client:
+            result = client.labware_definition_import_definition(r"C:\Labware\MyRack.rck")
+
+        sent = star.venus.send_command.await_args.kwargs
+        assert "labwareDefinition" not in sent["parameters"]
+        assert result.return_parameters.labware_name == "MyRack"
 
     def test_labware_import_definition_converts_models(self, config, mock_async_star_class, tmp_path, monkeypatch):
         from hamilton_venus.mixins import labware_definition_commands as module

@@ -79,9 +79,20 @@ class GetScript(BaseModel):
 
 
 class RunShortcut(BaseModel):
+    """Start a shortcut's script.
+
+    ``arguments`` is the values chosen in the run-arguments dialog, keyed by the ``dest`` of the
+    argument detected in the script (see script_args.py: a bool for a flag, text otherwise);
+    ``extra_arguments`` is the free-form "other arguments" box. The backend builds the script's
+    command line from them against the script it is about to run, so a script with no arguments
+    needs neither.
+    """
+
     type: Literal["run_shortcut"] = "run_shortcut"
     shortcut_id: str
     simulate: bool
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    extra_arguments: str = ""
 
 
 class Pause(BaseModel):
@@ -263,7 +274,10 @@ def parse_client_message(raw: dict[str, Any]) -> ClientMessage:
 # --------------------------------------------------------------------------
 
 # {"type": "shortcuts_tree", "folders": [...], "shortcuts": [...]}
-# {"type": "script_loaded", "shortcut_id", "name", "source"}
+# {"type": "script_loaded", "shortcut_id", "name", "source", "is_stale", "source_missing", "arguments": [...], "uses_argv": bool}
+#   -- "arguments" are the command-line arguments detected in the script (see script_args.py's
+#   detect_arguments; [] when it takes none) and "uses_argv" is true when the script reads
+#   arguments at all, so the Run button can ask for them first.
 # {"type": "run_state", "state": "idle"|"running"|"pausing"|"paused"|"stopped"|"completed"|"error", "run_id"?, "log_file"?, "detail"?}
 # {"type": "instrument_serial", "serial": str, "simulated": bool}
 #   -- sent once per connected client, right after script_runner.py's bootstrap _report_serial_number
@@ -272,6 +286,9 @@ def parse_client_message(raw: dict[str, Any]) -> ClientMessage:
 #   instrument serial ("0000"/"0"/""), which is reported regardless of this run's Simulate toggle
 #   state -- it reflects which INSTRUMENT answered (VENUS's system-wide simulation setting), not
 #   this run's own simulate flag. Never sent if the script never connects, or the probe itself fails.
+# {"type": "deckwatch", "available": bool}
+#   -- whether DeckWatch is enabled in VENUS with at least one camera; the Live view button shows only then.
+#      Pushed after "settings" once the (possibly slow) probe has answered.
 # {"type": "script_line", "line": int}
 # {"type": "log", "source": "script", "level", "text", "timestamp"}
 # {"type": "error", "message": str}
@@ -328,6 +345,12 @@ def parse_client_message(raw: dict[str, Any]) -> ClientMessage:
 #   call's scan_positions (see script_runner.py's _patch_autoload_scan_tracking/
 #   _patch_labware_site_tracking) -- never set for a tube rack (each of its own wells has its own
 #   barcode instead, carried per-transfer on sample_event's "source_barcode" below).
+# {"type": "sample_step", "step_id", "operation", "timestamp", "success", "error", "labware": {name:
+#  layout + barcode}, "positions": [per channel: place, volumes, detected level/volume, liquid class,
+#  settings], "definitions": {liquid class: definition}}
+#   -- one per aspirate/dispense command, for every labware it touched; the transfer popup's details.
+#   sample_event refers to it by "step_id" (and a dispense to its aspirate by "source_step_id"). See
+#   hamilton_workflow_framework.run_log.transfer_steps.
 # {"type": "sample_event", "labware", "well", "operation": "aspirate"|"dispense", "channel":
 #  int|"MPH"|str, "volume", "current_volume_ul", "success": bool, "error": str|None,
 #  "source_labware": str|None, "source_well": str|None, "source_key": int|None,

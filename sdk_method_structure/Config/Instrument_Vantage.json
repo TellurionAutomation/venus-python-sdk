@@ -363,6 +363,69 @@
     "requireDevice": true,
     "controller": "VantageController.smt"
   },
+  "mph384.aspirate": {
+    "nameSpace": "MPH384Controller",
+    "description": "Aspirates liquid using the 384-channel MPH head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.detectLiquidLevel": {
+    "nameSpace": "MPH384Controller",
+    "description": "Detects the liquid level using the 384-channel MPH head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.dispense": {
+    "nameSpace": "MPH384Controller",
+    "description": "Dispenses liquid using the 384-channel MPH head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.getStatus": {
+    "nameSpace": "MPH384Controller",
+    "description": "Returns the current position and tip status of the MPH384 head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.moveAxis": {
+    "nameSpace": "MPH384Controller",
+    "description": "Moves the MPH384 head along a specified axis.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.parkBack": {
+    "nameSpace": "MPH384Controller",
+    "description": "Parks the MPH384 head in the back position.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.parkFront": {
+    "nameSpace": "MPH384Controller",
+    "description": "Parks the MPH384 head in the front position.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.tipEject": {
+    "nameSpace": "MPH384Controller",
+    "description": "Ejects tips from the MPH384 head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
+  "mph384.tipPickup": {
+    "nameSpace": "MPH384Controller",
+    "description": "Picks up a full set of tips using the MPH384 head.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "MPH384Controller.smt"
+  },
   "mph96.aspirate": {
     "nameSpace": "MPH96Controller",
     "description": "Aspirates liquid using the 96-channel MPH head.",
@@ -482,6 +545,13 @@
     "requireDevice": false,
     "controller": "InstrumentController.smt"
   },
+  "status.getTADMMode": {
+    "nameSpace": "Instrument",
+    "description": "Returns the TADM mode (off, recording or monitoring) and upload setting for a channel type (0 = 1 mL, 1 = 5 mL, 2 = MPH96). Works without a connected instrument.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "InstrumentController.smt"
+  },
   "status.init": {
     "nameSpace": "VantageController",
     "description": "Initializes the instrument.",
@@ -499,6 +569,13 @@
   "status.isIdle": {
     "nameSpace": "Instrument",
     "description": "Checks whether the instrument is idle.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "InstrumentController.smt"
+  },
+  "status.setTADMMode": {
+    "nameSpace": "Instrument",
+    "description": "Sets the TADM mode for a channel type (0 = 1 mL, 1 = 5 mL, 2 = MPH96): enabled (required), mode (0 = recording, 1 = monitoring) and upload (0 = none, 1 = error curves only, 2 = all curves); mode and upload keep their current setting when omitted. Cannot be called while connected to an instrument: call it before connecting.",
     "enabled": true,
     "requireDevice": false,
     "controller": "InstrumentController.smt"

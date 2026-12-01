@@ -7,13 +7,13 @@ description: Choosing and tuning Hamilton VENUS liquid classes and pipetting set
 
 The full guide is [reference/hamilton-liquid-handling-optimization-guide.md](reference/hamilton-liquid-handling-optimization-guide.md). It is the **decision heuristics** layer. Its companion references live in this repo:
 
-- `docs/liquid_class_schema/JSON_Liquid-Class-Model_sdk.md`: liquid class JSON structure and field meanings
-- `docs/liquid_class_schema/JSON_Liquid-Class-Reference-Values.md`: enums (tip types, dispense modes, devices) and the **legal min/max per device**. Clip every generated value to these ranges before writing a liquid class.
+- `docs/liquid_class_schema/liquid_class_model_sdk.md`: liquid class JSON structure and field meanings
+- `docs/liquid_class_schema/liquid_class_reference_values.md`: enums (tip types, dispense modes, devices) and the **legal min/max per device**. Clip every generated value to these ranges before writing a liquid class.
 
 ## Workflow (from the guide)
 
 1. Classify the liquid: aqueous / volatile organic / involatile organic / viscous / blood product; note viscosity, volatility, adhesion.
-2. Pick channel, tip, dispense mode and a starting predefined class (§1), within what this instrument actually has (see "Hard constraints" below).
+2. Read the instrument's TADM mode for the channel type (`instrument_get_tadm_mode`, see "TADM mode decides the class" below), then pick channel, tip, dispense mode and a starting predefined class (§1), within what this instrument actually has (see "Hard constraints" below).
 3. Set the per-step method settings: LLD, ADC, fixed height, tip reuse … (§3).
 4. Adjust liquid class parameters with the directional rules, using the example values as sanity bounds (§4).
 5. For trueness, verify gravimetrically and update the correction curve (§5, §6).
@@ -38,20 +38,44 @@ Check these before any heuristic below. A class that breaks one is wrong, howeve
 - Otherwise → 300 µL tips; reconsider 1000 µL if multi-dispensing ≥ 50 µL or aspirating > 300 µL.
 
 **Dispense mode:**
-- Mixing after dispense, or dispense < 5 % of tip volume → Surface Empty.
-- Precision matters → Jet Empty (single dispense), or Jet Part Volume (multi-dispense).
-- Otherwise → Surface Empty, or Surface Part Volume (multi-dispense).
-- Viscous liquids: Surface only. Volumes ≤ 20 µL: Surface. Sub-µL on MagPip (only when the instrument has MagPip channels): `whipip`.
+- Default: Jet Empty.
+- Mixing after dispense, dispense < 5 % of tip volume (always ≤ 20 µL), or precision matters → Surface Empty.
+- Multi-dispense → Part Volume: Jet Part into empty containers, Surface Part into liquid-filled wells.
+- Viscous liquids: Surface only. Sub-µL on MagPip (only when the instrument has MagPip channels): `whipip`.
+
+## TADM mode decides the class
+
+TADM mode is set in VENUS per channel type, not per script. Read it before choosing a class. It works with a started session and **no connected instrument**:
+
+```python
+from hamilton_venus.models import TadmChannelType
+tadm = star.instrument_get_tadm_mode(TadmChannelType.CHANNEL_1ML)   # CHANNEL_1ML 0 (default), CHANNEL_5ML 1, MPH96 2
+tadm.return_parameters.enabled      # bool
+tadm.return_parameters.mode         # "recording" | "monitoring" (only while enabled)
+tadm.return_parameters.upload       # "none" | "error curves only" | "all curves" (only while enabled)
+tadm.tadm_mode                      # TadmMode.OFF / RECORDING / MONITORING
+```
+
+Use the channel type of the device the transfer runs on: 1 mL channels (and Fluid Motion 1 mL) → `CHANNEL_1ML`, 5 mL → `CHANNEL_5ML`, MPH96 → `MPH96`. Then pick the class from the `find_liquid_classes` candidates (each has `tadm_enabled`):
+
+| TADM mode | Choose |
+|---|---|
+| OFF | Any fitting class. TADM settings on a class are ignored. |
+| RECORDING | Any fitting class. A class with TADM enabled records bands as it runs, and a missing band is not an error. For a new volume, pick a TADM-enabled copy so the bands get recorded. |
+| MONITORING | A class with `tadm_enabled=True` **and** recorded bands for this volume. A volume with no band cancels the function. If no candidate has bands for the volume, don't run it: tell the user to switch VENUS to Recording and run it once to record. |
+
+Tell the user which mode you found and what that did to the choice. To change it, use `instrument_set_tadm_mode(enabled, channel_type, mode=TadmRecordMode.…, upload=TadmUploadMode.…)` (`mode` / `upload` keep the current setting when omitted). It only works **before the instrument is connected** (`auto_connect=False`, set, then `instrument_connect()`) and is refused once connected. Ask the user before changing it: it is a VENUS setting that affects every method on that channel type.
 
 **Multi-dispense:** use single aspirate/dispense instead if ADC is required, the liquid is volatile, or precision is critical and conditions aren't ideal (§1.3).
 
 **Monitoring:** MAD and TADM can't both be active.
-- MAD: built in; aspirate only; ≥ 50 µL; aqueous; unused tips; 1000 µL and 5 mL channels only.
-- TADM: licensed; aspirate and dispense; > 10 µL; liquid-class-specific tolerance bands (`tadmBands`, raw sensor units, derived empirically).
+- MAD: built in; aspirate only (`mad_enabled=True` on the aspirate, off by default and off again on the next aspirate that doesn't set it); ≥ 50 µL; aqueous; unused tips; 1000 µL, 5 mL and MagPip channels.
+- TADM: licensed; aspirate and dispense; > 10 µL; liquid-class-specific tolerance bands (`tadmBands`, raw sensor units, derived empirically). Copy a predefined class first (TADM off, write-protected). Record before you monitor: Monitoring cancels the function for a volume with no band, Recording doesn't error. Bands are void when volume, class, correction curve, liquid or tip change.
 
 ## Rules to respect
 
-- **Valid parameters only.** Set only the parameters valid for the chosen aspirate/dispense mode, e.g. no blowout on Consecutive Aspiration, no mix flow on Aspirate All. An inapplicable parameter is a validation error.
+- **Valid parameters only.** Set only the parameters valid for the chosen aspirate/dispense mode, e.g. no blowout on Consecutive Aspiration, no mix flow on Aspirate All. VENUS ignores inactive parameters; don't expect them to take effect.
+- **LLD and tips.** cLLD needs black (conductive) tips; pLLD works with any tip but needs fresh, dry tips and can't be combined with Consecutive Aspiration. ADC needs a class with ~0 µL air transport, and no pre-wetting; set `adc=False` afterwards.
 - **Ranges differ by device.** For example, `flowRate` is 1–500 µL/s on `channels_1000ul` but 0.1–10,000 µL/s on `channels_magpip`; take bounds from the reference-values file.
 - **WhiPip.** Treat `whiPipJson` as opaque calibration data. Copy it verbatim from a validated class, and never drop or alter it on a read-modify-write.
 - **Tuning heuristics.** The §1.4 property → parameter table comes from 1000 µL / 5 mL / 300 µL channels. Don't extrapolate it to MagPip.

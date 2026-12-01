@@ -8,6 +8,7 @@ Quick-reference index for the SDK documentation. If you are new to the SDK, star
 
 | Guide | What it covers |
 |-------|----------------|
+| [SDK Architecture](guides/sdk-architecture-guide.md) | How VENUS, the Python SDK, the MCP spoke and hub, and the orchestrator client fit together, and which to use |
 | [Getting Started](examples/getting_started.md) | Connecting, initializing, and the basic workflow lifecycle |
 | [Authentication](authentication.md) | Unauthenticated and OAuth-authenticated VENUS environments |
 | [Configuration](configuration.md) | `SdkConfig`, `MethodConfig`, environment variables, and TOML |
@@ -16,7 +17,7 @@ Quick-reference index for the SDK documentation. If you are new to the SDK, star
 
 ## Tools
 
-The tools are under [`tools/`](../tools/). Each desktop app's folder is ready to use and holds its guide: [AI Assistant](<../tools/Hamilton AI Assistant/ai-assistant-app.md>), [SDK Studio](<../tools/Hamilton SDK Studio/sdk-studio.md>), [Script Manager](<../tools/Hamilton Script Manager/script-manager.md>) and [Log Viewer](<../tools/Hamilton Log Viewer/log-viewer.md>). The AI assistant setup is in [`tools/ai_harness`](../tools/ai_harness/ai-assistants.md), and the [MCP guide](../tools/mcp_server/mcp-guide.md) and [error monitoring guide](../tools/mcp_server/mcp-error-monitoring.md) are in `tools/mcp_server`.
+The tools are under [`tools/`](../tools/), and each desktop app's folder there is ready to use. Their guides are in [`docs/tools/`](tools/README.md): [AI Assistant](tools/ai-assistant-app.md), [SDK Studio](tools/sdk-studio.md), [Script Manager](tools/script-manager.md), [Log Viewer](tools/log-viewer.md) and [Dialog Designer](tools/dialog-designer.md) (designs operator dialogs that scripts show with one call), plus the [AI assistant setup](tools/ai-assistants.md), the [MCP guide](tools/mcp-guide.md) and the [error monitoring guide](tools/mcp-error-monitoring.md).
 
 ---
 
@@ -41,6 +42,7 @@ The tools are under [`tools/`](../tools/). Each desktop app's folder is ready to
 | [Autoload](examples/autoload.md) | Loading/unloading carriers, occupancy sensing, deck audit |
 | [Transport](examples/transport.md) | CO-RE and iSWAP plate transport, barcode scanning |
 | [96-Channel Head (MPH96)](examples/mph96.md) | Full-plate and partial pickups, MPH96 settings |
+| [384-Channel Head (MPH384)](examples/mph384.md) | Full-plate transfers, MPH384 settings |
 | [Error Handling](error_handling.md) | Error profiles, operator escalation, recovery actions |
 | [Error Simulation](examples/error_simulation.md) | Injecting simulated firmware errors to test recovery code without hardware |
 | [Run Log](examples/advanced/run_log.md) | Structured JSON run log, configuration, crash recovery |
@@ -57,8 +59,10 @@ The tools are under [`tools/`](../tools/). Each desktop app's folder is ready to
 | [Inheco ODTC](examples/odtc.md) | Running PCR protocols on the On-Deck Thermal Cycler |
 | [Media Fill Module](examples/media_fill.md) | Pump direction, filling troughs, pumping out, liquid level sensors |
 | [Media Fill Hardware Notes](media_fill_hardware_notes.md) | Real-module behavior, serial protocol, troubleshooting |
+| [STAR Cap (STAR_CAP)](examples/star_cap.md) | The STAR enclosure: door, fan, filters, light, humidity and temperature |
 | [Tilt Module (MFX)](examples/tilt_module.md) | Tilting a plate to an angle and reading status |
 | [Tilt Module Hardware Notes](tilt_module_hardware_notes.md) | Real-module behavior, orientation, troubleshooting |
+| [DeckWatch Cameras](examples/deckwatch.md) | Camera selection, live view, snapshots, recordings, clip export, and automatic error clips |
 
 ---
 

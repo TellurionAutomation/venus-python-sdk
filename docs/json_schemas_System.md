@@ -83,6 +83,79 @@
 }
 ```
 
+#### deck.getSavedDeck
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Deck Layout",
+    "actionName": "deck.getSavedDeck",
+    "parameters": { "layoutName": "MyDeck" }
+  }
+}
+```
+Returns the saved layout file as stored on the VENUS PC. `requireDevice` is false, so it works before connecting.
+
+**Returns:** (each section is the JSON object stored in the layout file)
+```json
+{
+  "Layout": { ... },
+  "Carriers": { ... },
+  "Racks": { ... },
+  "Lids": { ... },
+  "Containers": { ... },
+  "LayoutTracking": { ... },
+  "CarrierTracking": { ... },
+  "TipCounterTracking": { ... },
+  "ToolTracking": { ... },
+  "TipSupportTracking": { ... },
+  "ModelManifest": { ... },
+  "TaughtLocations": { ... }
+}
+```
+A name that is not a saved layout fails with `"MyDeck" not found`.
+
+#### deck.getCurrentLayout
+```json
+{ "channel": "action", "data": { "category": "Deck Layout", "actionName": "deck.getCurrentLayout", "parameters": {} } }
+```
+Returns the layout of the deck as it is now, in the same JSON as `deck.getSavedDeck` (same sections), including carriers and labware added while the session runs. It takes no parameters. `requireDevice` is false (the controller function takes no device argument) but the function checks for a connection itself, so the instrument must be connected. Save what it returns with `deck.setSavedDeck` to keep a deck built in a script.
+
+#### deck.setSavedDeck
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Deck Layout",
+    "actionName": "deck.setSavedDeck",
+    "parameters": {
+      "LayoutName": "MyDeck",
+      "overwrite": false,
+      "Layout": { ... },
+      "Carriers": { ... },
+      "Racks": { ... },
+      "Lids": { ... },
+      "Containers": { ... },
+      "LayoutTracking": { ... },
+      "CarrierTracking": { ... },
+      "TipCounterTracking": { ... },
+      "ToolTracking": { ... },
+      "TipSupportTracking": { ... },
+      "ModelManifest": { ... },
+      "TaughtLocations": { ... }
+    }
+  }
+}
+```
+Writes the layout file on the VENUS PC from the sections given, so a layout built and tested elsewhere can be loaded here with `deck.loadDeck`. An existing layout of that name is refused (`"MyDeck" already exists`) unless `overwrite` is true. Note `LayoutName` is capitalised here, `layoutName` in `deck.getSavedDeck`. The `Layout` section is required and must not be empty: it is the deck layout (the converted `.lay`, `fileVersion` + `dataDefs`) the other sections belong to; a call without it saves empty sections.
+
+**Returns:**
+```json
+{
+  "message": "\"MyDeck\" was saved"
+}
+```
+
 #### deck.importDeck
 ```json
 {
@@ -119,13 +192,13 @@
 }
 ```
 
-#### deck.GetRackIdsFromDeck
+#### deck.getRackIdsFromDeck
 ```json
 {
   "channel": "action",
   "data": {
     "category": "Deck Layout",
-    "actionName": "deck.GetRackIdsFromDeck",
+    "actionName": "deck.getRackIdsFromDeck",
     "parameters": {
       "path": "path to the layout.lay",
       "carrierFilter": [],
@@ -1859,6 +1932,7 @@ The same well on a plate tilted 10 degrees at its deepest point, split with `fit
 **Returns:**
 ```json
 {
+  "totalAvailableTips": 40,
   "availableTips": {
     "st_l_0001": {
       "count": 40,
@@ -1905,9 +1979,13 @@ The same well on a plate tilted 10 degrees at its deepest point, split with `fit
         "96"
       ]
     }
-  }
+  },
+  "missingRacks": [],
+  "cancelSelected": false
 }
 ```
+> `cancelSelected` is `true` when the dialog was closed with Cancel; the command still succeeds, and `availableTips` is empty.
+
 #### tipPool.showTipCounters
 ```json
 {
@@ -1959,10 +2037,11 @@ The same well on a plate tilted 10 degrees at its deepest point, split with `fit
       },
       "missingRacks": []
     }
-  ]
+  ],
+  "cancelSelected": false
 }
 ```
-> One entry per requested tip pool (or every tip pool if `tipPools` was omitted). `availableTips` is keyed by rack id; `missingRacks` lists the names of the pool's racks marked not present (e.g. `["tip_nested_300ul_0002"]`), as `tipPool.getMissingRacks` does.
+> One entry per requested tip pool (or every tip pool if `tipPools` was omitted). `availableTips` is keyed by rack id; `missingRacks` lists the names of the pool's racks marked not present (e.g. `["tip_nested_300ul_0002"]`), as `tipPool.getMissingRacks` does. `cancelSelected` is `true` when the dialog was closed with Cancel; the command still succeeds, and `tipCounters` is `[]`.
 
 #### tipPool.setTipCounter
 ```json
@@ -2150,7 +2229,7 @@ The same well on a plate tilted 10 degrees at its deepest point, split with `fit
   }
 }
 ```
-> `labwareDefinition` *(optional)*: name for the labware definition; if omitted, the name is taken from the file name  
+> `labwareDefinition` *(optional)*: file name to give the imported definition; if omitted, the name is taken from the file name in `labwarePath` (the SDK parameter is `labware_file_name`)  
 > `labwarePath`: path to the labware file
 
 **Returns:**
@@ -2515,6 +2594,78 @@ The same well on a plate tilted 10 degrees at its deepest point, split with `fit
   "failedImports": []
 }
 ```
+#### liquidClass.getLiquidClassDefinitions
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "System",
+    "actionName": "liquidClass.getLiquidClassDefinitions",
+    "parameters": {
+      "tipType": 0,
+      "device": 1,
+      "dispenseMode": 3,
+      "isOriginal": -1,
+      "hasTadmEnabled": -1
+    }
+  }
+}
+```
+Same filters as `liquidClass.getLiquidClasses` (see its enum table), but returns each matching class's full definition (the object `liquidClass.getLiquidClass` returns as `definition`) in one call.
+
+**Returns:**
+```json
+{
+  "count": 11,
+  "definitions": [
+    { "id": "...", "isUserDefined": false, "appliesTo": { ... }, "pipettingProperties": { ... } }
+  ]
+}
+```
+#### liquidClass.importLiquidClassDefinitions
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "System",
+    "actionName": "liquidClass.importLiquidClassDefinitions",
+    "parameters": { "definitions": [ { "id": "MyClass", ... } ] }
+  }
+}
+```
+Imports liquid class definitions given as JSON into the liquid class database, with no JSON files placed on the VENUS PC first. Hamilton's own (original) classes are skipped. Follow with `liquidClass.pullLiquidClasses` to write the imported classes to their JSON files.
+
+**Returns:**
+```json
+{
+  "filesProcessed": 2,
+  "recordsUpdated": 1,
+  "importedClasses": ["MyClass"],
+  "skippedOriginals": [],
+  "failedImports": [],
+  "validationErrors": [],
+  "unchangedClasses": []
+}
+```
+#### liquidClass.deleteLiquidClass
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "System",
+    "actionName": "liquidClass.deleteLiquidClass",
+    "parameters": { "name": "MyClass" }
+  }
+}
+```
+Deletes one user-defined liquid class, with its TADM row and bands, from the liquid class database (one transaction: all or nothing). The class's exported JSON file is not touched. There is no undo.
+
+**Returns:**
+```json
+{ "deletedClass": "MyClass", "tadmBandsDeleted": 0 }
+```
+A name that is not in the database fails with `Liquid class not found: <name>`, and one of Hamilton's own classes with an error saying it is a predefined system liquid class that cannot be deleted. `requireDevice` is false, so it works before connecting.
+
 #### liquidClass.getLiquidDevices
 ```json
 { "channel": "action", "data": { "category": "System", "actionName": "liquidClass.getLiquidDevices", "parameters": {} } }
@@ -3048,3 +3199,18 @@ with code 101 otherwise. A failed command returns `message` and `code`.
   }
 }
 ```
+#### tipPool.startLogging
+```json
+{ "channel": "action", "data": { "category": "System", "actionName": "tipPool.startLogging", "parameters": {} } }
+```
+> Optional diagnostics. Starts logging the tip counter library to a `TipCounterLog_<unique id>` file in the VENUS log files folder. Takes no parameters and no tip pool. Logging stays on until `tipPool.stopLogging`.
+
+**Returns:** `{}`
+
+#### tipPool.stopLogging
+```json
+{ "channel": "action", "data": { "category": "System", "actionName": "tipPool.stopLogging", "parameters": {} } }
+```
+> Stops the logging started by `tipPool.startLogging`. Takes no parameters.
+
+**Returns:** `{}`

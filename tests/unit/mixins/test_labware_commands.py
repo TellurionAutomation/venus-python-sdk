@@ -73,14 +73,14 @@ def test_labware_get_definition():
         CommandResponse(
             return_status="Success",
             return_code=0,
-            return_parameters={"labwareName": "P1", "definition": {"name": "P1"}},
+            return_parameters={"definition": {"name": "P1"}},
         )
     )
 
     result = client.labware_get_definition("P1")
 
     assert result.success is True
-    assert result.return_parameters.labware_name == "P1"
+    assert not hasattr(result.return_parameters, "labware_name")
     assert result.return_parameters.definition == {"name": "P1"}
     client._star.venus.send_command.assert_awaited_once_with(
         category="System",

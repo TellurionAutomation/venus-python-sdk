@@ -35,7 +35,10 @@ def layout_from_positions(wells: list[str]) -> dict[str, Any]:
 
 
 def read_layout(bridge: Any, name: str) -> dict[str, Any]:
-    """The well layout of ONE labware: a single lookup, made only when the person picks that labware."""
+    """The well layout of ONE labware: a single lookup, made only when the person picks that labware.
+    Nothing is asked before the instrument is connected: VENUS refuses the deck queries until then."""
+    if not getattr(bridge, "instrument_connected", False):
+        return {"name": name, **layout_from_positions([])}
     info = _parameters(bridge, "get_labware_positions", labware_name=name)
     entry = info.get(name) or next(iter(info.values()), None) or {}
     return {"name": name, **layout_from_positions(list(entry.get("positions", [])))}
@@ -51,12 +54,17 @@ def read_deck(bridge: Any) -> dict[str, Any]:
     Labware are listed by name and kind only (four lookups however much is on the deck); the wells of one
     labware come from read_layout when it is chosen."""
     if getattr(bridge, "connection_id", None) is None:
-        return {"session": False, "plates": [], "reservoirs": [], "tip_racks": [], "carriers": [], "tip_pools": []}
+        return {"session": False, "instrument": False, "plates": [], "reservoirs": [], "tip_racks": [], "carriers": [], "tip_pools": []}
+    if not getattr(bridge, "instrument_connected", False):
+        # VENUS answers every deck query with "Instrument must be connected before calling this command" until
+        # then, so ask nothing; the deck is read again when the Connection event arrives.
+        return {"session": True, "instrument": False, "plates": [], "reservoirs": [], "tip_racks": [], "carriers": [], "tip_pools": []}
     plates = _parameters(bridge, "get_added_plates").get("platesAdded", [])
     reservoirs = _parameters(bridge, "get_added_reservoirs").get("reservoirsAdded", [])
     racks = _parameters(bridge, "get_added_tip_racks").get("tipRacksAdded", [])
     return {
         "session": True,
+        "instrument": True,
         "plates": _labware(plates, "plate"),
         "reservoirs": _labware(reservoirs, "reservoir"),
         "tip_racks": _labware(racks, "tip_rack"),

@@ -1,5 +1,6 @@
 """Sample Tracking payloads for a finished run, in the Script Manager's own message shapes
-(``sample_labware_info``, ``sample_event``, ``tadm_result``) so its views render them as-is.
+(``sample_labware_info``, ``sample_step``, ``sample_event``, ``tadm_result``) so its views
+render them as-is.
 
 A log written by a Script Manager run carries those messages itself (the bootstrap's
 ``\\x00SAMPLE\\x00``-style markers in the console capture); they are used unchanged.
@@ -11,6 +12,9 @@ Any other log is rebuilt from its aspirate and dispense commands with the same r
 - a dispense into a reservoir is a refill and is not tracked, except the liquid waste;
 - only labware that was dispensed into gets a card; aspirates from it before then are kept;
 - split-well slot racks are shown as their parent well.
+
+A Script Manager log written before ``sample_step`` existed keeps its own events; their
+steps are rebuilt from the log's commands.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from typing import Any
 
 from hamilton_venus.models.position import LabwareLayoutSpec, normalize_positions
 
+from hamilton_workflow_framework.run_log import transfer_steps
 from hamilton_workflow_framework.run_log._common import (
     Command,
     entry_time,
@@ -33,6 +38,7 @@ from hamilton_workflow_framework.run_log._common import (
     markers,
     payload_of,
 )
+from hamilton_workflow_framework.run_summary import summarize_run
 
 _CHANNEL_ACTIONS = {
     "channels.1ml.aspirate": "aspirate",
@@ -43,13 +49,18 @@ _CHANNEL_ACTIONS = {
     "channels.magpip.dispense": "dispense",
 }
 _ON_THE_FLY_ACTIONS = {"channels.1ml.dispenseonthefly", "channels.5ml.dispenseonthefly", "channels.magpip.dispenseonthefly"}
-_MPH_ACTIONS = {"mph96.aspirate": "aspirate", "mph96.dispense": "dispense"}
+_MPH_ACTIONS = {
+    "mph96.aspirate": "aspirate",
+    "mph96.dispense": "dispense",
+    "mph384.aspirate": "aspirate",
+    "mph384.dispense": "dispense",
+}
 _ADD_ACTIONS_WITH_NAME = ("labware.add",)
 LIQUID_WASTE = "liquid_waste"
 
 
 def build_sample_tracking(log: dict[str, Any]) -> dict[str, Any]:
-    """``{"source", "labware", "events", "tadm"}``; ``source`` is ``"script_manager"`` when the
+    """``{"source", "labware", "steps", "events", "tadm"}``; ``source`` is ``"script_manager"`` when the
     log's own Sample Tracking messages were used, ``"rebuilt"`` otherwise."""
     from_markers = _from_markers(log)
     if from_markers is not None:
@@ -64,6 +75,7 @@ def _from_markers(log: dict[str, Any]) -> dict[str, Any] | None:
     labware: dict[str, dict[str, Any]] = {}
     events: list[dict[str, Any]] = []
     tadm: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
     for entry, name, text in markers(log):
         data = marker_json(text)
         if not isinstance(data, dict):
@@ -76,9 +88,44 @@ def _from_markers(log: dict[str, Any]) -> dict[str, Any] | None:
             events.append({"timestamp": stamp, **data})
         elif name == "TADM":
             tadm.append({"timestamp": stamp, **data})
+        elif name == "SAMPLE_STEP":
+            steps.append({"timestamp": stamp, **data})
     if not events and not labware:
         return None
-    return {"source": "script_manager", "labware": list(labware.values()), "events": events, "tadm": tadm}
+    if not steps:
+        steps = _attach_rebuilt_steps(log, events)
+    return {"source": "script_manager", "labware": list(labware.values()), "steps": steps, "events": events, "tadm": tadm}
+
+
+def _attach_rebuilt_steps(log: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Older Script Manager logs: rebuild the steps from the commands and link each of the
+    log's own events to its step, matching by place and operation in the order they happened."""
+
+    def key(event: dict[str, Any]) -> tuple[str, str, str, str]:
+        return (
+            str(event.get("labware")).lower(), str(event.get("well")),
+            str(event.get("operation")), str(event.get("channel")),
+        )
+
+    try:
+        rebuild = _Rebuild(log)
+        rebuild.run()
+    except Exception:  # noqa: BLE001 - the popup simply has no step details for this log
+        return []
+    waiting: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    for event in rebuild.events:
+        waiting.setdefault(key(event), []).append(event)
+    used: set[str] = set()
+    for event in events:
+        queue = waiting.get(key(event))
+        if not queue:
+            continue
+        match = queue.pop(0)
+        for field in ("step_id", "source_step_id"):
+            event[field] = match.get(field)
+            if match.get(field):
+                used.add(match[field])
+    return [step for step in rebuild.steps if step["step_id"] in used]
 
 
 # --- Rebuild from commands ------------------------------------------------------------
@@ -100,12 +147,6 @@ def _catalog_index() -> dict[str, Path]:
             for path in root.rglob("*.json"):
                 index.setdefault(path.stem.lower(), path)
     return index
-
-
-def _per_channel(value: Any, index: int) -> Any:
-    if isinstance(value, list):
-        return value[index] if 0 <= index < len(value) else None
-    return value
 
 
 def _to_float(value: Any) -> float:
@@ -133,6 +174,8 @@ class _Rebuild:
         self.transfer_seq = 0
         self.events: list[dict[str, Any]] = []
         self.tadm: list[dict[str, Any]] = []
+        self.steps: list[dict[str, Any]] = []
+        self.recoveries: dict[str, str] = {}
 
     # -- what the log says about labware ----------------------------------------------
 
@@ -179,6 +222,12 @@ class _Rebuild:
                 self.reservoirs.add(payload["labware"].lower())
             elif kind == "instrument_error":
                 self.error_entries.append((entry_time(entry), payload))
+        try:
+            for error in summarize_run(self.log).get("instrument_errors", []):
+                if error.get("uuid") and error.get("recovery_action"):
+                    self.recoveries[error["uuid"]] = error["recovery_action"]
+        except Exception:  # noqa: BLE001 - errors are then listed without their recovery
+            pass
 
     def _name(self, labware: str) -> str:
         return self.display_names.get(labware.lower(), labware)
@@ -264,6 +313,7 @@ class _Rebuild:
                     "title": payload.get("title"),
                     "message": detail.get("message") or payload.get("message"),
                     "channel": detail_channel,
+                    "recovery": self.recoveries.get(payload.get("uuid")),
                 })
         return errors
 
@@ -278,6 +328,7 @@ class _Rebuild:
         volume: float,
         details: dict[str, Any] | None = None,
         source: dict[str, Any] | None = None,
+        step: dict[str, Any] | None = None,
     ) -> int | None:
         if operation == "dispense" and labware.lower() != LIQUID_WASTE and self._is_reservoir(labware):
             return None  # a refill, not a sample delivery
@@ -313,7 +364,9 @@ class _Rebuild:
             "lld": False,
             "liquid_level_mm": None,
             "liquid_volume_ul": None,
-            "errors": self._errors(command, channel, operation),
+            "errors": list(source.get("errors") or []) + self._errors(command, channel, operation),
+            "step_id": step["step_id"] if step else None,
+            "source_step_id": source.get("step_id"),
         }
         event.update(details or {})
         self.events.append(event)
@@ -344,6 +397,26 @@ class _Rebuild:
                 ],
             })
 
+    def _new_step(self, command: Command, operation: str) -> dict[str, Any]:
+        step = transfer_steps.new_step(
+            f"s{len(self.steps) + 1}", operation,
+            timestamp=iso(command.responded_at or command.requested_at),
+            success=bool(command.success),
+            error=None if command.success else (command.message or "command failed or did not finish"),
+        )
+        if operation == "aspirate":
+            step["definitions"] = transfer_steps.definitions_of(command.return_parameters)
+        self.steps.append(step)
+        return step
+
+    def _carry_definition(self, step: dict[str, Any], source: dict[str, Any] | None) -> str | None:
+        """A dispense uses its source aspirate's liquid class: copy it onto the dispense step."""
+        source = source or {}
+        name, definition = source.get("liquid_class"), source.get("definition")
+        if name and definition:
+            step["definitions"][definition["id"]] = definition
+        return name
+
     def _channel_transfer(self, command: Command, operation: str) -> None:
         parameters = command.parameters
         channels = parameters.get("channels") if isinstance(parameters.get("channels"), list) else []
@@ -352,6 +425,7 @@ class _Rebuild:
             c.get("channel"): c for c in command.return_parameters.get("channels") or [] if isinstance(c, dict)
         }
         transfer_ids: dict[Any, int] = {}
+        step = self._new_step(command, operation)
         for index, channel in enumerate(channels):
             position = positions[index] if index < len(positions) else None
             if not isinstance(position, dict):
@@ -361,27 +435,44 @@ class _Rebuild:
                 continue
             data = reported.get(channel, {})
             actual = data.get("aspiratedVolume" if operation == "aspirate" else "dispensedVolume")
-            volume = _to_float(actual if actual is not None else _per_channel(parameters.get("volumes"), index))
-            liquid_class = _per_channel(parameters.get("liquidClass"), index)
+            requested = transfer_steps.per_channel(parameters.get("volumes"), index)
+            volume = _to_float(actual if actual is not None else requested)
+            settings = transfer_steps.settings_for(parameters, index)
+            source = self.channel_source.get(channel) if operation == "dispense" else None
             if operation == "aspirate":
-                lld = _to_float(_per_channel(parameters.get("capacitiveLLD"), index)) > 0
+                liquid_class = transfer_steps.per_channel(parameters.get("liquidClass"), index)
+                liquid_class = str(liquid_class) if liquid_class else None
+            else:
+                liquid_class = self._carry_definition(step, source)
+            entry = transfer_steps.position_entry(
+                channel=channel, labware=labware, well=well, volume_requested=requested, volume=volume,
+                settings=settings, liquid_class=liquid_class,
+                liquid_level_mm=data.get("liquidLevel_mm"), liquid_volume_ul=data.get("liquidVolume_uL"),
+            )
+            step["positions"].append(entry)
+            if operation == "aspirate":
                 details = {
-                    "liquid_class": str(liquid_class) if liquid_class else None,
-                    "lld": lld,
-                    "liquid_level_mm": data.get("liquidLevel_mm") if lld else None,
-                    "liquid_volume_ul": data.get("liquidVolume_uL") if lld else None,
+                    "liquid_class": liquid_class,
+                    "lld": transfer_steps.lld_on(settings),
+                    "liquid_level_mm": entry["liquid_level_mm"],
+                    "liquid_volume_ul": entry["liquid_volume_ul"],
                 }
-                transfer_id = self._record(command, labware, well, operation="aspirate", channel=channel, volume=volume, details=details)
+                transfer_id = self._record(
+                    command, labware, well, operation="aspirate", channel=channel, volume=volume, details=details, step=step,
+                )
                 if command.success and transfer_id is not None:
                     src_labware, src_well = self._source_position(labware, well)
                     self.channel_source[channel] = {
                         "labware": src_labware, "well": src_well, "transfer_id": transfer_id, "details": details,
+                        "step_id": step["step_id"], "liquid_class": liquid_class,
+                        "definition": transfer_steps.find_definition(step["definitions"], liquid_class),
+                        "errors": self._errors(command, channel, operation),
                     }
             else:
-                source = self.channel_source.get(channel)
                 details = dict((source or {}).get("details") or {})
                 transfer_id = self._record(
-                    command, labware, well, operation="dispense", channel=channel, volume=volume, details=details, source=source,
+                    command, labware, well, operation="dispense", channel=channel, volume=volume, details=details,
+                    source=source, step=step,
                 )
             if transfer_id is not None:
                 transfer_ids[channel] = transfer_id
@@ -398,9 +489,19 @@ class _Rebuild:
         excluded = set(parameters.get("excludedPositions") or [])
         label = ",".join(str(c) for c in channels) or "?"
         source = self.channel_source.get(channels[0]) if channels else None
+        step = self._new_step(command, "dispense")
+        liquid_class = self._carry_definition(step, source)
+        settings = transfer_steps.settings_for(parameters, 0)
         for well in self._all_wells(labware):
             if well not in excluded:
-                self._record(command, self._name(labware), well, operation="dispense", channel=label, volume=volume, source=source)
+                step["positions"].append(transfer_steps.position_entry(
+                    channel=label, labware=self._name(labware), well=well, volume_requested=volume, volume=volume,
+                    settings=settings, liquid_class=liquid_class,
+                ))
+                self._record(
+                    command, self._name(labware), well, operation="dispense", channel=label, volume=volume,
+                    source=source, step=step,
+                )
 
     def _mph(self, command: Command, operation: str) -> None:
         parameters = command.parameters
@@ -414,10 +515,38 @@ class _Rebuild:
         )
         volume = _to_float(parameters.get("volume"))
         source = self.channel_source.get("MPH") if operation == "dispense" else None
+        step = self._new_step(command, operation)
+        if operation == "aspirate":
+            liquid_class = parameters.get("liquidClass")
+            liquid_class = str(liquid_class) if liquid_class else None
+        else:
+            liquid_class = self._carry_definition(step, source)
+        settings = transfer_steps.settings_for(parameters, 0)
+        returned = command.return_parameters
         for well in wells:
-            self._record(command, self._name(labware), well, operation=operation, channel="MPH", volume=volume, source=source)
+            entry = transfer_steps.position_entry(
+                channel="MPH", labware=self._name(labware), well=well, volume_requested=volume, volume=volume,
+                settings=settings, liquid_class=liquid_class,
+                liquid_level_mm=returned.get("detectedLiquidHeight"), liquid_volume_ul=returned.get("detectedLiquidVolume"),
+            )
+            step["positions"].append(entry)
+            details = {
+                "liquid_class": liquid_class,
+                "lld": transfer_steps.lld_on(settings),
+                "liquid_level_mm": entry["liquid_level_mm"],
+                "liquid_volume_ul": entry["liquid_volume_ul"],
+            } if operation == "aspirate" else dict((source or {}).get("details") or {})
+            self._record(
+                command, self._name(labware), well, operation=operation, channel="MPH", volume=volume,
+                details=details, source=source, step=step,
+            )
         if operation == "aspirate" and command.success and wells:
-            self.channel_source["MPH"] = {"labware": self._name(labware), "well": "*"}
+            self.channel_source["MPH"] = {
+                "labware": self._name(labware), "well": "*", "step_id": step["step_id"], "details": details,
+                "liquid_class": liquid_class,
+                "definition": transfer_steps.find_definition(step["definitions"], liquid_class),
+                "errors": self._errors(command, "MPH", operation),
+            }
 
     # -- assembly -------------------------------------------------------------------
 
@@ -440,6 +569,17 @@ class _Rebuild:
             info.update(_grid_from_wells(wells))
         return info
 
+    def _step_labware(self, labware: str) -> dict[str, Any]:
+        """A step's layout for one labware (source labware never gets a card of its own)."""
+        info = self._labware_info(labware)
+        if self._spec(labware) is None:
+            wells = [p["well"] for step in self.steps for p in step["positions"] if p["labware"] == labware]
+            info.update(_grid_from_wells(wells))
+        if self._is_reservoir(labware):
+            info["labware_class"] = "reservoir"
+        del info["labware"]
+        return info
+
     def run(self) -> dict[str, Any]:
         self._scan_labware()
         for command in self.commands:
@@ -452,9 +592,18 @@ class _Rebuild:
                 self._mph(command, _MPH_ACTIONS[action])
         targets = set(self.targets)
         events = [e for e in self.events if e["labware"] in targets]
+        layouts: dict[str, dict[str, Any]] = {}
+        for step in self.steps:
+            for position in step["positions"]:
+                name = position["labware"]
+                if name not in layouts:
+                    layouts[name] = self._step_labware(name)
+                step["labware"][name] = layouts[name]
+        used = {e.get(key) for e in events for key in ("step_id", "source_step_id")}
         return {
             "source": "rebuilt",
             "labware": [self._labware_info(labware) for labware in self.targets],
+            "steps": [step for step in self.steps if step["step_id"] in used],
             "events": events,
             "tadm": [t for t in self.tadm if any(e["transfer_id"] == t["transfer_id"] for e in events)],
         }

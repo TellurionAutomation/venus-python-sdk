@@ -2124,9 +2124,11 @@ HSLJsonLib::ParseJson(l_objJSON, SDK::CurrentParams);
 // {{{ 36 1 0 "7d6f6454_3fa6_4367_87df8129912e8e5b" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 TOOLS_HELPER::CheckForConnection();
 // }} ""
+/* {{ 1 "" "0" */ if(0){  /* }} "" */
 // {{{ 37 1 0 "3564b90d_2eb9_4f40_9a63a8332cd177e6" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 _CheckForInit(ML_STAR);
 // }} ""
+/* {{ 1 "" "1" */ } /* }} "" */
 // {{{ 38 1 0 "f5f1dd47_f0f8_4408_bd6b6e96c5c05c13" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 SYSTEM_HELPER::GetTrackInfo(l_intMaxTrack, l_intMaxLoadTrack);
 // }} ""
@@ -2302,4 +2304,4 @@ return (ASWGLOBAL::BOOL::TRUE);
 // {{{ 2 "LibraryNamespace" "End"
 } // library namespace
 // }} ""
-// $$author=Bare_B$$valid=0$$time=2026-10-20 14:23$$checksum=472b1afe$$length=085$$
+// $$author=Bare_B$$valid=0$$time=2026-11-20 18:49$$checksum=7c44a15a$$length=085$$

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 from typing import Any
 
@@ -26,6 +27,10 @@ class ScriptBody(BaseModel):
     flow_name: str = ""
     simulate: bool = True
     subflows: list[dict[str, Any]] = []
+    # "sdk": StarClient / VantageClient. "orchestrator": the same commands sent through an MCP server (orchestrator_client).
+    style: str = "sdk"
+    mcp_url: str = ""
+    spoke_id: str | None = None
 
 
 class ImportBody(BaseModel):
@@ -99,9 +104,19 @@ def generate_script(body: ScriptBody) -> dict[str, Any]:
         flow.expand(body.steps, body.subflows)  # a missing subflow or a subflow that calls itself stops here, with its message
     except flow.FlowError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
+    if body.style not in ("sdk", "orchestrator"):
+        raise HTTPException(422, detail="style must be sdk or orchestrator.")
     result = codegen.render_script(body.steps, body.variables, instrument_type=kind, simulate=body.simulate,
-                                   flow_name=body.flow_name, command_label=label, subflows=body.subflows)
-    result["validation"] = validate_source(result["source"]).to_dict()
+                                   flow_name=body.flow_name, command_label=label, subflows=body.subflows,
+                                   style=body.style, mcp_url=body.mcp_url, spoke_id=body.spoke_id)
+    if body.style == "orchestrator":  # the SDK validator checks hamilton_venus scripts; this one only has to be valid Python
+        try:
+            ast.parse(result["source"])
+            result["validation"] = {"ok": True, "errors": [], "warnings": []}
+        except SyntaxError as exc:
+            result["validation"] = {"ok": False, "errors": [{"message": f"line {exc.lineno}: {exc.msg}"}], "warnings": []}
+    else:
+        result["validation"] = validate_source(result["source"]).to_dict()
     return result
 
 

@@ -48,9 +48,23 @@
     "requireDevice": false,
     "controller": "LabwareController.smt"
   },
+  "liquidClass.deleteLiquidClass": {
+    "nameSpace": "LiquidController",
+    "description": "Deletes a user-defined liquid class (and its TADM bands) from the liquid class database by name.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "LiquidClassController.smt"
+  },
   "liquidClass.getLiquidClass": {
     "nameSpace": "LiquidController",
     "description": "Returns the full definition of a liquid class by name.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "LiquidClassController.smt"
+  },
+  "liquidClass.getLiquidClassDefinitions": {
+    "nameSpace": "LiquidController",
+    "description": "Returns the full JSON definitions of the liquid classes matching the filters.",
     "enabled": true,
     "requireDevice": false,
     "controller": "LiquidClassController.smt"
@@ -79,6 +93,13 @@
   "liquidClass.getTipTypes": {
     "nameSpace": "LiquidController",
     "description": "Returns the list of defined tip types and their properties.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "LiquidClassController.smt"
+  },
+  "liquidClass.importLiquidClassDefinitions": {
+    "nameSpace": "LiquidController",
+    "description": "Imports liquid class definitions supplied as JSON into the liquid class database.",
     "enabled": true,
     "requireDevice": false,
     "controller": "LiquidClassController.smt"
@@ -162,16 +183,30 @@
   },
   "tipPool.showTipCounter": {
     "nameSpace": "System",
-    "description": "Displays the current tip counter state for a tip pool in VENUS.",
+    "description": "Displays the current tip counter state for a tip pool in VENUS. Returns cancelSelected true if the dialog was cancelled.",
     "enabled": true,
     "requireDevice": true,
     "controller": "SystemController.smt"
   },
   "tipPool.showTipCounters": {
     "nameSpace": "System",
-    "description": "Displays the current tip counter state for one or more tip pools in VENUS. Shows every tip pool if tipPools is omitted.",
+    "description": "Displays the current tip counter state for one or more tip pools in VENUS. Shows every tip pool if tipPools is omitted. Returns cancelSelected true if the dialog was cancelled.",
     "enabled": true,
     "requireDevice": true,
+    "controller": "SystemController.smt"
+  },
+  "tipPool.startLogging": {
+    "nameSpace": "System",
+    "description": "Starts logging of the tip counter library (optional). Writes a TipCounterLog file to the VENUS log files folder until tipPool.stopLogging is called.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "SystemController.smt"
+  },
+  "tipPool.stopLogging": {
+    "nameSpace": "System",
+    "description": "Stops the tip counter library logging started by tipPool.startLogging.",
+    "enabled": true,
+    "requireDevice": false,
     "controller": "SystemController.smt"
   }
 }

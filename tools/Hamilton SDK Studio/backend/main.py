@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from hamilton_workflow_framework.app_factory import create_app as _create_app
 from hamilton_workflow_framework.routes_http import build_carrier_sites_router
 
-from backend import routes_catalog, routes_flows, routes_http, routes_run, service
+from backend import routes_cameras, routes_catalog, routes_connection, routes_flows, routes_http, routes_run, service
 from backend.config import load_backend_config
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -38,7 +38,7 @@ def create_app():
     app = _create_app(
         title="Hamilton SDK Studio",
         static_dir=config.static_dir,
-        routers=[routes_http.router, routes_run.router, routes_flows.router, routes_catalog.router, routes_catalog.deck_router, build_carrier_sites_router()],
+        routers=[routes_http.router, routes_run.router, routes_connection.router, routes_flows.router, routes_catalog.router, routes_catalog.deck_router, routes_cameras.router, build_carrier_sites_router()],
     )
     app.add_exception_handler(Exception, _unexpected_error)
     # Also on a normal server shutdown (Ctrl+C, the process being asked to end): never leave a session open.

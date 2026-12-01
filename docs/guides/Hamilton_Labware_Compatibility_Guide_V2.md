@@ -4,13 +4,15 @@
 ## Overview
 This document provides compatibility information organized by **labware type**. Find your labware below to see which carriers are compatible.
 
-**Last Updated:** 2026-09-24  
-**Source:** Hamilton SDK Labware JSON definitions
+**Scope:** Hamilton STAR and Vantage. Carrier and labware ids are the ones the SDK catalog uses (`search_labware`); carrier definitions can be read with `labware_get_definition`. Items that apply to only one platform say so.
+
+**Last Updated:** 2026-11-09  
+**Source:** Hamilton SDK labware definitions
 
 ---
 
 ## Table of Contents
-1. [Critical Safety Constraint: 145mm Clearance](#critical-safety-constraint-145mm-clearance)
+1. [Critical Safety Constraint: Deck Clearance](#critical-safety-constraint-deck-clearance)
 2. [Understanding SBS Format](#understanding-sbs-format)
 3. [How to Use This Guide](#how-to-use-this-guide)
 4. [Multiflex (MFX) Modular Carriers](#multiflex-mfx-modular-carriers)
@@ -30,18 +32,30 @@ This document provides compatibility information organized by **labware type**. 
 
 ---
 
-## Critical Safety Constraint: 145mm Clearance
+## Critical Safety Constraint: Deck Clearance
 
-⚠️ **MAXIMUM HEIGHT ABOVE DECK: 145mm**
+⚠️ **DESIGN LIMIT: 140 mm total height above the deck (carrier site height + labware height)**
 
-**The total height of carrier + labware must NOT exceed 145mm to avoid collision with the pipetting head.**
+The pipetting channels travel across the deck at a traverse height of 145 mm, and 145 mm is also the lower edge of the instrument door. That is the point where a collision becomes certain, not a height you can plan up to. The usable labware height is lower: about 136 mm in the service documentation and about 140 mm in the VENUS operator manual.
+
+| Total height | What to do |
+|---|---|
+| ≤ 140 mm | Safe to use. |
+| 140 - 145 mm | Verify first (labware definition and a dry run) before using it on the real deck. |
+| > 145 mm | Do not use. |
 
 ### Formula
 ```
 Total Height = Carrier Site Height + Labware Height
 
-REQUIREMENT: Total Height ≤ 145mm
+DESIGN LIMIT: Total Height ≤ 140 mm      (STAR and Vantage)
 ```
+
+### Things to know
+- **VENUS checks the labware definition's clearance height, not the nominal height.** The two can differ by a millimeter or more (for example `Cos_96_PCR`: 23.5 mm in its definition vs 22.5 mm nominal), so a 1 mm margin is not a safe margin.
+- Height of common labware: 96-well PCR plates 23.5 mm, 384-well PCR plates 16 mm, standard microtiter plates about 14 mm, deep-well plates 27.5 - 44 mm (a plate over about 32 mm on `PLT_CAR_L5_MTP` is over the limit).
+- Hamilton's own carrier and container pairs (for example the 120 mL and 200 mL containers on their dedicated reagent carriers) are designed together; the limit matters most when you combine labware and carriers yourself.
+- To check a layout, read the site height from the carrier definition and the height from the labware definition, then add them.
 
 This constraint affects which carriers can be used with tall labware. See individual labware sections for specific guidance.
 
@@ -77,11 +91,11 @@ Multiflex (MFX) carriers are **modular, custom-configured carriers** where diffe
 
 ### Module Types and Compatibility
 
-Each MFX module follows the compatibility rules of its corresponding standard carrier:
+Each MFX module follows the **footprint** rules of its corresponding standard carrier. Heights do not carry over: MFX module sites sit **2.7 - 4.7 mm higher** than the standard carriers, so recalculate the clearance with the module's own site height.
 
 | MFX Module Type | Follows Compatibility of | Compatible Labware |
 |-----------------|-------------------------|-------------------|
-| MTP module | Standard plate carriers (PLT_CAR_L5_MTP) | Standard microtiter plates |
+| MTP module | Standard plate carriers (PLT_CAR_L5_MTP) - footprint only | Standard microtiter plates |
 | DWP module | Deep well carriers (PLT_CAR_L5_DWP) | Deep well plates |
 | PCR96 module | PCR carriers | 96-well PCR plates only |
 | Tip rack module | Tip carriers (TIP_CAR_*) | Standard tip racks |
@@ -90,7 +104,7 @@ Each MFX module follows the compatibility rules of its corresponding standard ca
 
 ### Height Restrictions
 
-**Height restrictions depend on the specific module and its mounting height on the MFX base.** Check your custom MFX carrier definition's site heights to calculate clearance (Total = Site Height + Labware Height ≤ 145mm).
+**Height restrictions depend on the specific module and its mounting height on the MFX base.** Check your custom MFX carrier definition's site heights to calculate clearance (Total = Site Height + Labware Height ≤ 140 mm). Because the sites are 2.7 - 4.7 mm higher than on the standard carrier, labware that is close to the limit on a standard carrier may be over it on MFX.
 
 ### Finding Module Compatibility
 
@@ -129,7 +143,7 @@ Standard 96-well, 384-well, 1536-well (or any other well format) microplates wit
 - **PLT_CAR_L4HHS_*** (4 sites with heater/shaker, all variants) - Site height: 112.7mm → Total: ~127mm ✅
 - **PLT_CAR_L4ST_*** (4 stack carriers) - Various heights ✅
 
-**All clearances are SAFE** (well under 145mm limit)
+**All clearances are SAFE** (under the 140 mm design limit)
 
 ### ❌ Incompatible Carriers
 **Do NOT use these:**
@@ -164,12 +178,12 @@ Deep well plates with SBS footprint, typically 1mL or 2mL well capacity.
 
 ### ❌ Incompatible Carriers
 **Do NOT use - COLLISION RISK:**
-- **PLT_CAR_L5_MTP** ❌ - Site height: 107.3mm → Total: 150mm ❌ **EXCEEDS 145mm!**
-- **PLT_CAR_L5MD** ❌ - Site height: 111.8mm → Total: 155mm ❌ **EXCEEDS 145mm!**
-- **PLT_CAR_P3MD** ❌ - Site height: 111.5mm → Total: 155mm ❌ **EXCEEDS 145mm!**
-- **PLT_CAR_L5PCR** ❌ - Site height: 109.2mm → Total: 152mm ❌ **EXCEEDS 145mm!**
-- **PLT_CAR_L4HD** ❌ - Site height: 118.2mm → Total: 161mm ❌ **EXCEEDS 145mm!**
-- **PLT_CAR_P3HD** ❌ - Site height: 117.7mm → Total: 161mm ❌ **EXCEEDS 145mm!**
+- **PLT_CAR_L5_MTP** ❌ - Site height: 107.3mm → Total: 150mm ❌ **EXCEEDS the 140 mm limit!**
+- **PLT_CAR_L5MD** ❌ - Site height: 111.8mm → Total: 155mm ❌ **EXCEEDS the 140 mm limit!**
+- **PLT_CAR_P3MD** ❌ - Site height: 111.5mm → Total: 155mm ❌ **EXCEEDS the 140 mm limit!**
+- **PLT_CAR_L5PCR** ❌ - Site height: 109.2mm → Total: 152mm ❌ **EXCEEDS the 140 mm limit!**
+- **PLT_CAR_L4HD** ❌ - Site height: 118.2mm → Total: 161mm ❌ **EXCEEDS the 140 mm limit!** (a 96-well PCR plate, 23.5 mm, gives about 141.7 mm: verify first)
+- **PLT_CAR_P3HD** ❌ - Site height: 117.7mm → Total: 161mm ❌ **EXCEEDS the 140 mm limit!**
 - **PLT_CAR_L4HHS_*** (heater/shaker variants) ❌ - Site height: 112.7mm → Total: 156mm ❌
 - **PLT_CAR_L5FLEX_MD** ❌ - Site height: 115.8mm → Total: 159mm ❌
 - All reagent carriers (RGT_CAR_*) - Wrong footprint
@@ -333,8 +347,8 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 
 #### ❌ Incompatible Carriers
 **COLLISION RISK - Do NOT use:**
-- **PLT_CAR_L5_MTP** ❌ - Site height: 107.3mm → Total: 149mm ❌ **TOO CLOSE TO LIMIT**
-- **PLT_CAR_L5MD** ❌ - Site height: 111.8mm → Total: 154mm ❌ **EXCEEDS 145mm!**
+- **PLT_CAR_L5_MTP** ❌ - Site height: 107.3mm → Total: 149mm ❌ **EXCEEDS the 140 mm limit!**
+- **PLT_CAR_L5MD** ❌ - Site height: 111.8mm → Total: 154mm ❌ **EXCEEDS the 140 mm limit!**
 - **PLT_CAR_P3MD** ❌ - Similar issue
 - **PLT_CAR_L5PCR** ❌ - Similar issue
 - All high-profile plate carriers ❌
@@ -358,9 +372,9 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 **ONLY these specialized carriers:**
 - **RGT_20ml_Container_<black or natural>**:  Hamilton 20mL reservoir .  Use **RGT_CAR_5R60** (5 positions for 60mL. Fits 5x 20mL reservoirs with adapter PN 95477-01) 
 - **RGT_CONT_50ml**:  Hamilton 50mL reservoir .  Use **RGT_CAR_5R** (5 positions for 50mL) 
-- **RGT_CONT_60ml**:  Hamilton 50mL reservoir .  Use **RGT_CAR_5R60** (5 positions for 60mL) 
+- **RGT_CONT_60ml**:  Hamilton 60mL reservoir .  Use **RGT_CAR_5R60** (5 positions for 60mL) 
 - **RGT_CONT_120ml**:  Hamilton 120mL reservoir .  Use **RGT_CAR_3R120** (3 positions for 120mL) 
-- **RGT_CONT_200ml**:  Hamilton 200mL reservoir .  Use **RGT_CAR_4R200** (4 positions for 200mL) 
+- **RGT_200ml**:  Hamilton 200mL reservoir .  Use **RGT_CAR_4R200** (4 positions for 200mL) 
 - **RGT_VESSEL_100ml**:  Hamilton 100mL reservoir .  Use **RGT_CAR_4R100** (4 positions for 100mL) 
 - **RGT_VESSEL_400ml**:  Hamilton 400mL reservoir .  Use **RGT_CAR_1R400** (1 positions for 400mL) 
 
@@ -415,7 +429,7 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 - All tip carriers
 
 #### Notes
-- **Near the 145mm limit!** Total height is 140mm
+- **At the 140 mm design limit** (total height 140mm)
 - Do not stack or add adapters
 
 ---
@@ -447,7 +461,7 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 
 #### ✅ Compatible Carriers
 **ONLY this carrier:**
-- **RGT_CAR_4R200** (4 positions) - Site height: 34.1mm → Total: 144mm ⚠️ **VERY CLOSE TO LIMIT**
+- **RGT_CAR_4R200** (4 positions) - Site height: 34.1mm → Total: 144mm ⚠️ **above the 140 mm design limit; this is Hamilton's own carrier/container pair, verify before use**
 
 #### ❌ Incompatible Carriers
 - All PLT_CAR_* (wrong footprint)
@@ -455,7 +469,7 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 - All tip carriers
 
 #### Notes
-- **⚠️ WARNING:** Total height 144mm is extremely close to 145mm limit!
+- **⚠️ WARNING:** Total height 144mm is above the 140 mm design limit and close to 145 mm.
 - Verify clearance before use
 - Do not use taller variants if available
 
@@ -479,6 +493,17 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 - PLT_CAR_* (plate carriers)
 - RGT_CAR_* (reagent carriers)
 
+#### Choosing the tip carrier
+The carrier depends on the instrument's channels and how many racks are needed, **not on the tip size**. Any standard tip rack (10, 50, 300 or 1000 µL, filter or not) fits any of these three:
+
+| Carrier | Sites | Use it for |
+|---|---|---|
+| **TIP_CAR_480BC** | 5, landscape | **The default.** Use it unless there is a reason below. |
+| **TIP_CAR_384BC** | 4, landscape, grouped toward the center of the carrier | 16-channel systems: random access to the racks by all 16 channels. |
+| **TIP_CAR_288** | 3, portrait | 12-channel systems: the racks sit in portrait, so all 12 channels pick up a full row of tips in one go. |
+
+The "384" in TIP_CAR_384BC has nothing to do with 384-well formats or 50 µL tips. Nested tip racks (NTR) go on **TIP_CAR_NTR** (below), whatever the channel count.
+
 #### Notes
 - These tip racks have a specific footprint and snapping tabs, They can only be placed on the dedicated tip carriers or individual multiflex tip modules.
 
@@ -490,12 +515,12 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 **Description:** Stackable tip racks with SBS-compatible footprint. Also described as NTR.  
 - Only non-filter tips
 - 10µL, 50µL or 300µL NTR tip sizes available for 1mL channels or MPH96. 
-- Only 50µL NTR tip size available for MPH384. 
+- Only 50µL NTR tip size available for MPH384. The 384-head NTR does not use `TIP_CAR_NTR`; it has its own pedestal (`Pedestal - NTR1 384`). Look it up with `search_labware` before building the layout.
 **Typical dimensions:** ~122 × 83mm (slightly smaller than full SBS)
 
 #### ✅ Compatible Carriers
 **Dedicated tip carriers:**
-- **TIP_CAR_NTR** (5 positions, can stack up to 4xNTR on each position, 20 NTR total). - Site height: 29mm
+- **TIP_CAR_NTR** (5 positions, 1 - 4 stacked NTRs on each position, 20 NTR total, for 300 µL, 50 µL or 10 µL NTRs). Add with `add_ntr(..., stack=N)`. - Site height: 29mm
 
 
 #### ❌ Incompatible Carriers
@@ -530,12 +555,19 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 
 ### Standard Tube Racks (SBS footprint)
 
-**Description:** Tube racks holding various tube sizes with SBS-compatible footprint
+**Description:** Hamilton sample carriers (`SMP_CAR_*`) that hold tubes directly. They come in 12, 16, 24 and 32 tube formats for tube diameters of 12 - 29 mm and tube lengths of 75 - 115 mm, with 12/24/32-position variants that carry a second row of smaller tubes (`..C12..`).
 
 #### ✅ Compatible Carriers
-- May work on some PLT_CAR carriers depending on tube rack height
+- **SMP_CAR_*** sample carriers. Add one with `add_tube_carrier(...)`. Every SMP_CAR definition already includes its tubes, so nothing else is needed.
+- Use `add_tubes_to_carrier(...)` only when a single carrier must hold several different tube types.
+- Tubes can only be used on SMP_CAR carriers.
+
+#### Notes
+- Most SMP_CAR carriers are 1 track wide, the 12 and 16 tube versions are 2 tracks (check `width_tracks` with `search_labware`).
+- Tube height varies with the tube; check the clearance with the tube in its carrier.
 
 #### ❌ Incompatible Carriers
+- PLT_CAR_* (plate carriers) - Wrong footprint for tubes
 - RGT_CAR_* (reagent carriers) - Wrong footprint
 - TIP_CAR_* (tip carriers) - Wrong footprint
 
@@ -565,8 +597,8 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 | Standard tip racks | TIP_CAR_480BC, TIP_CAR_384BC, TIP_CAR_288 | RGT_CAR_* , PLT_CAR_*|
 | Nested tip racks | TIP_CAR_NTR | RGT_CAR_* , PLT_CAR_*|
 | Hamilton tip boxes | Tip Box carriers (50µL/300µL or 1mL) | PLT_CAR_*, RGT_CAR_*, TIP_CAR_* |
-| MFX carrier with MTP module | Follow PLT_CAR_L5_MTP rules | Check specific module site height |
-| MFX carrier with DWP module | Follow PLT_CAR_L5_DWP rules | Check specific module site height |
+| MFX carrier with MTP module | Footprint as PLT_CAR_L5_MTP | Recalculate height: module sites are 2.7 - 4.7 mm higher |
+| MFX carrier with DWP module | Footprint as PLT_CAR_L5_DWP | Recalculate height: module sites are 2.7 - 4.7 mm higher |
 | MFX carrier with other modules | Follow rules for corresponding standard carrier | Check specific module site height |
 
 ---
@@ -574,7 +606,7 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 ## Common Mistakes to Avoid
 
 ### ❌ MISTAKE #1: Using PLT_CAR_L5_MTP for deep well plates
-**Problem:** Total height exceeds 145mm → collision risk  
+**Problem:** Total height exceeds the 140 mm limit → collision risk  
 **Solution:** Use PLT_CAR_L5_DWP instead
 
 ### ❌ MISTAKE #2: Trying to put Hamilton 60/120mL on plate carriers
@@ -582,7 +614,7 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 **Solution:** Must use dedicated RGT_CAR_5R60 or RGT_CAR_3R120
 
 ### ❌ MISTAKE #3: Using tall SBS reservoirs (300mL) on high carriers
-**Problem:** May exceed or come very close to 145mm limit  
+**Problem:** May exceed the 140 mm limit  
 **Solution:** Use PLT_CAR_L5_DWP or other low-profile carrier
 
 ### ❌ MISTAKE #4: Semi-skirted PCR plates without adapter
@@ -621,66 +653,79 @@ Reagent reservoirs with SBS footprint (127 × 86mm), typically multi-channel or 
 
 ## Quick Reference: Carrier Site Heights
 
-For clearance calculations: Total Height = Site Height + Labware Height (must be ≤ 145mm)
+For clearance calculations: Total Height = Site Height + Labware Height (should be ≤ 140mm; verify first between 140 and 145mm)
 
 ### Plate Carriers (by Available Clearance)
 
-**⚠️ Low Clearance (<30mm available) - Standard plates only:**
-| Carrier | Sites | Site Height | Max Labware |
+**⚠️ Low clearance - standard plates only:**
+| Carrier | Sites | Site Height | Max Labware (140 - site) |
 |---------|-------|-------------|-------------|
-| PLT_CAR_L4HD | 4 | 118.2mm | 26.8mm |
-| PLT_CAR_P3HD | 3 | 117.7mm | 27.3mm |
-| PLT_CAR_L5FLEX_MD | 5 | 115.8mm | 29.2mm |
+| PLT_CAR_L4HD | 4 | 118.2mm | 21.8mm |
+| PLT_CAR_P3HD | 3 | 117.7mm | 22.3mm |
+| PLT_CAR_L5FLEX_MD | 5 | 115.8mm | 24.2mm |
 
-**📊 Medium Clearance (30-50mm) - Standard plates & PCR:**
-| Carrier | Sites | Site Height | Max Labware |
+**📊 Medium clearance - standard plates & PCR:**
+| Carrier | Sites | Site Height | Max Labware (140 - site) |
 |---------|-------|-------------|-------------|
-| PLT_CAR_L5MD | 5 | 111.8mm | 33.2mm |
-| PLT_CAR_P3MD | 3 | 111.5mm | 33.5mm |
-| PLT_CAR_L5PCR | 5 | 109.2mm | 35.8mm |
-| **PLT_CAR_L5_MTP** | **5** | **107.3mm** | **37.7mm** |
-| PLT_CAR_L4HHS (all) | 4 | 112.7mm | 32.3mm |
+| PLT_CAR_L5MD | 5 | 111.8mm | 28.2mm |
+| PLT_CAR_P3MD | 3 | 111.5mm | 28.5mm |
+| PLT_CAR_L5PCR | 5 | 109.2mm | 30.8mm |
+| **PLT_CAR_L5_MTP** | **5** | **107.3mm** | **32.7mm** |
+| PLT_CAR_L4HHS (all) | 4 | 112.7mm | 27.3mm |
 
-**✅ High Clearance (>50mm) - Deep wells & tall SBS OK:**
-| Carrier | Sites | Site Height | Max Labware |
+**✅ High clearance - deep wells & tall SBS OK:**
+| Carrier | Sites | Site Height | Max Labware (140 - site) |
 |---------|-------|-------------|-------------|
-| PLT_CAR_L5FLEX_AC | 5 | 89.1mm | 55.9mm |
-| PLT_CAR_L5AC | 5 | 86.2mm | 58.8mm |
-| PLT_CAR_P3AC | 3 | 85.9mm | 59.1mm |
-| PLT_CAR_L4_HHS-ALT | 4 | 83.0mm | 62.0mm |
-| **PLT_CAR_L5_DWP** | **5** | **81.8mm** | **63.2mm** |
-| PLT_CAR_L4HHC | 4 | 80.6mm | 64.4mm |
-| PLT_CAR_L5_ALT | 5 | 75.5mm | 69.5mm |
+| PLT_CAR_L5FLEX_AC | 5 | 89.1mm | 50.9mm |
+| PLT_CAR_L5AC | 5 | 86.2mm | 53.8mm |
+| PLT_CAR_P3AC | 3 | 85.9mm | 54.1mm |
+| PLT_CAR_L4_HHS-ALT | 4 | 83.0mm | 57.0mm |
+| **PLT_CAR_L5_DWP** | **5** | **81.8mm** | **58.2mm** |
+| PLT_CAR_L4HHC | 4 | 80.6mm | 59.4mm |
+| PLT_CAR_L5_ALT | 5 | 75.5mm | 64.5mm |
 
 ### Reagent Carriers
 
-| Carrier | Sites | Site Height | Max Labware | For Labware |
+| Carrier | Sites | Site Height | Max Labware (140 - site) | For Labware |
 |---------|-------|-------------|-------------|-------------|
-| **RGT_CAR_5R60** | 5 | 63.2mm | 81.8mm | Hamilton 60mL and Hamilton 20mL|
-| **RGT_CAR_5R** | 5 | 18.5mm | 126.5mm | Hamilton 50mL |
-| **RGT_CAR_3R120** | 3 | 45.0mm | 100.0mm | Hamilton 120mL |
-| **RGT_CAR_4R200** | 4 | 34.1mm | 110.9mm | Hamilton 200mL |
-| RGT_CAR_4R100 | 4 | 17.5mm | 127.5mm | Hamilton 100mL |
-| RGT_CAR_1R400 | 1 | 17.5mm | 127.5mm | Hamilton 400mL |
-| RGT_CAR_12R | 12 | 81.0mm | 64.0mm | Troughs |
-| RGT_CAR_2R6C | 8 | 63.2mm | 81.8mm | 2 reagent + 6 control |
+| **RGT_CAR_5R60** | 5 | 63.2mm | 76.8mm | Hamilton 60mL and Hamilton 20mL|
+| **RGT_CAR_5R** | 5 | 18.5mm | 121.5mm | Hamilton 50mL |
+| **RGT_CAR_3R120** | 3 | 45.0mm | 95.0mm | Hamilton 120mL |
+| **RGT_CAR_4R200** | 4 | 34.1mm | 105.9mm | Hamilton 200mL |
+| RGT_CAR_4R100 | 4 | 17.5mm | 122.5mm | Hamilton 100mL |
+| RGT_CAR_1R400 | 1 | 17.5mm | 122.5mm | Hamilton 400mL |
+| RGT_CAR_12R | 12 | 81.0mm | 59.0mm | Troughs |
+| RGT_CAR_2R6C | 8 | 63.2mm (2 reagent sites) / 56.2mm (6 control sites) | 76.8mm / 83.8mm | 2 reagent + 6 control |
 
 ### Tip Carriers
 
-| Carrier | Sites | Site Height | Max Labware |
+| Carrier | Sites | Site Height | Max Labware (140 - site) |
 |---------|-------|-------------|-------------|
-| TIP_CAR_480BC | 5 | 115.0mm | 30.0mm |
-| TIP_CAR_384BC | 4 | 114.8mm | 30.2mm |
-| TIP_CAR_288 | 3 | 114.7mm | 30.3mm |
-| TIP_CAR_NTR | 5 | 29.0mm | 116.0mm |
-| Tip Box 50µL/300µL | 4 | 57.2mm | 87.8mm |
-| Tip Box 1mL | 4 | 22.7mm | 122.3mm |
+| TIP_CAR_480BC | 5 | 115.0mm | 25.0mm |
+| TIP_CAR_384BC | 4 | 114.8mm | 25.2mm |
+| TIP_CAR_288 | 3 | 114.7mm | 25.3mm |
+| TIP_CAR_NTR | 5 | 29.0mm | 111.0mm |
+| Tip Box 50µL/300µL | 4 | 57.2mm | 82.8mm |
+| Tip Box 1mL | 4 | 22.7mm | 117.3mm |
 
 ### PCR Carriers
 
-| Carrier | Sites | Site Height | Max Labware |
+| Carrier | Sites | Site Height | Max Labware (140 - site) |
 |---------|-------|-------------|-------------|
-| PCR_CAR_L5_384 | 5 | 113.5mm | 31.5mm |
+| PCR_CAR_L5_384 | 5 | 113.5mm | 26.5mm |
+
+---
+
+## Moving labware (grip heights)
+
+Labware height also decides which gripper can move it. See the `hamilton-gripper-transport` skill for the commands.
+
+| Gripper | Labware height it can grip |
+|---|---|
+| iSWAP (STAR) / IPG (Vantage) | about 5 - 43 mm |
+| CO-RE grips | about 5 - 43 mm |
+| QCG | about 70 - 73 mm |
+| Deep Grasp QCG | about 105 mm |
 
 ---
 
@@ -688,6 +733,7 @@ For clearance calculations: Total Height = Site Height + Labware Height (must be
 
 | Date | Version | Changes | Author |
 |------|---------|---------|--------|
+| 2026-11-09 | 2.1 | Clearance rule (140 mm design limit), tube carriers, MFX heights, NTR and reagent ids, gripper heights | [Your Name] |
 | 2026-09-24 | 2.0 | Restructured to labware-centric organization | [Your Name] |
 | 2026-09-24 | 1.0 | Initial version | [Your Name] |
 

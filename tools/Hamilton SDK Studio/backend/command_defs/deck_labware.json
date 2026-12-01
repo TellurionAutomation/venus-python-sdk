@@ -378,6 +378,12 @@
     }
    }
   },
+  "deck_get_current_layout": {
+   "label": "Get Current Layout (JSON)",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Files",
+   "description": "Return the deck as it is now in the saved-layout JSON format, dynamically added labware included."
+  },
   "deck_get_previous": {
    "label": "Get Previous Deck",
    "group": "Deck & Labware",
@@ -410,6 +416,12 @@
    "group": "Deck & Labware",
    "subgroup": "Deck Files",
    "description": "Return the list of saved deck layouts."
+  },
+  "deck_get_saved_layout": {
+   "label": "Get Saved Layout (JSON)",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Files",
+   "description": "Return the full JSON of a saved deck layout (works before connecting, and on a remote VENUS)."
   },
   "deck_import": {
    "label": "Import Deck",
@@ -485,6 +497,12 @@
     }
    }
   },
+  "deck_set_saved_layout": {
+   "label": "Set Saved Layout (JSON)",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Files",
+   "description": "Write a full saved-layout JSON under a name on the connected VENUS (e.g. one read with Get Saved Layout)."
+  },
   "get_added_carriers": {
    "label": "Get Added Carriers",
    "group": "Deck & Labware",
@@ -527,6 +545,22 @@
    "subgroup": "Status Queries",
    "description": "Return the deck tracks currently available (unoccupied)."
   },
+  "get_barcode_locations": {
+   "group": "Deck & Labware",
+   "subgroup": "Sample Tracking"
+  },
+  "get_deck_position": {
+   "label": "Get Deck Position",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Positions",
+   "description": "Return the carrier and site of one named deck position."
+  },
+  "get_deck_positions": {
+   "label": "Get Deck Positions",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Positions",
+   "description": "Return the named deck positions (carrier site, default <carrier>_<site>) with the labware on each."
+  },
   "get_labware_coordinates": {
    "label": "Get Labware Coordinates",
    "group": "Deck & Labware",
@@ -542,6 +576,10 @@
      "order": 1
     }
    }
+  },
+  "get_labware_details": {
+   "group": "Deck & Labware",
+   "subgroup": "Sample Tracking"
   },
   "get_labware_location": {
    "label": "Get Labware Location",
@@ -600,7 +638,7 @@
   "get_split_wells": {
    "label": "Get Split Wells",
    "group": "Deck & Labware",
-   "subgroup": "Status Queries",
+   "subgroup": "Split Wells",
    "description": "Return the wells currently split, with their slots.",
    "params": {
     "labware_name": {
@@ -664,10 +702,14 @@
     }
    }
   },
+  "get_tilt_settings": {
+   "group": "Deck & Labware",
+   "subgroup": "Tilt Labware"
+  },
   "get_tilted_labware": {
    "label": "Get Tilted Labware",
    "group": "Deck & Labware",
-   "subgroup": "Status Queries",
+   "subgroup": "Tilt Labware",
    "description": "Return every plate currently tilted, with its angle."
   },
   "get_top_labware": {
@@ -715,7 +757,7 @@
   "is_labware_tilted": {
    "label": "Is Labware Tilted",
    "group": "Deck & Labware",
-   "subgroup": "Status Queries",
+   "subgroup": "Tilt Labware",
    "description": "Whether Tilt Labware has left a plate tilted.",
    "params": {
     "labware_name": {
@@ -750,6 +792,29 @@
      "label": "Labware Definition (JSON)",
      "order": 1,
      "help": "Full LabwareDefinition geometry object; see hamilton_venus.models for the schema"
+    }
+   }
+  },
+  "labware_definition_import_definition": {
+   "label": "Import Labware Definition",
+   "group": "Deck & Labware",
+   "subgroup": "Labware",
+   "description": "Import a VENUS labware file (.rck, .tml, ...) as a labware definition.",
+   "params": {
+    "labware_path": {
+     "label": "Labware File Path",
+     "order": 0,
+     "help": "Path of the VENUS labware file to import."
+    },
+    "labware_file_name": {
+     "label": "Labware File Name",
+     "order": 1,
+     "help": "File name to give the imported definition. Leave empty to use the file name from the path. A definition replacing another needs a new name."
+    },
+    "convert_models": {
+     "label": "Convert 3D Models",
+     "order": 2,
+     "help": "Convert the definition's .x / .hxx 3D models to glTF."
     }
    }
   },
@@ -843,6 +908,12 @@
     }
    }
   },
+  "refresh_deck_positions": {
+   "label": "Refresh Deck Positions",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Positions",
+   "description": "Re-read the deck positions from the current layout."
+  },
   "register_taught_offset": {
    "label": "Register Taught Offset",
    "group": "Deck & Labware",
@@ -934,7 +1005,7 @@
   "remove_split_wells": {
    "label": "Remove Split Wells",
    "group": "Deck & Labware",
-   "subgroup": "Carrier & Labware Setup",
+   "subgroup": "Split Wells",
    "description": "Remove split wells; pipetting goes to the well centres again.",
    "params": {
     "labware_name": {
@@ -1017,6 +1088,20 @@
     }
    }
   },
+  "set_barcodes": {
+   "group": "Deck & Labware",
+   "subgroup": "Sample Tracking"
+  },
+  "set_deck_position_name": {
+   "label": "Rename Deck Position",
+   "group": "Deck & Labware",
+   "subgroup": "Deck Positions",
+   "description": "Give a deck position a custom name."
+  },
+  "set_labware_volume": {
+   "group": "Deck & Labware",
+   "subgroup": "Sample Tracking"
+  },
   "shift_labware": {
    "label": "Shift Labware",
    "group": "Deck & Labware",
@@ -1048,7 +1133,7 @@
   "split_wells": {
    "label": "Split Wells",
    "group": "Deck & Labware",
-   "subgroup": "Carrier & Labware Setup",
+   "subgroup": "Split Wells",
    "description": "Let several channels pipette side by side into large wells (6/12/24-well, 50 mL tubes): places channel-pitch slots in each well; pipetting with 2+ channels on a split well is routed to its slots automatically.",
    "params": {
     "labware_name": {
@@ -1091,7 +1176,7 @@
   "tilt_labware": {
    "label": "Tilt Labware",
    "group": "Deck & Labware",
-   "subgroup": "Carrier & Labware Setup",
+   "subgroup": "Tilt Labware",
    "description": "Offset every well of a plate to match a tilt (0-10 degrees; 0 returns it to flat). Plates only; transport is refused while tilted. Does not move the tilt hardware.",
    "params": {
     "labware_name": {

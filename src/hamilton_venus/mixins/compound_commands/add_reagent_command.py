@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from hamilton_venus.models.enums import PreAliquotDisposal
 
@@ -15,8 +15,6 @@ from hamilton_venus.models.enums import PreAliquotDisposal
 from hamilton_venus.models.position import Position
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
     from hamilton_venus.error_handling.profile import ErrorProfile
     from hamilton_venus.models.compound_results import AddReagentResult
@@ -25,10 +23,6 @@ if TYPE_CHECKING:
 
 class AddReagentCommand:
     """Mixin that exposes the :meth:`add_reagent` compound command on :class:`StarClient`."""
-
-    if TYPE_CHECKING:
-
-        def _liquid_classes_for_command(self, *liquid_classes: Any) -> AbstractContextManager[None]: ...
 
     def add_reagent(
         self,
@@ -59,25 +53,24 @@ class AddReagentCommand:
         """
         from hamilton_venus.compound_commands.add_reagent import execute_add_reagent
 
-        with self._liquid_classes_for_command(liquid_class):
-            return execute_add_reagent(
-                cast("InstrumentClient", self),
-                reagent_source=reagent_source,
-                dest_plate=dest_plate,
-                volume=volume,
-                tip_pool=tip_pool,
-                liquid_class=liquid_class,
-                multi_dispense=multi_dispense,
-                pre_aliquot_volume=pre_aliquot_volume,
-                pre_aliquot_disposal=pre_aliquot_disposal,
-                post_aliquot_volume=post_aliquot_volume,
-                post_aliquot_height=post_aliquot_height,
-                channels=channels,
-                optimized_tip_pickup=optimized_tip_pickup,
-                reuse_tips=reuse_tips,
-                aspirate_settings=aspirate_settings,
-                dispense_settings=dispense_settings,
-                error_profile=error_profile,
-                transfer_csv=transfer_csv,
-                follow_csv_order=follow_csv_order,
-            )
+        return execute_add_reagent(
+            cast("InstrumentClient", self),
+            reagent_source=reagent_source,
+            dest_plate=dest_plate,
+            volume=volume,
+            tip_pool=tip_pool,
+            liquid_class=liquid_class,
+            multi_dispense=multi_dispense,
+            pre_aliquot_volume=pre_aliquot_volume,
+            pre_aliquot_disposal=pre_aliquot_disposal,
+            post_aliquot_volume=post_aliquot_volume,
+            post_aliquot_height=post_aliquot_height,
+            channels=channels,
+            optimized_tip_pickup=optimized_tip_pickup,
+            reuse_tips=reuse_tips,
+            aspirate_settings=aspirate_settings,
+            dispense_settings=dispense_settings,
+            error_profile=error_profile,
+            transfer_csv=transfer_csv,
+            follow_csv_order=follow_csv_order,
+        )

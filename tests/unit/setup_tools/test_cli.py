@@ -67,12 +67,26 @@ def test_build_setup_args_includes_force_and_flags() -> None:
     ]
 
 
-def test_main_returns_2_when_both_steps_skipped(monkeypatch) -> None:
-    monkeypatch.setattr(cli, "parse_args", lambda _argv=None: _args(skip_prereqs=True, skip_structure=True))
+def test_main_returns_2_when_every_step_skipped(monkeypatch) -> None:
+    monkeypatch.setattr(
+        cli, "parse_args", lambda _argv=None: _args(skip_prereqs=True, skip_structure=True, skip_catalog=True)
+    )
 
     rc = cli.main([])
 
     assert rc == 2
+
+
+def test_main_catalog_only_is_valid(monkeypatch) -> None:
+    """--skip-prereqs --skip-structure leaves the catalog step, which is a job of its own."""
+    monkeypatch.setattr(cli, "parse_args", lambda _argv=None: _args(skip_prereqs=True, skip_structure=True))
+    calls: list[str] = []
+    monkeypatch.setattr(cli.generate_catalog, "main", lambda _argv=None: calls.append("catalog") or 0)
+
+    rc = cli.main([])
+
+    assert rc == 0
+    assert calls == ["catalog"]
 
 
 def test_main_returns_1_when_user_declines(monkeypatch) -> None:

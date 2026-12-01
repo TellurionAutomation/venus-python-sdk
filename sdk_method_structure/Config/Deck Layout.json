@@ -13,9 +13,23 @@
     "requireDevice": false,
     "controller": "DeckController.smt"
   },
+  "deck.getCurrentLayout": {
+    "nameSpace": "Deck",
+    "description": "Returns the current deck layout in the same JSON as deck.getSavedDeck (carriers, racks, lids, containers, tracking and taught locations), including labware added at runtime.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "DeckController.smt"
+  },
   "deck.getPreviousDeck": {
     "nameSpace": "Deck",
     "description": "Checks whether a previously used deck layout is available to reload.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "DeckController.smt"
+  },
+  "deck.getSavedDeck": {
+    "nameSpace": "Deck",
+    "description": "Returns the full JSON of a saved deck layout (carriers, racks, lids, containers, tracking and taught locations) by name.",
     "enabled": true,
     "requireDevice": false,
     "controller": "DeckController.smt"
@@ -51,6 +65,13 @@
   "deck.saveDeck": {
     "nameSpace": "Deck",
     "description": "Saves the current deck layout to a file.",
+    "enabled": true,
+    "requireDevice": false,
+    "controller": "DeckController.smt"
+  },
+  "deck.setSavedDeck": {
+    "nameSpace": "Deck",
+    "description": "Writes a full saved deck layout JSON under a name, so a layout built on one PC can be used on another.",
     "enabled": true,
     "requireDevice": false,
     "controller": "DeckController.smt"

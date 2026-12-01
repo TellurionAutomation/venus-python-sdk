@@ -110,6 +110,16 @@
      "help": "Leave empty to show every tip pool"
     }
    }
+  },
+  "tip_pool_start_logging": {
+   "label": "Start Tip Counter Logging",
+   "group": "Tips",
+   "description": "Optional: start logging the tip counter library to a TipCounterLog file in the VENUS log folder."
+  },
+  "tip_pool_stop_logging": {
+   "label": "Stop Tip Counter Logging",
+   "group": "Tips",
+   "description": "Stop the tip counter logging started by Start Tip Counter Logging."
   }
  }
 }

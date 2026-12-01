@@ -6,6 +6,7 @@ and Generate Script (writing `LightColor.GREEN` rather than a number).
 
 from __future__ import annotations
 
+import re
 import types
 import typing
 from enum import Enum
@@ -15,14 +16,23 @@ from pydantic import BaseModel
 
 _ACRONYMS = {
     "adc": "ADC", "mad": "MAD", "lld": "LLD", "qcg": "QCG", "ipg": "IPG", "tadm": "TADM", "odtc": "ODTC", "hhc": "HHC",
-    "tec": "TEC", "csv": "CSV", "id": "ID", "mph96": "MPH96", "iswap": "iSWAP", "cor": "CO-RE", "led": "LED", "rgt": "RGT",
+    "tec": "TEC", "csv": "CSV", "id": "ID", "mph96": "MPH96", "mph384": "MPH384", "iswap": "iSWAP", "cor": "CO-RE", "led": "LED", "rgt": "RGT",
     "plc": "PLC", "usb": "USB", "pwm": "PWM", "hsl": "HSL", "rck": "RCK", "ml": "mL", "ul": "µL",
 }
 
 
 def title_words(name: str) -> str:
     """snake_case or UPPER_SNAKE -> 'Title Words', keeping the acronyms this domain uses (ADC, LLD, iSWAP, ...)."""
-    return " ".join(_ACRONYMS.get(word.lower(), word.capitalize()) for word in name.replace("_", " ").split())
+    return " ".join(_title_word(word) for word in name.replace("_", " ").split())
+
+
+def _title_word(word: str) -> str:
+    """One word of a title: an acronym, a volume ("1ML" -> "1 mL") or plain capitalised."""
+    low = word.lower()
+    if low in _ACRONYMS:
+        return _ACRONYMS[low]
+    unit = re.fullmatch(r"(\d+)(ml|ul)", low)
+    return f"{unit.group(1)} {_ACRONYMS[unit.group(2)]}" if unit else word.capitalize()
 
 
 def candidates(annotation: Any) -> list[Any]:

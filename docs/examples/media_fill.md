@@ -131,7 +131,7 @@ $ hamilton-media-fill --find
 COM5  'Media Fill Module V1.00 94821-01 A'  USB Serial Device (COM5)  serial 754393332353519041C0
 ```
 
-Then run the hardware test (`example_scripts\media_fill_hardware_test.py`, see below).
+Then run the hardware test (`example_scripts\devices\media_fill_hardware_test.py`, see below).
 
 Day-to-day use needs **no elevation**. If `--selftest` fails, the `diagnosis` line says
 why:
@@ -369,16 +369,16 @@ missing driver, a COM error). 1.1 returns `1` for any failure; 2.0 returns `1` B
 
 ## Hardware Test
 
-`example_scripts\media_fill_hardware_test.py` checks a real module in stages: preflight, read-only, direction,
+`example_scripts\devices\media_fill_hardware_test.py` checks a real module in stages: preflight, read-only, direction,
 optional sensor check, fill, pump out and stop. It asks before anything pumps, watches all four
 sensors while a pump runs and stops the module if the wrong one trips, writes a `.log` and a
 `.json` per run, and reports which `media_fill_*` functions it used. With the 2.0 library it
 also checks `media_fill_stop_pump` and keeps pump-out runs within 20 s.
 
 ```console
-python example_scripts\media_fill_hardware_test.py --simulate --full                              # dry run
-python example_scripts\media_fill_hardware_test.py --real COM5                                    # nothing pumps
-python example_scripts\media_fill_hardware_test.py --real COM5 --full --speed 60 --timeout 180    # everything, every driver function
+python example_scripts\devices\media_fill_hardware_test.py --simulate --full                              # dry run
+python example_scripts\devices\media_fill_hardware_test.py --real COM5                                    # nothing pumps
+python example_scripts\devices\media_fill_hardware_test.py --real COM5 --full --speed 60 --timeout 180    # everything, every driver function
 ```
 
 Exit code 0 = PASS, 1 = FAIL, 2 = INCOMPLETE (a requested check was skipped).

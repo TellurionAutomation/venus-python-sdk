@@ -19,6 +19,7 @@ from hamilton_workflow_framework.run_log import (
     build_sample_tracking,
     build_trace,
     parse_venus_trace,
+    transfer_steps,
 )
 from hamilton_workflow_framework.run_log._common import run_timezone
 from hamilton_workflow_framework.run_log.errors import decode_error_code, likely_cause
@@ -199,8 +200,49 @@ def test_rebuilt_samples_track_the_liquid_waste_and_link_aspirates(split_well_lo
     assert "Trypsin" not in {l["labware"] for l in rebuilt["labware"]}
 
 
+def _assert_events_link_to_steps(samples):
+    steps = {step["step_id"]: step for step in samples["steps"]}
+    dispenses = [e for e in samples["events"] if e["operation"] == "dispense"]
+    assert dispenses
+    for event in dispenses:
+        step = steps[event["step_id"]]
+        assert step["operation"] == "dispense"
+        assert any(p["labware"] == event["labware"] and p["well"] == event["well"] for p in step["positions"])
+        assert event["labware"] in step["labware"]
+        source = steps[event["source_step_id"]]
+        assert source["operation"] == "aspirate"
+        assert all(p["settings"] for p in source["positions"])
+
+
+def test_rebuilt_samples_carry_transfer_steps(split_well_log):
+    _assert_events_link_to_steps(build_sample_tracking(_without_sample_markers(split_well_log)))
+
+
+def test_older_script_manager_logs_get_steps_rebuilt_from_their_commands(split_well_log):
+    samples = build_sample_tracking(split_well_log)
+    assert samples["source"] == "script_manager"
+    _assert_events_link_to_steps(samples)
+
+
+def test_transfer_step_helpers_resolve_settings_and_definitions():
+    settings = transfer_steps.settings_for(
+        {"channels": [1, 2], "volumes": 10, "liquidClass": "A", "capacitiveLLD": [0, 1], "maxLLdDifference": 3.0,
+         "airTransportRetractDist": 5.0},
+        1,
+    )
+    assert settings == {"capacitive_lld": 1, "max_lld_difference": 3.0, "air_transport_retract_dist": 5.0}
+    definition = {"id": "A", "_internal": {}, "pipettingProperties": {"aspirate": {}, "tadmBands": [1]}}
+    for returned in ({"definitions": [definition]}, {"definition": definition}, {"channels": [{"definition": definition}]}):
+        assert transfer_steps.definitions_of(returned) == {"A": {"id": "A", "pipettingProperties": {"aspirate": {}}}}
+    entry = transfer_steps.position_entry(
+        channel=1, labware="P", well="A1", volume_requested=10, volume=10, settings={"capacitive_lld": 0},
+        liquid_level_mm=5.0, liquid_volume_ul=100.0,
+    )
+    assert entry["liquid_level_mm"] is None and entry["liquid_volume_ul"] is None  # placeholders without LLD
+
+
 def test_rebuilt_samples_on_a_log_without_transfers(tip_error_log):
-    assert build_sample_tracking(tip_error_log) == {"source": "rebuilt", "labware": [], "events": [], "tadm": []}
+    assert build_sample_tracking(tip_error_log) == {"source": "rebuilt", "labware": [], "steps": [], "events": [], "tadm": []}
 
 
 def test_malformed_log_degrades_quietly():

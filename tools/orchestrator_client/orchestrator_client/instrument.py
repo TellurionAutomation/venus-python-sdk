@@ -45,6 +45,10 @@ from .generated_instrument_commands import _GeneratedCommands
 from .orchestrator_session import InstrumentType
 
 
+# The VENUS maintenance methods show dialogs a person must answer, so a run can take hours.
+MAINTENANCE_CALL_TIMEOUT_S = 24 * 3600.0
+
+
 class Instrument(_GeneratedCommands):
     def __init__(
         self,
@@ -241,6 +245,76 @@ class Instrument(_GeneratedCommands):
         """Whether a session is open on the spoke: session_active, instrument_connected,
         simulate, session_id, connection_id and instrument_type."""
         return orchestrator_session.status(self.url, self.spoke_id, call_timeout_s=call_timeout_s)
+
+    def normalize_positions(
+        self,
+        positions: Any,
+        *,
+        rows: int = 8,
+        cols: int = 12,
+        labware_layouts: dict[str, dict[str, Any]] | None = None,
+        well_order: str = "col-asc",
+        channel_count: int | None = None,
+        total_wells: int | None = None,
+        channel_pitch_mm: float | None = None,
+        call_timeout_s: float = 60.0,
+    ) -> dict[str, Any]:
+        """Expand position selectors ("Plate1@A1:C3", "Plate1@col:1,3:5", ...) into the concrete
+        {"count", "positions": [{"labware", "well"}, ...]} the SDK would use. Calls the spoke's
+        normalize_positions tool directly (it is not an SDK command, so it is not in the
+        generated set); needs no session and does not touch the instrument. rows/cols are the
+        default grid for every labware; override per labware with labware_layouts, e.g.
+        {"Plate384": {"rows": 16, "cols": 24}}."""
+        arguments: dict[str, Any] = {
+            "positions": positions,
+            "rows": rows,
+            "cols": cols,
+            "well_order": well_order,
+        }
+        for key, value in (
+            ("labware_layouts", labware_layouts),
+            ("channel_count", channel_count),
+            ("total_wells", total_wells),
+            ("channel_pitch_mm", channel_pitch_mm),
+        ):
+            if value is not None:
+                arguments[key] = value
+        return orchestrator_session._dispatch(  # noqa: SLF001 -- same dispatch run_command uses
+            self.url, self.spoke_id, "normalize_positions", arguments, timeout_s=call_timeout_s
+        )
+
+    def venus_maintenance_run_daily(
+        self, *, wait: bool = True, timeout_s: float | None = None,
+        call_timeout_s: float = MAINTENANCE_CALL_TIMEOUT_S,
+    ) -> Any:
+        """Run the VENUS daily maintenance (needs VENUS idle and NO active session; cannot be
+        simulated; moves hardware).
+        Blocks until the maintenance method ends. It shows VENUS dialogs the user must answer,
+        so this waits up to call_timeout_s (24 h by default) instead of the usual call_timeout_s
+        of the other commands, and timeout_s (the maintenance's own) is unset: no timeout."""
+        return self._run_maintenance("venus_maintenance_run_daily", wait, timeout_s, call_timeout_s)
+
+    def venus_maintenance_run_weekly(
+        self, *, wait: bool = True, timeout_s: float | None = None,
+        call_timeout_s: float = MAINTENANCE_CALL_TIMEOUT_S,
+    ) -> Any:
+        """Run the VENUS weekly maintenance; see venus_maintenance_run_daily."""
+        return self._run_maintenance("venus_maintenance_run_weekly", wait, timeout_s, call_timeout_s)
+
+    def _run_maintenance(
+        self, name: str, wait: bool, timeout_s: float | None, call_timeout_s: float
+    ) -> Any:
+        return orchestrator_session.run_command(
+            self.url,
+            self.spoke_id,
+            name,
+            {"wait": wait, "timeout_s": timeout_s},
+            expected_connection_id=self.connection_id,
+            call_timeout_s=call_timeout_s,
+            recovery=self._recovery,
+            on_held=self.on_held,
+            max_hold_s=self.max_hold_s,
+        )
 
     def finish(self, *, connect_timeout_s: float = 200.0) -> None:
         """Close the session (refusing if a different one than this Instrument's is open),

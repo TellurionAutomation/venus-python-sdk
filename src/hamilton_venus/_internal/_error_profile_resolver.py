@@ -150,7 +150,9 @@ The callback can return:
 - A ``RecoveryAction`` enum: the resolver automatically dispatches to the
   correct submission path (top-level vs per-channel based on context).
 - An ``ErrorRecovery`` payload: submitted directly to the VENUS API with
-  full user control over action IDs and per-channel selections.
+  full user control over action IDs and per-channel selections. With
+  ``selected_action_id=-1`` the error is instead handed to the legacy VENUS
+  operator dialog, exactly as when no callback is registered.
 - ``None``: falls back to ABORT.
 
 Parameters
@@ -249,8 +251,11 @@ class ErrorProfileResolver:
         error_handler_key: str,
         retry_tracking_ttl_seconds: int = _DEFAULT_RETRY_TRACKING_TTL_SECONDS,
         on_operator_error_escalation: OperatorEscalationCallback | None = None,
+        on_operator_involved: Callable[[str], None] | None = None,
     ) -> None:
         self._venus = venus_client
+        # Told the error UUID whenever an error is put to an operator (callback or VENUS dialog).
+        self._on_operator_involved = on_operator_involved
         self._deadline_control = deadline_control
         self._active_profile = profile
         self._classifier = classifier
@@ -1189,6 +1194,11 @@ class ErrorProfileResolver:
             "Operator escalation triggered for uuid=%s",
             error.uuid,
         )
+        if entry.allow_operator and self._on_operator_involved is not None:
+            try:
+                self._on_operator_involved(error.uuid)
+            except Exception:
+                _logger.warning("_escalate: on_operator_involved hook failed for uuid=%s", error.uuid, exc_info=True)
         if entry.allow_operator and self._on_operator_error_escalation is not None:
             _logger.info(
                 "_escalate: uuid=%s invoking operator escalation callback (%s)",
@@ -1274,6 +1284,14 @@ class ErrorProfileResolver:
 
             # Handle ErrorRecovery directly from callback (advanced path)
             if isinstance(selected_action, ErrorRecovery):
+                if selected_action.selected_action_id == -1:
+                    _logger.info(
+                        "_escalate: uuid=%s callback returned selected_action_id=-1; deferring to legacy "
+                        "VENUS operator dialog",
+                        error.uuid,
+                    )
+                    await self._submit_legacy_operator_fallback(error, "operator callback deferred to VENUS dialog")
+                    return
                 _logger.info(
                     "_escalate: uuid=%s callback returned ErrorRecovery payload; submitting directly",
                     error.uuid,

@@ -1,0 +1,25 @@
+
+// this ALWAYS GENERATED file contains the sub-method library header
+// Generated at 11/26/2026 11:43:42 AM
+
+#pragma global
+#ifndef HSL_RUNTIME
+namespace MPH384Controller {
+function _InitLibrary() { }
+function _ExitLibrary() { }
+function mph384_aspirate( device & ML_STAR ) variable {  return (0); }
+function mph384_detectLiquidLevel( device & ML_STAR ) variable {  return (0); }
+function mph384_dispense( device & ML_STAR ) variable {  return (0); }
+function mph384_getStatus( device & ML_STAR ) variable {  return (0); }
+function mph384_moveAxis( device & ML_STAR ) variable {  return (0); }
+function mph384_parkBack( device & ML_STAR ) variable {  return (0); }
+function mph384_parkFront( device & ML_STAR ) variable {  return (0); }
+function mph384_tipEject( device & ML_STAR ) variable {  return (0); }
+function mph384_tipPickup( device & ML_STAR ) variable {  return (0); }
+} // namespace
+#endif
+
+#ifdef HSL_RUNTIME
+#include __filename__ ".hsi"
+#endif
+// $$author=Bare_B$$valid=0$$time=2026-11-26 11:43$$checksum=1d8c427e$$length=083$$

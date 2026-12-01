@@ -209,7 +209,7 @@ positive angle lifts the right side of the plate in both. Its hinge is a pin und
 plate's real angle can differ a little from the commanded one (about 10.8 for 10 on the module tested).
 Measure both once per module with four probe readings and `fit_tilt_hinge()`, and give the result to
 `tilt_labware`; see [Calibrating a Tilt Module](./deck_and_layout.md#calibrating-a-tilt-module) and
-`example_scripts/tilt_module_fit_hinge.py`.
+`example_scripts/devices/tilt_module_fit_hinge.py`.
 
 ---
 

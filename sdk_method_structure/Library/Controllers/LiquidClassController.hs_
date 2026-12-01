@@ -1,17 +1,20 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 4:36:27 PM
+// Generated at 11/26/2026 10:41:20 AM
 
 #pragma global
 #ifndef HSL_RUNTIME
 namespace LiquidController {
 function _InitLibrary() { }
 function _ExitLibrary() { }
+function liquidClass_deleteLiquidClass(  ) variable {  return (0); }
 function liquidClass_getLiquidClass(  ) variable {  return (0); }
+function liquidClass_getLiquidClassDefinitions(  ) variable {  return (0); }
 function liquidClass_getLiquidClasses(  ) variable {  return (0); }
 function liquidClass_getLiquidDevices(  ) variable {  return (0); }
 function liquidClass_getLiquidNames(  ) variable {  return (0); }
 function liquidClass_getTipTypes(  ) variable {  return (0); }
+function liquidClass_importLiquidClassDefinitions(  ) variable {  return (0); }
 function liquidClass_pullLiquidClasses(  ) variable {  return (0); }
 function liquidClass_pushLiquidClasses(  ) variable {  return (0); }
 function liquidClass_updateLiquidClass(  ) variable {  return (0); }
@@ -21,4 +24,4 @@ function liquidClass_updateLiquidClass(  ) variable {  return (0); }
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:36$$checksum=a659cdb0$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-26 10:41$$checksum=d9176b4e$$length=083$$

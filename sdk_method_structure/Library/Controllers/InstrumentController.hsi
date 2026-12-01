@@ -32,8 +32,10 @@ function configuration_getDeckDimensions(  ) variable ;
 function configuration_getDeckTracks(  ) variable ;
 function configuration_getWasteLocations( device & Device ) variable ;
 function status_getInstrumentType(  ) variable ;
+function status_getTADMMode(  ) variable ;
 function status_isConnected(  ) variable ;
 function status_isIdle(  ) variable ;
+function status_setTADMMode(  ) variable ;
 function status_terminate(  ) variable ;
 // }} ""
 function _InitLibrary() {
@@ -67,114 +69,114 @@ private variable l_arrValues[];
 private variable l_intCode;
 // {{ 5 "status_isConnected" "InitLocals"
 // }} ""
-// {{ 661 1 0 "af311685_1bf0_440e_a5a4a6b3f40fd512" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 736 1 0 "af311685_1bf0_440e_a5a4a6b3f40fd512" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_strSubmethodName = Translate("");
 // }} ""
 {
    l_strSubmethodName = GetFunctionName();
 }
-// {{{ 663 1 0 "2e849e9e_4f21_44eb_bd9a931ca39a8600" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 738 1 0 "2e849e9e_4f21_44eb_bd9a931ca39a8600" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_arrValues = HSLExtensions::String::Split(l_strSubmethodName, Translate("::"), ASWGLOBAL::BOOL::TRUE);
 // }} ""
-// {{ 664 1 0 "41d7bd8c_558d_4a2a_910976f889c54bac" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
+// {{ 739 1 0 "41d7bd8c_558d_4a2a_910976f889c54bac" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
 l_intTotal=l_arrValues.GetSize();
 // }} ""
-// {{ 665 1 0 "57ccf098_f33b_4f58_8c1f6d6985aa8119" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
+// {{ 740 1 0 "57ccf098_f33b_4f58_8c1f6d6985aa8119" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
 l_strSubmethodName=l_arrValues.GetAt(l_intTotal-1);
 // }} ""
-// {{{ 666 1 0 "7411c336_90ee_4953_9733f0c37326d07c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 741 1 0 "7411c336_90ee_4953_9733f0c37326d07c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strCommandCheck = StrMakeLowerCopy(SDK::CurrentCommand);
 // }} ""
-// {{{ 667 1 0 "6feb8032_8de6_4690_9763aa4ba861640b" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 742 1 0 "6feb8032_8de6_4690_9763aa4ba861640b" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::RemoveCharactersFromString(l_strCommandCheck, Translate("_"));
 // }} ""
-// {{{ 668 1 0 "62fd28aa_a393_4be5_91e72a73a8ae78ba" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 743 1 0 "62fd28aa_a393_4be5_91e72a73a8ae78ba" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strSubCheck = StrMakeLowerCopy(l_strSubmethodName);
 // }} ""
-// {{ 669 1 0 "54add18b_bf9e_4310_939feaa179714c81" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 744 1 0 "54add18b_bf9e_4310_939feaa179714c81" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 if (l_strCommandCheck != l_strSubCheck)
 {
 // }} ""
-// {{{ 670 1 0 "053510fe_e07a_4b28_89b4d1b61302455b" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 745 1 0 "053510fe_e07a_4b28_89b4d1b61302455b" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::FALSE);
 // }} ""
-// {{ 671 1 0 "54add18b_bf9e_4310_939feaa179714c81" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 746 1 0 "54add18b_bf9e_4310_939feaa179714c81" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 }
 // }} ""
-// {{{ 672 1 0 "2d1df9c3_08ef_41f5_aa948e979788d921" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 747 1 0 "2d1df9c3_08ef_41f5_aa948e979788d921" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 TRACELEVEL::Trace_02(TRACE_LEVEL_DEBUG, Translate("Submethod Name: "), l_strSubmethodName);
 // }} ""
-// {{ 673 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 748 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 onerror goto errLabel_ABC3745611C846bdB31212097237C937 ;
 err.Clear();
 // }} ""
-// {{{ 674 1 0 "c9d2f306_e17f_4f8e_b7831096c48074f6" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 749 1 0 "c9d2f306_e17f_4f8e_b7831096c48074f6" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Create(l_objReturn);
 // }} ""
-// {{ 675 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 750 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 if (SDK::IsConnected == ASWGLOBAL::BOOL::TRUE)
 {
 // }} ""
-// {{{ 676 1 0 "21b58f9d_76a1_438f_84d00781e941c760" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 751 1 0 "21b58f9d_76a1_438f_84d00781e941c760" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetBooleanProperty(l_objReturn, Translate("isConnected"), 1);
 // }} ""
-// {{ 677 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 752 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 }
 else
 {
 // }} ""
-// {{{ 678 1 0 "fa0a4aa9_bafc_464e_b168cb1b4f1f687f" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 753 1 0 "fa0a4aa9_bafc_464e_b168cb1b4f1f687f" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetBooleanProperty(l_objReturn, Translate("isConnected"), 0);
 // }} ""
-// {{ 679 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 754 1 0 "d41ec770_fdd5_492a_a92f35f68213fdf6" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 }
 // }} ""
-// {{ 680 1 0 "46463297_c03b_41d6_820606b64ff856c1" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 755 1 0 "46463297_c03b_41d6_820606b64ff856c1" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::TRUE;
 // }} ""
-// {{ 681 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 756 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 errLabel_ABC3745611C846bdB31212097237C937 : {}
 onerror goto 0;
 if (err.GetId() != 0)   /* skip handler if no error */
 {
 // }} ""
-// {{ 682 1 0 "21f609aa_3b2f_427c_8e22f2d7ea750bf4" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 757 1 0 "21f609aa_3b2f_427c_8e22f2d7ea750bf4" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::FALSE;
 // }} ""
-// {{{ 683 1 0 "a4ff3173_6c46_41ef_b16591e00dc62395" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 758 1 0 "a4ff3173_6c46_41ef_b16591e00dc62395" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strDescription = ErrGetDescription();
 // }} ""
-// {{{ 684 1 0 "efcc3a5f_e8c2_4324_8db7f7ce2285c981" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 759 1 0 "efcc3a5f_e8c2_4324_8db7f7ce2285c981" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_intCode = ErrGetId();
 // }} ""
-// {{ 685 1 0 "b2886762_7521_4cbc_85fe07d67b0b5700" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 760 1 0 "b2886762_7521_4cbc_85fe07d67b0b5700" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 686 1 0 "11dbd0b6_2c8f_4045_a83f3f9ff8e75e66" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 761 1 0 "11dbd0b6_2c8f_4045_a83f3f9ff8e75e66" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetStringProperty(l_objReturn, Translate("message"), l_strDescription);
 // }} ""
-// {{{ 687 1 0 "d75ff01f_b67c_48e4_9fdf14e7c04e6f7b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 762 1 0 "d75ff01f_b67c_48e4_9fdf14e7c04e6f7b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetIntegerProperty(l_objReturn, Translate("code"), l_intCode);
 // }} ""
-// {{{ 688 1 0 "401c1ac9_f047_473b_a34b9fffe6687404" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 763 1 0 "401c1ac9_f047_473b_a34b9fffe6687404" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::SetCommunicationStatus(l_strDescription);
 // }} ""
-// {{ 689 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 764 1 0 "9fee520b_5cb2_4136_b41cc97b9670fb16" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 }   /* end if from skip handler if no error */
 // }} ""
-// {{ 690 1 0 "1bee81e7_1d1b_42a5_b30fcc9d8faa2e47" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 765 1 0 "1bee81e7_1d1b_42a5_b30fcc9d8faa2e47" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 691 1 0 "05a122db_9e70_4e6d_87e68e4d9fe8020c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 766 1 0 "05a122db_9e70_4e6d_87e68e4d9fe8020c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::GetJson(l_objReturn, l_strReturnJSON);
 // }} ""
-// {{{ 692 1 0 "fa1d6d78_c76c_4918_a268e2fcba8b9fb8" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 767 1 0 "fa1d6d78_c76c_4918_a268e2fcba8b9fb8" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Release(l_objReturn);
 // }} ""
-// {{{ 693 1 0 "a5ed1d48_47c4_43d6_a84725c210a0ebe2" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 768 1 0 "a5ed1d48_47c4_43d6_a84725c210a0ebe2" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::Command_Finish(SDK::CurrentID, l_blnSuccess, l_strReturnJSON);
 // }} ""
-// {{{ 694 1 0 "22c210e5_4b2c_41ae_bae692d10880bdbc" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 769 1 0 "22c210e5_4b2c_41ae_bae692d10880bdbc" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::TRUE);
 // }} ""
 // {{{ 5 "status_isConnected" "End"
@@ -2341,102 +2343,102 @@ private variable l_strCommandCheck;
 private variable l_arrValues[];
 // {{ 5 "status_isIdle" "InitLocals"
 // }} ""
-// {{ 696 1 0 "576a710d_8813_4bbd_9f30639221b7e857" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 771 1 0 "576a710d_8813_4bbd_9f30639221b7e857" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_strSubmethodName = Translate("");
 // }} ""
 {
    l_strSubmethodName = GetFunctionName();
 }
-// {{{ 698 1 0 "e4ec8654_0fd5_4ede_b99d05bbd6e4c686" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 773 1 0 "e4ec8654_0fd5_4ede_b99d05bbd6e4c686" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_arrValues = HSLExtensions::String::Split(l_strSubmethodName, Translate("::"), ASWGLOBAL::BOOL::TRUE);
 // }} ""
-// {{ 699 1 0 "f9b935ad_e5c1_416f_b010233755fdc048" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
+// {{ 774 1 0 "f9b935ad_e5c1_416f_b010233755fdc048" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
 l_intTotal=l_arrValues.GetSize();
 // }} ""
-// {{ 700 1 0 "86c42d9f_9ad9_4ceb_a3873e4d14bd4c39" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
+// {{ 775 1 0 "86c42d9f_9ad9_4ceb_a3873e4d14bd4c39" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
 l_strSubmethodName=l_arrValues.GetAt(l_intTotal-1);
 // }} ""
-// {{{ 701 1 0 "9fa62931_ae6d_4aa5_911c774fc369aaa8" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 776 1 0 "9fa62931_ae6d_4aa5_911c774fc369aaa8" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strCommandCheck = StrMakeLowerCopy(SDK::CurrentCommand);
 // }} ""
-// {{{ 702 1 0 "2aa2a985_edc4_45c3_9203bf32ef8d211e" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 777 1 0 "2aa2a985_edc4_45c3_9203bf32ef8d211e" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::RemoveCharactersFromString(l_strCommandCheck, Translate("_"));
 // }} ""
-// {{{ 703 1 0 "32b0bdd2_8999_490e_9fc6d462242eb2a5" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 778 1 0 "32b0bdd2_8999_490e_9fc6d462242eb2a5" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strSubCheck = StrMakeLowerCopy(l_strSubmethodName);
 // }} ""
-// {{ 704 1 0 "31fa3ed7_2092_45d6_8b0bfbd032afb732" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 779 1 0 "31fa3ed7_2092_45d6_8b0bfbd032afb732" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 if (l_strCommandCheck != l_strSubCheck)
 {
 // }} ""
-// {{{ 705 1 0 "51ade0d9_4aa7_490b_add09df6ec26e67b" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 780 1 0 "51ade0d9_4aa7_490b_add09df6ec26e67b" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::FALSE);
 // }} ""
-// {{ 706 1 0 "31fa3ed7_2092_45d6_8b0bfbd032afb732" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 781 1 0 "31fa3ed7_2092_45d6_8b0bfbd032afb732" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 }
 // }} ""
-// {{{ 707 1 0 "273dda9f_6f84_494d_b125241b5ec90bfa" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 782 1 0 "273dda9f_6f84_494d_b125241b5ec90bfa" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 TRACELEVEL::Trace_02(TRACE_LEVEL_DEBUG, Translate("Submethod Name: "), l_strSubmethodName);
 // }} ""
-// {{ 708 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 783 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 onerror goto errLabel_059FCAD776A24cd5BD081887C4D8793B ;
 err.Clear();
 // }} ""
-// {{{ 709 1 0 "e81f5800_dd5a_42f7_97c07f6b182c0a9a" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 784 1 0 "e81f5800_dd5a_42f7_97c07f6b182c0a9a" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Create(l_objReturn);
 // }} ""
-// {{{ 710 1 0 "33916fb9_aaff_4ee7_8bcf5cc03b40c15a" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 785 1 0 "33916fb9_aaff_4ee7_8bcf5cc03b40c15a" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 TOOLS_HELPER::CheckForConnection();
 // }} ""
-// {{{ 711 1 0 "f058198a_fcb6_4e74_a67010365287a28b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 786 1 0 "f058198a_fcb6_4e74_a67010365287a28b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetBooleanProperty(l_objReturn, Translate("isIdle"), 1);
 // }} ""
-// {{ 712 1 0 "b7d5353f_e049_44b3_9633d29ea178ae6a" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 787 1 0 "b7d5353f_e049_44b3_9633d29ea178ae6a" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::TRUE;
 // }} ""
-// {{ 713 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 788 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 errLabel_059FCAD776A24cd5BD081887C4D8793B : {}
 onerror goto 0;
 if (err.GetId() != 0)   /* skip handler if no error */
 {
 // }} ""
-// {{ 714 1 0 "24a44e20_a07a_49a0_a6515d3311cf0e3e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 789 1 0 "24a44e20_a07a_49a0_a6515d3311cf0e3e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::FALSE;
 // }} ""
-// {{{ 715 1 0 "dde9562d_80aa_49c6_968ff76d4cf09e8e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 790 1 0 "dde9562d_80aa_49c6_968ff76d4cf09e8e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strDescription = ErrGetDescription();
 // }} ""
-// {{{ 716 1 0 "43ecdd20_a13c_4231_a36b53451d8ee35b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 791 1 0 "43ecdd20_a13c_4231_a36b53451d8ee35b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_intCode = ErrGetId();
 // }} ""
-// {{ 717 1 0 "97c78521_81cf_4a16_a6eef87528698181" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 792 1 0 "97c78521_81cf_4a16_a6eef87528698181" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 718 1 0 "c4831182_3631_47d5_b123901babc7225b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 793 1 0 "c4831182_3631_47d5_b123901babc7225b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetStringProperty(l_objReturn, Translate("message"), l_strDescription);
 // }} ""
-// {{{ 719 1 0 "7d2a497a_7880_403b_bbfb8b9d6b9a7161" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 794 1 0 "7d2a497a_7880_403b_bbfb8b9d6b9a7161" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetIntegerProperty(l_objReturn, Translate("code"), l_intCode);
 // }} ""
-// {{{ 720 1 0 "1c793454_3602_492f_83724fd22a1af225" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 795 1 0 "1c793454_3602_492f_83724fd22a1af225" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::SetCommunicationStatus(l_strDescription);
 // }} ""
-// {{ 721 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 796 1 0 "c5654880_f2c4_4142_81349d8a24ab6365" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 }   /* end if from skip handler if no error */
 // }} ""
-// {{ 722 1 0 "f78d0328_5912_4106_9f08135e12910cc9" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 797 1 0 "f78d0328_5912_4106_9f08135e12910cc9" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 723 1 0 "57029e06_5c27_440c_80e06ba8811071e9" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 798 1 0 "57029e06_5c27_440c_80e06ba8811071e9" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::GetJson(l_objReturn, l_strReturnJSON);
 // }} ""
-// {{{ 724 1 0 "b0998bf1_7a2f_4754_89013c5db6c69bdd" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 799 1 0 "b0998bf1_7a2f_4754_89013c5db6c69bdd" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Release(l_objReturn);
 // }} ""
-// {{{ 725 1 0 "b584ed1c_5a69_4135_b47596ba634ac830" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 800 1 0 "b584ed1c_5a69_4135_b47596ba634ac830" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::Command_Finish(SDK::CurrentID, l_blnSuccess, l_strReturnJSON);
 // }} ""
-// {{{ 726 1 0 "ec239b90_5dd7_47fe_bbb48bf53ec57f62" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 801 1 0 "ec239b90_5dd7_47fe_bbb48bf53ec57f62" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::TRUE);
 // }} ""
 // {{{ 5 "status_isIdle" "End"
@@ -2571,112 +2573,721 @@ private variable l_strCommandCheck;
 private variable l_arrValues[];
 // {{ 5 "status_terminate" "InitLocals"
 // }} ""
-// {{ 728 1 0 "c280188e_dd32_4871_be93acbff68f066e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 898 1 0 "c280188e_dd32_4871_be93acbff68f066e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_strSubmethodName = Translate("");
 // }} ""
 {
    l_strSubmethodName = GetFunctionName();
 }
-// {{{ 730 1 0 "8abd0e06_4acc_4c48_b8c60b954d0903ce" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 900 1 0 "8abd0e06_4acc_4c48_b8c60b954d0903ce" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_arrValues = HSLExtensions::String::Split(l_strSubmethodName, Translate("::"), ASWGLOBAL::BOOL::TRUE);
 // }} ""
-// {{ 731 1 0 "97d8f647_24ab_45d4_820d4319231be436" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
+// {{ 901 1 0 "97d8f647_24ab_45d4_820d4319231be436" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
 l_intTotal=l_arrValues.GetSize();
 // }} ""
-// {{ 732 1 0 "0775defe_85ea_402b_a36b8994b63ef6a8" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
+// {{ 902 1 0 "0775defe_85ea_402b_a36b8994b63ef6a8" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
 l_strSubmethodName=l_arrValues.GetAt(l_intTotal-1);
 // }} ""
-// {{{ 733 1 0 "9f7e4cab_b49f_4c9f_bd4ae6bb42f45d55" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 903 1 0 "9f7e4cab_b49f_4c9f_bd4ae6bb42f45d55" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strCommandCheck = StrMakeLowerCopy(SDK::CurrentCommand);
 // }} ""
-// {{{ 734 1 0 "5705567a_8a6d_428d_b4c386de22d59d5a" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 904 1 0 "5705567a_8a6d_428d_b4c386de22d59d5a" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::RemoveCharactersFromString(l_strCommandCheck, Translate("_"));
 // }} ""
-// {{{ 735 1 0 "7868833f_a306_4ad7_bd4cc2f52c4fa959" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 905 1 0 "7868833f_a306_4ad7_bd4cc2f52c4fa959" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strSubCheck = StrMakeLowerCopy(l_strSubmethodName);
 // }} ""
-// {{ 736 1 0 "b44ad27b_090a_4c4f_979acb915c123509" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 906 1 0 "b44ad27b_090a_4c4f_979acb915c123509" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 if (l_strCommandCheck != l_strSubCheck)
 {
 // }} ""
-// {{{ 737 1 0 "428f9bc0_41e5_4fd8_afea04b12c68d669" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 907 1 0 "428f9bc0_41e5_4fd8_afea04b12c68d669" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::FALSE);
 // }} ""
-// {{ 738 1 0 "b44ad27b_090a_4c4f_979acb915c123509" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 908 1 0 "b44ad27b_090a_4c4f_979acb915c123509" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
 }
 // }} ""
-// {{{ 739 1 0 "5e1844d9_3727_4210_ae9824007fd24ac0" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 909 1 0 "5e1844d9_3727_4210_ae9824007fd24ac0" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 TRACELEVEL::Trace_02(TRACE_LEVEL_DEBUG, Translate("Submethod Name: "), l_strSubmethodName);
 // }} ""
-// {{ 740 1 0 "76d43532_de69_4917_a02073c16ecec39f" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 910 1 0 "76d43532_de69_4917_a02073c16ecec39f" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{ 741 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 911 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 onerror goto errLabel_D00C9B11FB6449dfB6CB284AE63647BF ;
 err.Clear();
 // }} ""
-// {{{ 742 1 0 "928664db_5b84_43a7_abb189d048c5e61f" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 912 1 0 "928664db_5b84_43a7_abb189d048c5e61f" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Create(l_objJSON);
 // }} ""
-// {{{ 743 1 0 "d4ef2c36_1bce_4257_ab29213e0bf20d03" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 913 1 0 "d4ef2c36_1bce_4257_ab29213e0bf20d03" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Create(l_objReturn);
 // }} ""
-// {{{ 744 1 0 "3e7be60c_8c94_4a2d_86ca51f536d64a56" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 914 1 0 "3e7be60c_8c94_4a2d_86ca51f536d64a56" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::ParseJson(l_objJSON, SDK::CurrentParams);
 // }} ""
-// {{ 745 1 0 "938ee52f_928f_46f2_95538b87d91fb989" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 915 1 0 "938ee52f_928f_46f2_95538b87d91fb989" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::TRUE;
 // }} ""
-// {{ 746 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 916 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 errLabel_D00C9B11FB6449dfB6CB284AE63647BF : {}
 onerror goto 0;
 if (err.GetId() != 0)   /* skip handler if no error */
 {
 // }} ""
-// {{ 747 1 0 "31cd4d13_69f1_4d59_92b4795f49ada636" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+// {{ 917 1 0 "31cd4d13_69f1_4d59_92b4795f49ada636" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
 l_blnSuccess = ASWGLOBAL::BOOL::FALSE;
 // }} ""
-// {{{ 748 1 0 "277c8113_a3a2_4dc5_b4eff1f0651e11b3" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 918 1 0 "277c8113_a3a2_4dc5_b4eff1f0651e11b3" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_strDescription = ErrGetDescription();
 // }} ""
-// {{{ 749 1 0 "97e20783_7684_4493_bb1973056639fbdc" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 919 1 0 "97e20783_7684_4493_bb1973056639fbdc" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 l_intCode = ErrGetId();
 // }} ""
-// {{ 750 1 0 "10f0ed13_8c37_4b7e_8fa86813ce808bb8" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 920 1 0 "10f0ed13_8c37_4b7e_8fa86813ce808bb8" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 751 1 0 "7b6338f4_0bec_41c5_b9fb4d0e8fe5d5ce" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 921 1 0 "7b6338f4_0bec_41c5_b9fb4d0e8fe5d5ce" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetStringProperty(l_objReturn, Translate("message"), l_strDescription);
 // }} ""
-// {{{ 752 1 0 "8065d057_f338_44d6_9225ef32b24b935d" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 922 1 0 "8065d057_f338_44d6_9225ef32b24b935d" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::SetIntegerProperty(l_objReturn, Translate("code"), l_intCode);
 // }} ""
-// {{ 753 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+// {{ 923 1 0 "17bc602a_3b92_4a6f_bd59e02f55fdfb42" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
 }   /* end if from skip handler if no error */
 // }} ""
-// {{ 754 1 0 "8b1c3407_b34b_4afd_bffbd88cae3f14fe" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+// {{ 924 1 0 "8b1c3407_b34b_4afd_bffbd88cae3f14fe" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
 
 // }} ""
-// {{{ 755 1 0 "87d8712d_cd8f_4009_869bb6f8885e2f1c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 925 1 0 "87d8712d_cd8f_4009_869bb6f8885e2f1c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::GetJson(l_objReturn, l_strReturnJSON);
 // }} ""
-// {{{ 756 1 0 "658d5475_eabe_4c0b_acd8867a5357f3d0" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 926 1 0 "658d5475_eabe_4c0b_acd8867a5357f3d0" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Release(l_objReturn);
 // }} ""
-// {{{ 757 1 0 "a7be8186_a1e3_4995_b397be0286928a6e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+// {{{ 927 1 0 "a7be8186_a1e3_4995_b397be0286928a6e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
 HSLJsonLib::Release(l_objJSON);
 // }} ""
-// {{{ 758 1 0 "2549b82e_a906_4ff1_bc30ceaaa12bc384" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+// {{{ 928 1 0 "2549b82e_a906_4ff1_bc30ceaaa12bc384" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
 API_Helper::Command_Finish(SDK::CurrentID, l_blnSuccess, l_strReturnJSON);
 // }} ""
-// {{{ 759 1 0 "bb131887_ea1f_420d_afff141c186b684c" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+// {{{ 929 1 0 "bb131887_ea1f_420d_afff141c186b684c" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
 return (ASWGLOBAL::BOOL::TRUE);
 // }} ""
 // {{{ 5 "status_terminate" "End"
+}
+// }} ""
+// {{{ 5 "status_getTADMMode" "Begin"
+function status_getTADMMode(  ) variable {
+// }} ""
+private object l_objJSON;
+private object l_objReturn;
+private variable l_strDescription;
+private variable l_blnSuccess;
+private variable l_intCode;
+private variable l_intLoadTrack;
+private variable l_intMaxTrack;
+private variable l_intTotal;
+private variable l_fltDimensionX;
+private variable l_strSubCheck;
+private variable l_strConfigFolder;
+private variable l_strSubmethodName;
+private variable l_fltDimensionY;
+private variable l_strReturnJSON;
+private variable l_strInstrumentType;
+private variable l_strConfigFile;
+private variable l_strCommandCheck;
+private variable l_arrValues[];
+private variable l_intTADMEnabled;
+private variable l_strParamName_Type;
+private variable l_intChannelType;
+private variable l_strTADMEnabled;
+private variable l_strTADMUploadMode;
+private variable l_intUploadMode;
+private variable l_strTADMRecordMode;
+private variable l_intRecordMode;
+private variable l_strChannelType;
+// {{ 5 "status_getTADMMode" "InitLocals"
+// }} ""
+// {{ 661 1 0 "40f36302_88f5_4fdb_9c305a02ef973eed" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{ 662 1 0 "aef532af_34c4_41c5_9a4f2795501cac2e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strSubmethodName = Translate("");
+// }} ""
+{
+   l_strSubmethodName = GetFunctionName();
+}
+// {{{ 664 1 0 "a39c4d5b_5dfb_4a08_b26794eb79524b3b" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_arrValues = HSLExtensions::String::Split(l_strSubmethodName, Translate("::"), ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{ 665 1 0 "301d25a8_7fa5_4d2e_b1198357e1e2c58a" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
+l_intTotal=l_arrValues.GetSize();
+// }} ""
+// {{ 666 1 0 "7c818897_aceb_4de6_bd0d73dc3dc4adbe" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
+l_strSubmethodName=l_arrValues.GetAt(l_intTotal-1);
+// }} ""
+// {{{ 667 1 0 "29e0b077_a1c3_40e0_9089148c08b4b1a4" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strCommandCheck = StrMakeLowerCopy(SDK::CurrentCommand);
+// }} ""
+// {{{ 668 1 0 "85704fca_eda0_4b41_976a455eea29a675" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::RemoveCharactersFromString(l_strCommandCheck, Translate("_"));
+// }} ""
+// {{{ 669 1 0 "4f70a742_7a6a_4315_af0aec171afa85c3" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strSubCheck = StrMakeLowerCopy(l_strSubmethodName);
+// }} ""
+// {{ 670 1 0 "bd7539fb_1faf_4414_b6ac88d373954fa5" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_strCommandCheck != l_strSubCheck)
+{
+// }} ""
+// {{{ 671 1 0 "cbaf6e44_84b7_486c_a8eb6e647f1261d8" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+return (ASWGLOBAL::BOOL::FALSE);
+// }} ""
+// {{ 672 1 0 "bd7539fb_1faf_4414_b6ac88d373954fa5" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{{ 673 1 0 "c54c6cfd_b812_4628_8d922ce7870129b6" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+TRACELEVEL::Trace_02(TRACE_LEVEL_DEBUG, Translate("Submethod Name: "), l_strSubmethodName);
+// }} ""
+// {{ 674 1 0 "fc893174_23b5_4033_adcd319576d08269" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strParamName_Type = Translate("channelType");
+// }} ""
+// {{ 675 1 0 "9f8c7e36_f115_413a_a7394f19d320981b" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{ 676 1 0 "5e24b01b_11a1_4119_a87e7391d141794b" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+onerror goto errLabel_A757A34CE7904a56B2D98C6B63973807 ;
+err.Clear();
+// }} ""
+// {{{ 677 1 0 "9a4cb98a_2cbf_4a6e_bad4809ecd3d82cf" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Create(l_objJSON);
+// }} ""
+// {{{ 678 1 0 "89bfc468_4dc3_4f58_80181c7eebac724e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Create(l_objReturn);
+// }} ""
+// {{{ 679 1 0 "fc98c1eb_5519_4cda_97218ae3c5950fb0" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::ParseJson(l_objJSON, SDK::CurrentParams);
+// }} ""
+// {{{ 680 1 0 "dba48ccd_93b5_4afd_8a33fdbf621681d9" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_intChannelType = API_Helper::QueryParameter2(l_objJSON, l_strParamName_Type, HSLJsonLib::TYPES::INTEGER, 0, 2, 0, ASWGLOBAL::BOOL::TRUE, ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 681 1 0 "c1abf622_0d38_4eac_81214e8c232ca7af" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_strConfigFile = SYSTEM_HELPER::GetInstrumentConfigFile(0);
+// }} ""
+// {{ 682 1 0 "f799c7e6_fc25_4aeb_a23c2d9b9a946c15" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMEnabled");
+// }} ""
+// {{ 683 1 0 "1fa85200_eda9_40dd_bd3aaf079ae44677" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMRecordMode");
+// }} ""
+// {{ 684 1 0 "700642d3_f7dd_4204_8e8d08083c51152c" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMUploadMode");
+// }} ""
+// {{ 685 1 0 "0320e9f9_a5a7_4c2f_9e1d309dc6aa79b5" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("1mL Channel");
+// }} ""
+// {{ 686 1 0 "db056c10_fe9e_43ba_b0e353f66182f9d1" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intChannelType == 1)
+{
+// }} ""
+// {{ 687 1 0 "7639e02e_6c60_4252_b936f91420fa27ae" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMXLEnabled");
+// }} ""
+// {{ 688 1 0 "6ac514b4_4d3c_4353_a954b1979259bf99" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMXLRecordMode");
+// }} ""
+// {{ 689 1 0 "61801424_da93_4912_8750a90c13faffa2" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMXLUploadMode");
+// }} ""
+// {{ 690 1 0 "bcb91adf_eb2f_4ff3_8e1ee58aa46dcccf" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("5mL Channel");
+// }} ""
+// {{ 691 1 0 "db056c10_fe9e_43ba_b0e353f66182f9d1" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 692 1 0 "88b529c1_9bc6_4940_8a06b3959dff85fc" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intChannelType == 2)
+{
+// }} ""
+// {{ 693 1 0 "56ab398e_feea_42a3_ad9cc6c69f0e6098" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMHeadEnabled");
+// }} ""
+// {{ 694 1 0 "dd7591e5_9851_453e_a3a5295f6239bf71" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMHeadRecordMode");
+// }} ""
+// {{ 695 1 0 "d9785d0e_0f9d_4606_8ec61312d7d77695" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMHeadUploadMode");
+// }} ""
+// {{ 696 1 0 "3243d3d7_3a6d_449f_a4d92fb364c37d7a" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("MPH96");
+// }} ""
+// {{ 697 1 0 "88b529c1_9bc6_4940_8a06b3959dff85fc" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{{ 698 1 0 "b24ecb16_47e4_49a4_ba600305dfbbbc77" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMEnabled, 1, l_intTADMEnabled);
+// }} ""
+// {{{ 699 1 0 "d91c4b9b_7060_4540_be3cc652c721c9b6" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMRecordMode, 1, l_intRecordMode);
+// }} ""
+// {{{ 700 1 0 "11f7f3f0_cfec_40c0_8db663d8bb9382a7" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMUploadMode, 1, l_intUploadMode);
+// }} ""
+// {{{ 701 1 0 "1a60f818_928c_495e_bee97e86707c7f1d" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("channel"), l_strChannelType);
+// }} ""
+// {{{ 702 1 0 "13e4babb_f7b2_47d6_b2ea65e138739bca" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetBooleanProperty(l_objReturn, Translate("enabled"), l_intTADMEnabled);
+// }} ""
+// {{ 703 1 0 "cc4b6d9e_bc43_4f23_a1ab278d5099276b" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intTADMEnabled == 1)
+{
+// }} ""
+// {{ 704 1 0 "6480b2ee_0cc6_4a4d_b18fb06b5fe4fb6b" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intRecordMode == 0)
+{
+// }} ""
+// {{{ 705 1 0 "7a39365d_3100_44ad_8936ec27c0bb9cd1" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("mode"), Translate("recording"));
+// }} ""
+// {{ 706 1 0 "6480b2ee_0cc6_4a4d_b18fb06b5fe4fb6b" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+else
+{
+// }} ""
+// {{{ 707 1 0 "153886b5_5011_431c_a2330c3375fb87b8" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("mode"), Translate("monitoring"));
+// }} ""
+// {{ 708 1 0 "6480b2ee_0cc6_4a4d_b18fb06b5fe4fb6b" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 709 1 0 "98258ef3_3714_47d6_9b764a3165b54fa7" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 0)
+{
+// }} ""
+// {{{ 710 1 0 "75646ab2_d0c9_4027_8068161ea1327fb7" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("none"));
+// }} ""
+// {{ 711 1 0 "98258ef3_3714_47d6_9b764a3165b54fa7" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 712 1 0 "9e029342_cda2_4f8e_bf9521acaa8e2f2f" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 1)
+{
+// }} ""
+// {{{ 713 1 0 "d37c2a77_b4ee_4f47_8996684bfc6e5bcb" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("error curves only"));
+// }} ""
+// {{ 714 1 0 "9e029342_cda2_4f8e_bf9521acaa8e2f2f" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 715 1 0 "7a4a90a2_7236_4ec8_9557d77bc28b8a52" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 2)
+{
+// }} ""
+// {{{ 716 1 0 "f701b746_03ef_4d4c_9ac7d2306db01f36" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("all curves"));
+// }} ""
+// {{ 717 1 0 "7a4a90a2_7236_4ec8_9557d77bc28b8a52" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 718 1 0 "cc4b6d9e_bc43_4f23_a1ab278d5099276b" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 719 1 0 "18fd2687_46c2_4761_a7bd32d306824495" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_blnSuccess = ASWGLOBAL::BOOL::TRUE;
+// }} ""
+// {{ 720 1 0 "5e24b01b_11a1_4119_a87e7391d141794b" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+errLabel_A757A34CE7904a56B2D98C6B63973807 : {}
+onerror goto 0;
+if (err.GetId() != 0)   /* skip handler if no error */
+{
+// }} ""
+// {{ 721 1 0 "3273165e_4245_45a5_b899216176c054f1" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_blnSuccess = ASWGLOBAL::BOOL::FALSE;
+// }} ""
+// {{{ 722 1 0 "08a53096_cdc9_44f4_822d645ccd3e46c7" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strDescription = ErrGetDescription();
+// }} ""
+// {{{ 723 1 0 "4185dc7f_b624_4a56_9f2aa19901b59e99" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_intCode = ErrGetId();
+// }} ""
+// {{ 724 1 0 "37e56559_5783_406b_b366958281b8cbc7" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{{ 725 1 0 "486ae07e_f683_4604_a63211a67d8c344a" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("message"), l_strDescription);
+// }} ""
+// {{{ 726 1 0 "030e3d02_e8b5_40e5_a798341a4bd0655c" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetIntegerProperty(l_objReturn, Translate("code"), l_intCode);
+// }} ""
+// {{{ 727 1 0 "fab808af_c7a6_4934_8b1b4a053136f748" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::SetCommunicationStatus(l_strDescription);
+// }} ""
+// {{ 728 1 0 "5e24b01b_11a1_4119_a87e7391d141794b" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+}   /* end if from skip handler if no error */
+// }} ""
+// {{ 729 1 0 "3ec9bfb4_0c60_44b8_99d14828a9fde4e2" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{{ 730 1 0 "849ea85f_7bf0_4846_ab46dbaa91255180" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::GetJson(l_objReturn, l_strReturnJSON);
+// }} ""
+// {{{ 731 1 0 "3349947c_cb05_4c71_8bd1a9a2834cc9e1" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Release(l_objJSON);
+// }} ""
+// {{{ 732 1 0 "b381a16c_56bd_46c7_a74f33d95694b02a" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Release(l_objReturn);
+// }} ""
+// {{{ 733 1 0 "4147db7c_ae65_4594_ab749df7fb151eae" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::Command_Finish(SDK::CurrentID, l_blnSuccess, l_strReturnJSON);
+// }} ""
+// {{{ 734 1 0 "7ac597e4_d680_4d51_86ffd77c8467ab53" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+return (ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 5 "status_getTADMMode" "End"
+}
+// }} ""
+// {{{ 5 "status_setTADMMode" "Begin"
+function status_setTADMMode(  ) variable {
+// }} ""
+private object l_objJSON;
+private object l_objReturn;
+private variable l_intChannelType;
+private variable l_strDescription;
+private variable l_strTADMEnabled;
+private variable l_blnSuccess;
+private variable l_intCode;
+private variable l_intTADMEnabled;
+private variable l_strParamName_Type;
+private variable l_strTADMUploadMode;
+private variable l_strSubCheck;
+private variable l_intTotal;
+private variable l_strSubmethodName;
+private variable l_intUploadMode;
+private variable l_strTADMRecordMode;
+private variable l_strReturnJSON;
+private variable l_intRecordMode;
+private variable l_strConfigFile;
+private variable l_strCommandCheck;
+private variable l_strChannelType;
+private variable l_arrValues[];
+private variable l_intDefaultMode;
+private variable l_intDefaultUpload;
+private variable l_strParamName_Enabled;
+private variable l_blnDefaultEnable;
+private variable l_strParamName_Upload;
+private variable l_strParamName_Mode;
+private variable l_blnEnabled;
+private variable l_intUpload;
+private variable l_intMode;
+// {{ 5 "status_setTADMMode" "InitLocals"
+// }} ""
+// {{ 803 1 0 "e99cd796_e883_4c1d_8fc856cd0e7d447a" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{ 804 1 0 "e91786b0_a033_4701_ae340601ecb0ccc9" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strSubmethodName = Translate("");
+// }} ""
+{
+   l_strSubmethodName = GetFunctionName();
+}
+// {{{ 806 1 0 "07983bec_1ba8_404e_a57bad31ebbfb647" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_arrValues = HSLExtensions::String::Split(l_strSubmethodName, Translate("::"), ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{ 807 1 0 "7f986e1b_99db_4f3f_a9a9ac81fbda99e9" "{72EACF88-8D49-43e3-92C8-2F90E81E3260}"
+l_intTotal=l_arrValues.GetSize();
+// }} ""
+// {{ 808 1 0 "bee9619f_09fa_428e_b03bca3dfdccce37" "{67A8F1C9-6546-41e9-AD2F-3C54F7818853}"
+l_strSubmethodName=l_arrValues.GetAt(l_intTotal-1);
+// }} ""
+// {{{ 809 1 0 "19b7799b_1667_4a4f_9d4c47757a590147" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strCommandCheck = StrMakeLowerCopy(SDK::CurrentCommand);
+// }} ""
+// {{{ 810 1 0 "82e4e89f_f67d_4dad_bdb05b49f8a73156" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::RemoveCharactersFromString(l_strCommandCheck, Translate("_"));
+// }} ""
+// {{{ 811 1 0 "914aa6d1_faab_48ec_bf11a08134d01717" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strSubCheck = StrMakeLowerCopy(l_strSubmethodName);
+// }} ""
+// {{ 812 1 0 "5dbd7b22_7548_4304_b6c602ec5a5be6fd" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_strCommandCheck != l_strSubCheck)
+{
+// }} ""
+// {{{ 813 1 0 "fb534c0f_017e_4016_87fbbfcde2862f12" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+return (ASWGLOBAL::BOOL::FALSE);
+// }} ""
+// {{ 814 1 0 "5dbd7b22_7548_4304_b6c602ec5a5be6fd" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{{ 815 1 0 "736cc908_f032_4c81_b73d1e36c48cc586" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+TRACELEVEL::Trace_02(TRACE_LEVEL_DEBUG, Translate("Submethod Name: "), l_strSubmethodName);
+// }} ""
+// {{ 816 1 0 "27ed048e_4f49_4c96_89de26f727b5171a" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strParamName_Type = Translate("channelType");
+// }} ""
+// {{ 817 1 0 "f26a478a_e616_4956_a58a7fd1a966a22e" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strParamName_Enabled = Translate("enabled");
+// }} ""
+// {{ 818 1 0 "97065731_3a4d_4623_bd27d138222fcdd5" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strParamName_Mode = Translate("mode");
+// }} ""
+// {{ 819 1 0 "61d23c01_ffb8_4c56_8bb7a327408debcb" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strParamName_Upload = Translate("upload");
+// }} ""
+// {{ 820 1 0 "33425635_8ee5_4d66_986b11b1dcdef8f8" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{ 821 1 0 "bdc8aabc_3da8_4c27_b20caee08c4266fb" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+onerror goto errLabel_9F2AB6AE2DBC43849973ABE106490A78 ;
+err.Clear();
+// }} ""
+// {{{ 822 1 0 "29c61dca_4160_4aca_816b81f2eb1e3fb2" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Create(l_objJSON);
+// }} ""
+// {{{ 823 1 0 "5b627fd0_385d_41e4_b8b79133411662bb" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Create(l_objReturn);
+// }} ""
+// {{{ 824 1 0 "46347c72_b2cb_424a_a639b68108ed3318" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::ParseJson(l_objJSON, SDK::CurrentParams);
+// }} ""
+// {{{ 825 1 0 "96e64803_87cf_44ee_9b2414f74ed2144c" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+TOOLS_HELPER::CheckForNoConnection();
+// }} ""
+// {{{ 826 1 0 "1933b5f4_1c37_4053_8228d66f74e96dfd" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_intChannelType = API_Helper::QueryParameter2(l_objJSON, l_strParamName_Type, HSLJsonLib::TYPES::INTEGER, 0, 2, 0, ASWGLOBAL::BOOL::TRUE, ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 827 1 0 "5017dc17_90da_4988_9bcb092210096c31" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_strConfigFile = SYSTEM_HELPER::GetInstrumentConfigFile(0);
+// }} ""
+// {{ 828 1 0 "ef367657_6e0a_4cbb_b11dd3cd84acc16d" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMEnabled");
+// }} ""
+// {{ 829 1 0 "5dfabf8a_9948_41f0_a472dac548cd4c06" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMRecordMode");
+// }} ""
+// {{ 830 1 0 "cf900dc3_13c1_45b9_89d8275f1ccca012" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMUploadMode");
+// }} ""
+// {{ 831 1 0 "976f4b35_730d_475f_801dcf5994b1462c" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("1mL Channel");
+// }} ""
+// {{ 832 1 0 "7eb97cbd_d774_4600_8977ddb21c0a447e" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intChannelType == 1)
+{
+// }} ""
+// {{ 833 1 0 "5b82d878_dc79_4b36_9dab93543822c8ed" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMXLEnabled");
+// }} ""
+// {{ 834 1 0 "806883a2_f47d_404f_93fd90ea2118b1e4" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMXLRecordMode");
+// }} ""
+// {{ 835 1 0 "c8eba9c6_48a2_4bad_aecf1fc4529a05a1" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMXLUploadMode");
+// }} ""
+// {{ 836 1 0 "83e51539_fe7a_45e7_bc5fdcc2b66a8f81" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("5mL Channel");
+// }} ""
+// {{ 837 1 0 "7eb97cbd_d774_4600_8977ddb21c0a447e" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 838 1 0 "ed921648_17d0_4aec_a5b92ee8907b63d4" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intChannelType == 2)
+{
+// }} ""
+// {{ 839 1 0 "ff4cb380_7f6f_4374_b515acd80457b318" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMEnabled = Translate("TADMHeadEnabled");
+// }} ""
+// {{ 840 1 0 "3f1c86f5_c8e2_4312_ab3b2dbfdb7ac9a8" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMRecordMode = Translate("TADMHeadRecordMode");
+// }} ""
+// {{ 841 1 0 "4d3f00c2_99b9_4a8f_abc8b64d4ea1c70d" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strTADMUploadMode = Translate("TADMHeadUploadMode");
+// }} ""
+// {{ 842 1 0 "5118168a_c9c6_48f8_98c2ea53d9580766" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_strChannelType = Translate("MPH96");
+// }} ""
+// {{ 843 1 0 "ed921648_17d0_4aec_a5b92ee8907b63d4" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 844 1 0 "a60e877e_0cc9_452f_81e97122d07b2cc5" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_blnDefaultEnable = 0;
+// }} ""
+// {{ 845 1 0 "ebea7125_bb9d_4044_9dd1b2832d091209" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_intDefaultMode = 0;
+// }} ""
+// {{ 846 1 0 "3dd3b4e3_b05a_4a34_907b4624c7de129c" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_intDefaultUpload = 2;
+// }} ""
+// {{{ 847 1 0 "a688b542_1541_4149_b7893ba601c69b7e" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMEnabled, 1, l_blnDefaultEnable);
+// }} ""
+// {{{ 848 1 0 "4e0a576e_6bf0_4fa6_a4599c4a69caa911" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMRecordMode, 1, l_intDefaultMode);
+// }} ""
+// {{{ 849 1 0 "917778de_cbe6_453a_9b265a6b593dcbf5" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::VALUE_GetValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMUploadMode, 1, l_intDefaultUpload);
+// }} ""
+// {{{ 850 1 0 "fb499b39_ae62_437f_ba44980bd427fb8f" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_blnEnabled = API_Helper::QueryParameter2(l_objJSON, l_strParamName_Enabled, HSLJsonLib::TYPES::BOOLEAN, 0, 1, ASWGLOBAL::BOOL::FALSE, ASWGLOBAL::BOOL::FALSE, ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 851 1 0 "009f9360_e54d_4165_9dbd88a350129bde" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_intRecordMode = API_Helper::QueryParameter2(l_objJSON, l_strParamName_Mode, HSLJsonLib::TYPES::INTEGER, 0, 1, l_intDefaultMode, ASWGLOBAL::BOOL::TRUE, ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 852 1 0 "bfa0a47c_4ac7_417d_ab7a28b0d9226a36" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+l_intUploadMode = API_Helper::QueryParameter2(l_objJSON, l_strParamName_Upload, HSLJsonLib::TYPES::INTEGER, 0, 2, l_intDefaultUpload, ASWGLOBAL::BOOL::TRUE, ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{ 853 1 0 "e848399d_3dbf_47ea_b9eb60e5a4c73e31" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_blnEnabled == ASWGLOBAL::BOOL::TRUE)
+{
+// }} ""
+// {{ 854 1 0 "db257db0_17f0_41ee_92d180ee0a322888" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_intTADMEnabled = 1;
+// }} ""
+// {{ 855 1 0 "e848399d_3dbf_47ea_b9eb60e5a4c73e31" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+else
+{
+// }} ""
+// {{ 856 1 0 "b6b95bc9_168d_460e_b18e4b8413e9a6c5" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_intTADMEnabled = 0;
+// }} ""
+// {{ 857 1 0 "e848399d_3dbf_47ea_b9eb60e5a4c73e31" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{{ 858 1 0 "23e6875a_2105_49aa_89bb20fb11e5cd83" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::CREATE_AddNewValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMEnabled, 1, l_intTADMEnabled);
+// }} ""
+// {{ 859 1 0 "8aa4dd93_86d1_4028_82ad79b5237593dd" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intTADMEnabled == 1)
+{
+// }} ""
+// {{{ 860 1 0 "a6936063_ce33_4569_b5b4a9ff0182238c" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::CREATE_AddNewValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMRecordMode, 1, l_intRecordMode);
+// }} ""
+// {{{ 861 1 0 "f0c1eb09_7d68_4f89_90de372a2755f9fa" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+Cfg_Helper::CREATE_AddNewValue(l_strConfigFile, Translate("CommandEdit"), Translate("default"), l_strTADMUploadMode, 1, l_intUploadMode);
+// }} ""
+// {{ 862 1 0 "8aa4dd93_86d1_4028_82ad79b5237593dd" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{{ 863 1 0 "08808f97_bdb2_439f_b50bcb2476646b75" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("channel"), l_strChannelType);
+// }} ""
+// {{{ 864 1 0 "a5d934ab_71c0_472b_a7b5cd588908b357" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetBooleanProperty(l_objReturn, Translate("enabled"), l_intTADMEnabled);
+// }} ""
+// {{ 865 1 0 "1b651685_9db5_4232_aa39424b49d1a5ab" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intTADMEnabled == 1)
+{
+// }} ""
+// {{ 866 1 0 "4cc8525c_f9e1_4071_86225770315a8b4d" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intRecordMode == 0)
+{
+// }} ""
+// {{{ 867 1 0 "547483a6_19bb_4c98_a6b214ddf0fc3607" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("mode"), Translate("recording"));
+// }} ""
+// {{ 868 1 0 "4cc8525c_f9e1_4071_86225770315a8b4d" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+else
+{
+// }} ""
+// {{{ 869 1 0 "3279d5a2_fefe_4b02_b2728bbad39b0451" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("mode"), Translate("monitoring"));
+// }} ""
+// {{ 870 1 0 "4cc8525c_f9e1_4071_86225770315a8b4d" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 871 1 0 "45d0a3ad_d656_455b_be01e2af3a9a99fb" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 0)
+{
+// }} ""
+// {{{ 872 1 0 "073e9d58_7794_4b61_b0b7f5e8634fa12d" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("none"));
+// }} ""
+// {{ 873 1 0 "45d0a3ad_d656_455b_be01e2af3a9a99fb" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 874 1 0 "af61f9bc_2381_471f_bfe93a3bcea4c783" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 1)
+{
+// }} ""
+// {{{ 875 1 0 "5888c3a5_0fd6_4b34_a4105f4fe558aa1e" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("error curves only"));
+// }} ""
+// {{ 876 1 0 "af61f9bc_2381_471f_bfe93a3bcea4c783" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 877 1 0 "0b447b6a_d96c_4b19_8ad1f791a9cb205f" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+if (l_intUploadMode == 2)
+{
+// }} ""
+// {{{ 878 1 0 "44aaf39b_7c42_4d35_ab3c5e7b2f61d3a9" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("upload"), Translate("all curves"));
+// }} ""
+// {{ 879 1 0 "0b447b6a_d96c_4b19_8ad1f791a9cb205f" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 880 1 0 "1b651685_9db5_4232_aa39424b49d1a5ab" "{B31F3531-5D80-11d4-A5EB-0050DA737D89}"
+}
+// }} ""
+// {{ 881 1 0 "e3124ee8_d035_41b8_afa0e4bb97a7797d" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_blnSuccess = ASWGLOBAL::BOOL::TRUE;
+// }} ""
+// {{ 882 1 0 "bdc8aabc_3da8_4c27_b20caee08c4266fb" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+errLabel_9F2AB6AE2DBC43849973ABE106490A78 : {}
+onerror goto 0;
+if (err.GetId() != 0)   /* skip handler if no error */
+{
+// }} ""
+// {{ 883 1 0 "b45f326f_9c24_4a6b_91a3a229852ba8f3" "{B31F3543-5D80-11d4-A5EB-0050DA737D89}"
+l_blnSuccess = ASWGLOBAL::BOOL::FALSE;
+// }} ""
+// {{{ 884 1 0 "21a00fbd_e22d_4adc_a8d615fad1af68a6" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_strDescription = ErrGetDescription();
+// }} ""
+// {{{ 885 1 0 "ee2e1e56_0972_4fd3_92fd98f535dd22e7" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+l_intCode = ErrGetId();
+// }} ""
+// {{ 886 1 0 "a2ee92b6_73bc_4e0a_a1cd7a9059275d85" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{{ 887 1 0 "15b46ee8_9e7b_4826_bed2d213fa009dfd" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetStringProperty(l_objReturn, Translate("message"), l_strDescription);
+// }} ""
+// {{{ 888 1 0 "b37b982e_f741_44c7_87200c76c19a779d" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::SetIntegerProperty(l_objReturn, Translate("code"), l_intCode);
+// }} ""
+// {{{ 889 1 0 "13fe2bdc_5852_46bc_a6375b604b8db2b4" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::SetCommunicationStatus(l_strDescription);
+// }} ""
+// {{ 890 1 0 "bdc8aabc_3da8_4c27_b20caee08c4266fb" "{3293659E-F71E-472f-AFB4-6A674E32B114}"
+}   /* end if from skip handler if no error */
+// }} ""
+// {{ 891 1 0 "727d279f_88c2_4019_ac6023821c197eb0" "{F07B0071-8EFC-11d4-A3BA-002035848439}"
+
+// }} ""
+// {{{ 892 1 0 "fefea627_a831_4d19_9a926053dfda71d5" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::GetJson(l_objReturn, l_strReturnJSON);
+// }} ""
+// {{{ 893 1 0 "4adf4986_5f69_4322_967bdbddabf36104" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Release(l_objJSON);
+// }} ""
+// {{{ 894 1 0 "277cbb32_3636_4945_aaba2145c6eda849" "{C1F3C015-47B3-4514-9407-AC2E65043419}"
+HSLJsonLib::Release(l_objReturn);
+// }} ""
+// {{{ 895 1 0 "fc325432_a6c4_4ce2_8f02057ff2c15d8d" "{7C4EF7A7-39BE-406a-897F-71F3A35B4093}"
+API_Helper::Command_Finish(SDK::CurrentID, l_blnSuccess, l_strReturnJSON);
+// }} ""
+// {{{ 896 1 0 "070a125d_8b21_45df_bfa521dc186eafcf" "{9EC997CD-FD3B-4280-811B-49E99DCF062C}"
+return (ASWGLOBAL::BOOL::TRUE);
+// }} ""
+// {{{ 5 "status_setTADMMode" "End"
 }
 // }} ""
 /* {{ 2 "SubmethodInsertLine" "" */ // }} ""
 // {{{ 2 "LibraryNamespace" "End"
 } // library namespace
 // }} ""
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:07$$checksum=3e08ccc2$$length=085$$
+// $$author=Bare_B$$valid=0$$time=2026-11-09 16:38$$checksum=37cae6b8$$length=085$$

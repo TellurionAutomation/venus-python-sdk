@@ -18,9 +18,10 @@ from hamilton_venus._internal._base_instrument_client import (
 )
 from hamilton_venus._internal._error_profile_resolver import OperatorEscalationCallback
 from hamilton_venus._internal._operator_prompts import LiquidReloadPromptCallback, TipReloadPromptCallback
-from hamilton_venus.config import RunLogConfig, SdkConfig, load_config
+from hamilton_venus.config import RunLogConfig, SdkConfig, load_config, with_base_url
 from hamilton_venus.devices import (
     BalanceDeviceCommands,
+    DeckWatchDeviceCommands,
     HeaterShakerDeviceCommands,
 )
 from hamilton_venus.error_handling.profile import ErrorProfile
@@ -43,6 +44,7 @@ from hamilton_venus.mixins import (
     LoadTrayCommandsMixin,
     MaintenanceCommandsMixin,
     MPH96CommandsMixin,
+    MPH384CommandsMixin,
     PipettingArmCommandsMixin,
     SampleTrackingCommandsMixin,
     SplitWellCommandsMixin,
@@ -77,6 +79,7 @@ class VantageClient(
     Channels5mLCommandsMixin,
     ChannelsMagPipCommandsMixin,
     MPH96CommandsMixin,
+    MPH384CommandsMixin,
     LiquidClassCommandsMixin,
     LoadTrayCommandsMixin,
     TransportCommandsMixin,
@@ -87,6 +90,7 @@ class VantageClient(
     CompoundCommandsMixin,
     HeaterShakerDeviceCommands,
     BalanceDeviceCommands,
+    DeckWatchDeviceCommands,
 ):
     """Synchronous high-level client for Hamilton Vantage instruments.
 
@@ -127,6 +131,7 @@ class VantageClient(
     - :class:`~hamilton_venus.mixins.ChannelsMagPipCommandsMixin` — MagPip (magnetic-bead)
       1 mL pipetting commands (``*_magpip``); Vantage only
     - :class:`~hamilton_venus.mixins.MPH96CommandsMixin` — 96-channel head commands
+    - :class:`~hamilton_venus.mixins.MPH384CommandsMixin` — 384-channel head commands
     - :class:`~hamilton_venus.mixins.LiquidClassCommandsMixin` — liquid class definitions
     - :class:`~hamilton_venus.mixins.LoadTrayCommandsMixin` — load tray raise/lower (Vantage only)
     - :class:`~hamilton_venus.mixins.TransportCommandsMixin` — plate transport (1 mL grip and iSWAP);
@@ -143,6 +148,8 @@ class VantageClient(
       (copy plate, add reagent, hit picking, pool samples, replicate samples, serial dilution)
     - :class:`~hamilton_venus.devices.HeaterShakerDeviceCommands` — Hamilton Heater Shaker (HHS) control
     - :class:`~hamilton_venus.devices.BalanceDeviceCommands` — WXS balance control
+    - :class:`~hamilton_venus.devices.DeckWatchDeviceCommands` — DeckWatch cameras (recording,
+      bookmarks, clip export, live stream URLs); needs the DeckWatch VENUS plugin
 
     The Hamilton Heater Cooler (HHC) and Inheco ODTC are **not** on this client --
     both are pure-Python, no-VENUS drivers with their own standalone clients
@@ -164,7 +171,9 @@ class VantageClient(
         When *None* (the default), falls back to ``config.vantage_client.auto_connect``.
     deck_name:
         When set, :meth:`start` loads the named saved deck before auto-connect
-        fires. Defaults to *None*.
+        fires. With ``base_url`` pointing at a VENUS on another PC, the layout of that name
+        saved on this PC is first copied there (replacing one of that name); if this PC has
+        none, the remote's own is loaded. Defaults to *None*.
     simulate:
         When *True*, the configured method is started in simulation mode.
         Defaults to *False*.
@@ -204,6 +213,28 @@ class VantageClient(
         default), the client resolves the profile in this order:
         ``error_profile`` argument, ``config.vantage_client.error_profile_path``
         JSON file, then ``config.vantage_client.error_profile_name``.
+    deckwatch_error_clips:
+        SDK-made DeckWatch error clips. For every instrument error -- however
+        it is resolved -- the client exports each selected camera's recording
+        from ``DurationPriorToErrorToCapture`` before the error to
+        ``DurationAfterErrorToCapture`` after it into ``RecordingSavePath``
+        (VENUS clip naming, so :meth:`deckwatch_get_run_clips` lists them).
+        *None* (the default) turns this on when the DeckWatch ``RecordingMode``
+        is none (2) and DeckWatch is enabled; *True* forces it on (VENUS may
+        then export its own clips as well); *False* turns it off. Pending
+        exports are waited for when the client stops.
+    deckwatch_clip_viewer:
+        Show SDK-made error clips in a browser page next to the error dialog.
+        *None* (the default) opens it for errors put to an operator (the
+        ``on_operator_error_escalation`` callback or the VENUS dialog); *True*
+        for every error, including ones the error profile resolves alone;
+        *False* never.
+    base_url:
+        The VENUS Web API to drive, overriding ``config.base_url``: a full URL
+        (``"http://192.168.86.35:42400"``) or just a host or ``host:port``
+        (``"192.168.86.35"``; the scheme defaults to ``http`` and the port to 42400).
+        *None* (the default) uses the configured value, ``http://localhost:42400``
+        unless the config file or ``HAMILTON_VENUS_BASE_URL`` says otherwise.
 
     """
 
@@ -224,8 +255,11 @@ class VantageClient(
         on_tip_reload_prompt: TipReloadPromptCallback | None = None,
         on_liquid_reload_prompt: LiquidReloadPromptCallback | None = None,
         instrument_type: InstrumentType = InstrumentType.Vantage,
+        deckwatch_error_clips: bool | None = None,
+        deckwatch_clip_viewer: bool | None = None,
+        base_url: str | None = None,
     ) -> None:
-        resolved_config = config or load_config()
+        resolved_config = with_base_url(config or load_config(), base_url)
         resolved_shutdown_timeout = (
             resolved_config.vantage_client.shutdown_timeout if shutdown_timeout is None else shutdown_timeout
         )
@@ -260,4 +294,6 @@ class VantageClient(
             on_tip_reload_prompt=on_tip_reload_prompt,
             on_liquid_reload_prompt=on_liquid_reload_prompt,
             instrument_type=instrument_type,
+            deckwatch_error_clips=deckwatch_error_clips,
+            deckwatch_clip_viewer=deckwatch_clip_viewer,
         )

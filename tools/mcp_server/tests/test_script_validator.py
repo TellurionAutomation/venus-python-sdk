@@ -78,7 +78,7 @@ class GoodScriptTests(ValidatorTestCase):
         self.assertEqual(data["sha256"], sha256_of(source.encode("utf-8")))
 
     def test_repo_mastermix_example_is_clean(self):
-        path = Path(__file__).resolve().parents[3] / "example_scripts" / "mastermix_tubes_to_384_plate.py"
+        path = Path(__file__).resolve().parents[3] / "example_scripts" / "star" / "mastermix_tubes_to_384_plate.py"
         if not path.is_file():
             self.skipTest("mastermix example not present")
         self.assertClean(self.check(path.read_text(encoding="utf-8-sig")))

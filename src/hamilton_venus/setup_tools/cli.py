@@ -211,8 +211,10 @@ def main(argv: list[str] | None = None) -> int:
     run_catalog = not args.skip_catalog
     run_py32 = args.install_py32 or args.py32_from is not None
 
-    if not run_prereqs and not run_structure and not run_py32:
-        logger.error("Nothing to do. Remove one of --skip-prereqs/--skip-structure, or add --install-py32.")
+    if not run_prereqs and not run_structure and not run_py32 and not run_catalog:
+        logger.error(
+            "Nothing to do. Remove one of --skip-prereqs/--skip-structure/--skip-catalog, or add --install-py32."
+        )
         return 2
 
     if args.prompt:

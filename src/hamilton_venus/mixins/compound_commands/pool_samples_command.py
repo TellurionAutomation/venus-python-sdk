@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from hamilton_venus.models.enums import WellOrder
 
@@ -11,8 +11,6 @@ from hamilton_venus.models.enums import WellOrder
 from hamilton_venus.models.position import Position
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from hamilton_venus.compound_commands._helpers._protocol import InstrumentClient
     from hamilton_venus.error_handling.profile import ErrorProfile
     from hamilton_venus.models.compound_results import PoolSamplesResult
@@ -21,10 +19,6 @@ if TYPE_CHECKING:
 
 class PoolSamplesCommand:
     """Mixin that exposes the :meth:`pool_samples` compound command on :class:`StarClient`."""
-
-    if TYPE_CHECKING:
-
-        def _liquid_classes_for_command(self, *liquid_classes: Any) -> AbstractContextManager[None]: ...
 
     def pool_samples(
         self,
@@ -52,22 +46,21 @@ class PoolSamplesCommand:
         """
         from hamilton_venus.compound_commands.pool_samples import execute_pool_samples
 
-        with self._liquid_classes_for_command(liquid_class):
-            return execute_pool_samples(
-                cast("InstrumentClient", self),
-                source_plate=source_plate,
-                dest_plate=dest_plate,
-                pool_size=pool_size,
-                volume_per_source=volume_per_source,
-                liquid_class=liquid_class,
-                tip_pool=tip_pool,
-                channels=channels,
-                source_order=source_order,
-                dest_order=dest_order,
-                mix_after_pool=mix_after_pool,
-                reuse_tips_within_pool=reuse_tips_within_pool,
-                optimized_tip_pickup=optimized_tip_pickup,
-                aspirate_settings=aspirate_settings,
-                dispense_settings=dispense_settings,
-                error_profile=error_profile,
-            )
+        return execute_pool_samples(
+            cast("InstrumentClient", self),
+            source_plate=source_plate,
+            dest_plate=dest_plate,
+            pool_size=pool_size,
+            volume_per_source=volume_per_source,
+            liquid_class=liquid_class,
+            tip_pool=tip_pool,
+            channels=channels,
+            source_order=source_order,
+            dest_order=dest_order,
+            mix_after_pool=mix_after_pool,
+            reuse_tips_within_pool=reuse_tips_within_pool,
+            optimized_tip_pickup=optimized_tip_pickup,
+            aspirate_settings=aspirate_settings,
+            dispense_settings=dispense_settings,
+            error_profile=error_profile,
+        )

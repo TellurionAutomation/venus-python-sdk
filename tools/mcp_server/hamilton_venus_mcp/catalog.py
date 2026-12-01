@@ -207,7 +207,7 @@ def _resolve_hints_individually(func: Any, signature: inspect.Signature) -> dict
         probe_ns: dict[str, Any] = {}
         try:
             exec(f"def _probe({name}: {param.annotation}) -> None: ...", globalns, probe_ns)  # noqa: S102
-            hints[name] = get_type_hints(probe_ns["_probe"], globalns)[name]
+            hints[name] = get_type_hints(probe_ns["_probe"], globalns, include_extras=True)[name]
         except Exception:  # noqa: BLE001 - leave this one parameter unresolved; caller falls back to the raw annotation
             continue
     return hints
@@ -237,7 +237,8 @@ def _build_catalog(client_cls: type, instrument_type: InstrumentType) -> dict[st
                     pass
 
         try:
-            hints = get_type_hints(doc_source, _resolution_namespace(doc_source))
+            # include_extras keeps Annotated validators (e.g. DeckWatch CameraSelection) on the TypeAdapter
+            hints = get_type_hints(doc_source, _resolution_namespace(doc_source), include_extras=True)
         except Exception:  # noqa: BLE001 - one bad parameter shouldn't blank out its siblings
             hints = _resolve_hints_individually(doc_source, signature)
 

@@ -38,6 +38,14 @@ function _summaryCategoricalColors() {
   ];
 }
 
+// One color per channel (up to 16), so a channel keeps its hue in every chart. Starts with the
+// brand series colors, then extra hues; no red/amber, which the chart reserves for error/flagged curves.
+function _summaryChannelColors() {
+  return _summaryCategoricalColors().concat([
+    "#7048e8", "#82c91e", "#ae3ec9", "#4263eb", "#a0522d", "#e64980", "#868e96", "#0b7285", "#5c940d", "#364fc7",
+  ]);
+}
+
 // Mirrors consumables-view.js's _formatReservoirVolumeUl (duplicated, not
 // imported -- see this file's header comment on why: no module system links
 // the view files). Above 1000 uL, mL at 3 decimals reads far easier than a
@@ -57,20 +65,42 @@ function _formatDuration(seconds) {
 }
 
 // Adapted from demo_app/backend/static/js/canvas.js's renderTadmChart.
-// New here: pre-filtering by onlyFlagged/hiddenCurveIds before axis-fitting,
-// error/flagged-specific stroke styling, and a clickable legend that toggles
-// hiddenCurveIds instead of just labeling.
-function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hiddenCurveIds = new Set(), onToggleCurve = null } = {}) {
+// New here: pre-filtering by onlyFlagged/hiddenChannels before axis-fitting,
+// error/flagged-specific stroke styling, and a legend with one entry per
+// channel (not per curve) whose click hides/shows all of that channel's curves.
+// hiddenChannels (a Set of channel keys) and onToggleChannel are optional: without
+// them the chart keeps its own hidden set and redraws itself.
+function _tadmChannelKey(curve, index) {
+  const n = Number(curve.channel_number);
+  return curve.channel_number !== null && curve.channel_number !== undefined && Number.isInteger(n) ? n : `idx${index}`;
+}
+
+function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hiddenChannels = null, onToggleChannel = null } = {}) {
   container.innerHTML = "";
   if (!Array.isArray(curves) || curves.length === 0) return;
 
-  const visibleCurves = curves.filter((c) => {
-    if (hiddenCurveIds.has(c.curve_id)) return false;
+  if (!hiddenChannels) hiddenChannels = new Set();
+  if (!onToggleChannel) {
+    onToggleChannel = (key) => {
+      if (hiddenChannels.has(key)) hiddenChannels.delete(key);
+      else hiddenChannels.add(key);
+      renderSummaryTadmChart(container, curves, { onlyFlagged, hiddenChannels });
+    };
+  }
+
+  const channelKeys = curves.map(_tadmChannelKey);
+  const channels = [...new Set(channelKeys)].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true })));
+  const visibleCurves = curves.filter((c, i) => {
+    if (hiddenChannels.has(channelKeys[i])) return false;
     if (onlyFlagged && !c.error && !c.curve_flagged) return false;
     return true;
   });
 
-  const colors = _summaryCategoricalColors();
+  const colors = _summaryChannelColors();
+  const channelColor = (key) => {
+    const slot = typeof key === "number" ? key - 1 : channels.indexOf(key);
+    return colors[((slot % colors.length) + colors.length) % colors.length];
+  };
   const chrome = {
     // --bg-card, not --bg-surface-2: the chart canvas sits inside a
     // .summary-tadm-group card (also --bg-card) -- matching it blends the
@@ -84,27 +114,29 @@ function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hidden
 
   const legend = document.createElement("div");
   legend.className = "tadm-legend";
-  curves.forEach((curve, ci) => {
-    const isHidden = hiddenCurveIds.has(curve.curve_id);
+  channels.forEach((key) => {
+    const own = curves.filter((c, i) => channelKeys[i] === key);
+    const hasError = own.some((c) => c.error);
+    const hasFlagged = own.some((c) => c.curve_flagged);
     const item = document.createElement("div");
     item.className = "tadm-legend-item";
-    if (isHidden) item.classList.add("disabled");
-    if (curve.error) item.classList.add("error");
-    else if (curve.curve_flagged) item.classList.add("flagged");
+    if (hiddenChannels.has(key)) item.classList.add("disabled");
+    if (hasError) item.classList.add("error");
+    else if (hasFlagged) item.classList.add("flagged");
+    item.title = "Click to show/hide this channel's curves";
 
     const swatch = document.createElement("span");
     swatch.className = "tadm-legend-swatch";
-    swatch.style.background = curve.error ? chrome.negative : curve.curve_flagged ? chrome.warning : colors[ci % colors.length];
+    swatch.style.background = channelColor(key);
 
     const label = document.createElement("span");
-    const suffix = curve.error ? " (ERROR)" : curve.curve_flagged ? " (FLAGGED)" : "";
-    label.textContent = `Ch ${curve.channel_number ?? ci + 1}${suffix}`;
+    const suffix = hasError ? " (ERROR)" : hasFlagged ? " (FLAGGED)" : "";
+    const number = typeof key === "number" ? key : String(key).replace("idx", "") * 1 + 1;
+    label.textContent = `Ch ${number}${suffix}`;
 
     item.appendChild(swatch);
     item.appendChild(label);
-    if (onToggleCurve) {
-      item.addEventListener("click", () => onToggleCurve(curve.curve_id));
-    }
+    item.addEventListener("click", () => onToggleChannel(key));
     legend.appendChild(item);
   });
 
@@ -147,10 +179,10 @@ function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hidden
   canvas.className = "tadm-canvas";
   const ctx = canvas.getContext("2d");
 
-  function colorFor(curve, ci) {
+  function colorFor(curve) {
     if (curve.error) return chrome.negative;
     if (curve.curve_flagged) return chrome.warning;
-    return colors[ci % colors.length];
+    return channelColor(_tadmChannelKey(curve, curves.indexOf(curve)));
   }
 
   function draw() {
@@ -204,7 +236,7 @@ function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hidden
     visibleCurves.forEach((curve, ci) => {
       const pts = curve.curve_points || [];
       if (pts.length < 2) return;
-      ctx.strokeStyle = colorFor(curve, ci);
+      ctx.strokeStyle = colorFor(curve);
       ctx.lineWidth = curve.error ? 3 : 2;
       ctx.lineJoin = "round";
       ctx.setLineDash(curve.curve_flagged && !curve.error ? [6, 3] : []);
@@ -247,7 +279,7 @@ function renderSummaryTadmChart(container, curves, { onlyFlagged = false, hidden
     });
     if (!bestPt || bestDist > 40 * 40) { tooltip.style.display = "none"; return; }
 
-    const color = colorFor(bestCurve, bestCi);
+    const color = colorFor(bestCurve);
     const suffix = bestCurve.error ? " ERROR" : bestCurve.curve_flagged ? " FLAGGED" : "";
     tooltip.textContent = "";
     const chLabel = document.createElement("span");
@@ -794,10 +826,10 @@ class SummaryView {
     groupEl.appendChild(chartHost);
     renderSummaryTadmChart(chartHost, group.curves, {
       onlyFlagged: this.onlyFlagged,
-      hiddenCurveIds,
-      onToggleCurve: (curveId) => {
-        if (hiddenCurveIds.has(curveId)) hiddenCurveIds.delete(curveId);
-        else hiddenCurveIds.add(curveId);
+      hiddenChannels: hiddenCurveIds,
+      onToggleChannel: (channelKey) => {
+        if (hiddenCurveIds.has(channelKey)) hiddenCurveIds.delete(channelKey);
+        else hiddenCurveIds.add(channelKey);
         this._renderGroup(groupEl, group);
       },
     });

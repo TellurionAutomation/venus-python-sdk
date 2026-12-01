@@ -274,7 +274,7 @@ with StarClient(run_log=RunLogConfig(enabled=True, include_com_trace=True)) as s
 ```
 
 A runnable end-to-end example (enable it, do a transfer, then read the embedded
-entries back out) is in [`example_scripts/run_log_com_trace.py`](../../../example_scripts/run_log_com_trace.py).
+entries back out) is in [`example_scripts/star/run_log_com_trace.py`](../../../example_scripts/star/run_log_com_trace.py) (and the Vantage version in [`example_scripts/vantage/`](../../../example_scripts/vantage/run_log_com_trace.py)).
 
 Each `com_trace` entry's payload carries `path`, `chunk_index`/`chunk_count`,
 `start_offset`/`end_offset`, `line_count`, `truncated`, and `lines` (a list of raw trace

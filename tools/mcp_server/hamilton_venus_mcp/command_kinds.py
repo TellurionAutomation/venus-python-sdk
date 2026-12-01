@@ -16,7 +16,15 @@ _QUERY_COMMAND = re.compile(r"(^|_)(get|is|list|has|describe)(_|$)|_status$|^sta
 
 # Command prefixes of the standalone benchtop devices (hamilton_venus.standalone_devices).
 # They drive their own hardware whether or not the instrument session is simulated.
-STANDALONE_DEVICE_PREFIXES = ("hhc_", "odtc_", "inheco_tec_", "tilt_module_", "media_fill_")
+STANDALONE_DEVICE_PREFIXES = (
+    "hhc_",
+    "odtc_",
+    "inheco_tec_",
+    "tilt_module_",
+    "media_fill_",
+    "star_cap_",
+    "venus_maintenance_",
+)
 
 
 def is_query_command(name: str) -> bool:

@@ -14,6 +14,39 @@
 const SAMPLE_SOURCE_COLORS_LIGHT = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"];
 const SAMPLE_SOURCE_COLORS_DARK = ["#3987e5", "#199e70", "#c98500", "#008300", "#9085e9", "#e66767", "#d55181", "#d95926"];
 
+// Up to 16 distinct channel colors (a STAR/Vantage has at most 16 channels),
+// readable on both themes. Channel n uses entry n-1.
+const SAMPLE_CHANNEL_COLORS = [
+  "#dc2626", "#ea580c", "#eab308", "#78be20", "#16a34a", "#10b981", "#0891b2", "#2563eb",
+  "#7c3aed", "#c026d3", "#ec4899", "#92400e", "#64748b", "#134e4a", "#1e3a8a", "#831843",
+];
+// Every well touched by an MPH (96/384 head) shares one color.
+const SAMPLE_MPH_COLOR = "#7048e8";
+// Volume heat map ends: low = blue, high = red.
+const SAMPLE_VOLUME_LOW = [59, 130, 246];
+const SAMPLE_VOLUME_HIGH = [239, 68, 68];
+
+function _sampleVolumeColor(fraction) {
+  const f = Math.max(0, Math.min(1, fraction));
+  const c = SAMPLE_VOLUME_LOW.map((lo, i) => Math.round(lo + (SAMPLE_VOLUME_HIGH[i] - lo) * f));
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+}
+
+// 1-based channel number from a step's "channel" (number, "3", or "MPH");
+// null when it isn't a single channel (e.g. a "1,2,3" multi-channel label).
+// Color of a step's channel ("MPH" -> the shared head color), or null.
+function _sampleChannelColor(channel) {
+  if (channel === "MPH") return SAMPLE_MPH_COLOR;
+  const n = _sampleChannelNumber(channel);
+  return n === null ? null : SAMPLE_CHANNEL_COLORS[(n - 1) % SAMPLE_CHANNEL_COLORS.length];
+}
+
+function _sampleChannelNumber(channel) {
+  if (channel === "MPH") return null;
+  const n = Number(channel);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
 function _sampleSourceColors() {
   const theme = document.documentElement.getAttribute("data-theme");
   return theme === "dark" ? SAMPLE_SOURCE_COLORS_DARK : SAMPLE_SOURCE_COLORS_LIGHT;
@@ -45,16 +78,18 @@ function _sampleEmitWell(rowIndex, col, rows, cols, numericAddressing, pattern) 
 }
 
 class SampleTrackingView {
-  constructor(bodyEl, { tadmModal = null, reportModal = null } = {}) {
+  constructor(bodyEl, { transferModal = null, reportModal = null } = {}) {
     this.bodyEl = bodyEl;
-    this.tadmModal = tadmModal;
+    this.transferModal = transferModal;
+    this._stepsById = new Map(); // step_id -> sample_step message
     this.reportModal = reportModal;
     // labware id -> {labware_class, rows, cols, numeric_addressing, pattern,
     // wells: {well -> {current_volume_ul, has_error, dominant_source_key, steps: []}}}
     this.labware = {};
-    this.sourceColors = {}; // source_key -> palette index, first-seen order
+    this.sourceColors = {}; // source labware -> palette index, first-seen order (a source is a whole labware, not a well)
     this.selectedWell = null; // {labware, well} or null
     this.activeFilter = "all"; // "all" | "plate" | "tube_rack" | "errors"
+    this.colorMode = "source"; // "source" | "channel" | "volume" (survives reset())
     // transfer_id -> raw tadm_result message. Populated live as curves arrive
     // (see applyTadm) -- may still be empty when a breakdown row referencing
     // it first renders, since a tadm_result can arrive slightly after (or
@@ -79,7 +114,15 @@ class SampleTrackingView {
     this.activeFilter = "all";
     this._tadmByTransferId.clear();
     this._targetByAspirateId.clear();
+    this._stepsById.clear();
+    this.transferModal?.close();
     this._render();
+  }
+
+  // One aspirate/dispense command's details (sample_step), for the transfer
+  // popup; looked up when a row is opened, so nothing needs redrawing.
+  applyStep(msg) {
+    this._stepsById.set(msg.step_id, msg);
   }
 
   applyTadm(msg) {
@@ -129,9 +172,9 @@ class SampleTrackingView {
     // Only a dispense step carries a source_key -- an aspirate-out never
     // recolors the well (design: this well itself IS the source for
     // whatever downstream dispense uses it, not the other way around).
-    if (msg.source_key !== null && msg.source_key !== undefined) {
-      if (!(msg.source_key in this.sourceColors)) this.sourceColors[msg.source_key] = Object.keys(this.sourceColors).length;
-      well.dominant_source_key = msg.source_key;
+    if (msg.source_labware) {
+      if (!(msg.source_labware in this.sourceColors)) this.sourceColors[msg.source_labware] = Object.keys(this.sourceColors).length;
+      well.dominant_source_key = msg.source_labware;
     }
     well.steps.push(msg);
     if (msg.operation === "dispense" && msg.source_transfer_id !== null && msg.source_transfer_id !== undefined) {
@@ -198,6 +241,29 @@ class SampleTrackingView {
     return row;
   }
 
+  // Segmented switch for how wells are painted; shown in every card's header.
+  _renderModeToggle() {
+    const group = document.createElement("div");
+    group.className = "sample-mode-toggle";
+    group.setAttribute("role", "tablist");
+    group.setAttribute("aria-label", "Plate visualization mode");
+    [["channel", "Channels Map"], ["volume", "Volume Heatmap"], ["source", "Sources Map"]].forEach(([value, label]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.className = "sample-mode-btn";
+      btn.classList.toggle("active", this.colorMode === value);
+      btn.setAttribute("aria-selected", String(this.colorMode === value));
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        this.colorMode = value;
+        this._render();
+      });
+      group.appendChild(btn);
+    });
+    return group;
+  }
+
   _renderCard(labwareId, entry) {
     // .sample-card-body (header + wells) over .sample-card-footer (actions), the
     // card-body/card-footer split the rest of the design system uses.
@@ -232,6 +298,7 @@ class SampleTrackingView {
       badge.textContent = "Error";
       header.appendChild(badge);
     }
+    header.appendChild(this._renderModeToggle());
     body.appendChild(header);
 
     // Waste still renders as a well grid (it has a real rows x cols layout,
@@ -261,7 +328,23 @@ class SampleTrackingView {
     return card;
   }
 
-  _wellColor(well) {
+  // Color of a touched well in the active mode. `volumeRange` ({min, max}) is
+  // the card's range of current volumes, used only by the volume heat map.
+  _wellColor(well, volumeRange = null) {
+    if (this.colorMode === "channel") {
+      const dispenses = well.steps.filter((s) => s.operation === "dispense");
+      const last = (dispenses.length ? dispenses : well.steps).slice(-1)[0];
+      if (!last) return null;
+      return _sampleChannelColor(last.channel);
+    }
+    if (this.colorMode === "volume" && volumeRange) {
+      const span = volumeRange.max - volumeRange.min;
+      return _sampleVolumeColor(span > 0 ? (well.current_volume_ul - volumeRange.min) / span : 1);
+    }
+    if (this.colorMode === "source") {
+      const composition = this._wellComposition(well);
+      if (composition.length > 1) return this._pieGradient(composition);
+    }
     if (well.dominant_source_key === null || well.dominant_source_key === undefined) return null;
     const colorIndex = this.sourceColors[well.dominant_source_key];
     if (colorIndex === undefined) return null;
@@ -269,9 +352,110 @@ class SampleTrackingView {
     return colors[colorIndex % colors.length];
   }
 
+  _volumeRange(entry) {
+    const volumes = Object.values(entry.wells).map((w) => w.current_volume_ul);
+    return volumes.length ? { min: Math.min(...volumes), max: Math.max(...volumes) } : null;
+  }
+
+  // Legend for the active mode. Shapes carry the meaning: circles are channels, rounded
+  // squares are source liquids, a gradient bar is volume -- so a source color is never
+  // mistaken for a channel color.
+  _renderLegend(entry) {
+    const legend = document.createElement("div");
+    legend.className = "sample-legend";
+    const item = (color, text, shape = "circle") => {
+      const el = document.createElement("span");
+      el.className = "sample-legend-item";
+      const dot = document.createElement("span");
+      dot.className = "sample-legend-dot" + (shape === "square" ? " square" : "");
+      dot.style.background = color;
+      el.appendChild(dot);
+      el.appendChild(document.createTextNode(text));
+      legend.appendChild(el);
+    };
+    let hint = "";
+    const lastStep = (w) => {
+      const dispenses = w.steps.filter((s) => s.operation === "dispense");
+      return (dispenses.length ? dispenses : w.steps).slice(-1)[0];
+    };
+    if (this.colorMode === "channel") {
+      const channels = new Set();
+      let mph = false;
+      Object.values(entry.wells).forEach((w) => {
+        const last = lastStep(w);
+        if (!last) return;
+        if (last.channel === "MPH") mph = true;
+        else if (_sampleChannelNumber(last.channel) !== null) channels.add(_sampleChannelNumber(last.channel));
+      });
+      [...channels].sort((a, b) => a - b).forEach((n) => item(_sampleChannelColor(n), `Ch ${n}`));
+      if (mph) item(SAMPLE_MPH_COLOR, "MPH");
+      if (!channels.size && !mph) return null;
+      hint = "Circles = Pipette Channels";
+    } else if (this.colorMode === "volume") {
+      const range = this._volumeRange(entry);
+      if (!range) return null;
+      item(_sampleVolumeColor(0), `Low ${Math.round(range.min)} µL`);
+      const bar = document.createElement("span");
+      bar.className = "sample-legend-gradient";
+      bar.style.background = `linear-gradient(to right, ${_sampleVolumeColor(0)}, ${_sampleVolumeColor(1)})`;
+      legend.appendChild(bar);
+      item(_sampleVolumeColor(1), `High ${Math.round(range.max)} µL`);
+      hint = "Heatmap = Total Well Volume";
+    } else {
+      const colors = _sampleSourceColors();
+      const seen = new Map();
+      Object.values(entry.wells).forEach((w) => w.steps.forEach((st) => {
+        if (st.operation === "dispense" && st.source_labware && !seen.has(st.source_labware)) seen.set(st.source_labware, st.source_labware);
+      }));
+      seen.forEach((label, key) => {
+        const idx = this.sourceColors[key];
+        if (idx !== undefined) item(colors[idx % colors.length], label, "square");
+      });
+      if (!seen.size) return null;
+      hint = "Rounded Squares = Source Reagents";
+    }
+    const hintEl = document.createElement("span");
+    hintEl.className = "sample-legend-hint";
+    hintEl.textContent = hint;
+    legend.appendChild(hintEl);
+    return legend;
+  }
+
+  // Dispensed volume per source labware in a well, in first-seen order:
+  // [{source, volume, ratio, color}] (empty when nothing with a known source went in).
+  _wellComposition(well) {
+    const colors = _sampleSourceColors();
+    const bySource = new Map();
+    well.steps.forEach((st) => {
+      if (st.operation !== "dispense" || !st.source_labware) return;
+      bySource.set(st.source_labware, (bySource.get(st.source_labware) || 0) + (Number(st.volume) || 0));
+    });
+    const total = [...bySource.values()].reduce((a, b) => a + b, 0);
+    return [...bySource.entries()].map(([source, volume]) => {
+      const idx = this.sourceColors[source];
+      return {
+        source, volume,
+        ratio: total > 0 ? volume / total : 1 / bySource.size,
+        color: idx === undefined ? "transparent" : colors[idx % colors.length],
+      };
+    });
+  }
+
+  // conic-gradient() splitting a well into one slice per source, from 12 o'clock.
+  _pieGradient(composition) {
+    let from = 0;
+    const stops = composition.map((c, i) => {
+      const to = i === composition.length - 1 ? 100 : from + c.ratio * 100;
+      const stop = `${c.color} ${from.toFixed(2)}% ${to.toFixed(2)}%`;
+      from = to;
+      return stop;
+    });
+    return `conic-gradient(${stops.join(", ")})`;
+  }
+
   _wellHasMultipleSources(well) {
     const sourceKeys = new Set(
-      well.steps.filter((s) => s.source_key !== null && s.source_key !== undefined).map((s) => s.source_key),
+      well.steps.filter((s) => s.source_labware).map((s) => s.source_labware),
     );
     return sourceKeys.size > 1;
   }
@@ -294,6 +478,10 @@ class SampleTrackingView {
     // which is what lets .sample-card (width: max-content) expand to fit it.
     const container = document.createElement("div");
     container.className = "sample-plate-grid-container";
+
+    const legend = this._renderLegend(entry);
+    if (legend) container.appendChild(legend);
+    const volumeRange = this.colorMode === "volume" ? this._volumeRange(entry) : null;
 
     const wrap = document.createElement("div");
     wrap.className = "sample-plate-grid";
@@ -332,9 +520,12 @@ class SampleTrackingView {
         btn.dataset.well = wellId;
         if (well) {
           btn.classList.add("sample-well-active");
-          btn.style.backgroundColor = this._wellColor(well) || "";
+          const paint = this._wellColor(well, volumeRange) || "";
+          if (paint.startsWith("conic-gradient")) btn.style.backgroundImage = paint;
+          else btn.style.backgroundColor = paint;
           if (well.has_error) btn.classList.add("sample-well-error");
-          if (this._wellHasMultipleSources(well)) btn.classList.add("sample-well-multi-source");
+          // The Sources Map shows a mix as a pie, so the corner dot is for the other modes.
+          if (this.colorMode !== "source" && this._wellHasMultipleSources(well)) btn.classList.add("sample-well-multi-source");
           btn.title = `${labwareId}@${wellId} — ${Math.round(well.current_volume_ul)} µL`;
           const barcodes = this._wellBarcodes(well);
           if (barcodes.length) btn.title += ` — Barcode: ${barcodes.join(", ")}`;
@@ -362,6 +553,9 @@ class SampleTrackingView {
       list.appendChild(this._emptyHint("No wells touched yet."));
       return list;
     }
+    const legend = this._renderLegend(entry);
+    if (legend) list.appendChild(legend);
+    const volumeRange = this.colorMode === "volume" ? this._volumeRange(entry) : null;
     wellIds.forEach((wellId) => {
       const well = entry.wells[wellId];
       const row = document.createElement("div");
@@ -370,8 +564,8 @@ class SampleTrackingView {
       row.addEventListener("click", () => this._toggleWell(labwareId, wellId, well));
 
       const colorDot = document.createElement("span");
-      colorDot.className = "sample-source-swatch";
-      colorDot.style.background = this._wellColor(well) || "transparent";
+      colorDot.className = "sample-source-swatch" + (this.colorMode === "channel" ? "" : " square");
+      colorDot.style.background = this._wellColor(well, volumeRange) || "transparent";
       row.appendChild(colorDot);
 
       const label = document.createElement("span");
@@ -399,6 +593,142 @@ class SampleTrackingView {
     this._render();
   }
 
+  // Every dispense one channel made out of one aspirate, in order: one entry per
+  // dispense command ([{labware, well, event}]). *anchor* is the clicked row,
+  // preferred where a command (a head, dispense on the fly) filled several wells.
+  _dispenseRounds(anchor, anchorPlace) {
+    const isDispense = anchor.operation === "dispense";
+    const stepId = isDispense ? anchor.source_step_id : anchor.step_id;
+    const transferId = isDispense ? anchor.source_transfer_id : anchor.transfer_id;
+    const known = (v) => v !== null && v !== undefined;
+    if (!known(stepId) && !known(transferId)) return isDispense ? [{ ...anchorPlace, event: anchor }] : [];
+    const rounds = new Map();
+    Object.entries(this.labware).forEach(([labware, entry]) => {
+      Object.entries(entry.wells).forEach(([well, data]) => {
+        data.steps.forEach((e) => {
+          if (e.operation !== "dispense" || String(e.channel) !== String(anchor.channel)) return;
+          // A transfer id names one channel's aspirate; heads have only the step id.
+          const same = known(transferId) ? e.source_transfer_id === transferId : e.source_step_id === stepId;
+          if (!same) return;
+          const key = e.step_id ?? `${e.transfer_id}@${labware}@${well}`;
+          if (!rounds.has(key) || e === anchor) rounds.set(key, { labware, well, event: e });
+        });
+      });
+    });
+    // A head's later rounds: show the clicked well wherever a round filled it too.
+    if (isDispense) {
+      const rows = this.labware[anchorPlace.labware]?.wells[anchorPlace.well]?.steps || [];
+      rows.forEach((e) => {
+        if (rounds.has(e.step_id) && String(e.channel) === String(anchor.channel)) rounds.set(e.step_id, { ...anchorPlace, event: e });
+      });
+    }
+    const order = (r) => [Date.parse(r.event.timestamp) || 0, Number(String(r.event.step_id || "").slice(1)) || r.event.transfer_id || 0];
+    return [...rounds.values()].sort((x, y) => order(x)[0] - order(y)[0] || order(x)[1] - order(y)[1]);
+  }
+
+  // What TransferDetailModal shows for one breakdown row: the aspirate and one
+  // dispense of that transfer, whichever of the two the row itself is. *round*
+  // picks among several dispenses from the same aspirate (default: the row's own,
+  // else the first).
+  _transferDetails(labwareId, wellId, anchor, round = null) {
+    const isDispense = anchor.operation === "dispense";
+    const rounds = this._dispenseRounds(anchor, { labware: labwareId, well: wellId });
+    const own = rounds.findIndex((r) => r.event === anchor);
+    const active = round ?? Math.max(own, 0);
+    const dispense = rounds[active] || null;
+    // The dispense row being shown (it follows the chosen round).
+    const event = isDispense ? dispense?.event || anchor : anchor;
+    let aspirate = null; // {labware, well, event}
+    if (!isDispense) {
+      aspirate = { labware: labwareId, well: wellId, event: anchor };
+    } else if (event.source_labware) {
+      aspirate = { labware: event.source_labware, well: event.source_well, event: null };
+      // The source well's own row, when its labware has a card.
+      const rows = Object.values(this.labware[event.source_labware]?.wells || {}).flatMap((w) => w.steps);
+      aspirate.event = rows.find((e) => e.operation === "aspirate" && e.transfer_id === event.source_transfer_id) || null;
+      if (aspirate.event) aspirate.well = aspirate.event.well;
+    }
+
+    const asStep = this._stepsById.get(isDispense ? event.source_step_id : event.step_id);
+    const dispStep = this._stepsById.get(dispense?.event.step_id);
+    const channel = event.channel;
+    const sourceColors = _sampleSourceColors();
+    const colorIndex = this.sourceColors[aspirate?.labware];
+    const color = colorIndex !== undefined ? sourceColors[colorIndex % sourceColors.length] : null;
+    // This transfer's errors, recorded on its rows with the side they happened in.
+    // A dispense row also carries its aspirate's errors; an aspirate row has its own.
+    const errors = isDispense
+      ? event.errors || []
+      : (event.errors || []).concat((dispense?.event.errors || []).filter((e) => e.during === "dispense"));
+    const errorsFor = (name) => errors.filter((e) => (e.during || (isDispense ? "dispense" : "aspirate")) === name);
+
+    const side = (name, place, step) => {
+      if (!place && !step) return null;
+      const all = step?.positions || [];
+      // The position this transfer used: its channel's, or (heads) the same well.
+      let selected = null;
+      if (name === "dispense") {
+        // Labware ids compare without case (VENUS lower-cases them).
+        const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+        selected = all.find((p) => same(p.well, place?.well) && same(p.labware, place?.labware)) || null;
+      } else if (channel === "MPH") {
+        selected = all.find((p) => p.well === (dispense?.well ?? place?.well)) || null;
+      } else {
+        const first = String(channel).split(",")[0]; // dispense on the fly lists every channel
+        selected = all.find((p) => String(p.channel) === first) || null;
+      }
+      const position = selected || all[0] || null;
+      const labware = selected?.labware || position?.labware || place?.labware || null;
+      const well = selected?.well || place?.well || position?.well || null;
+      const own = place?.event;
+      const card = this.labware[labware];
+      const failed = step ? (step.success ? null : step.error) : own && !own.success ? own.error : null;
+      return {
+        step,
+        labware,
+        well,
+        selected,
+        positions: all.filter((p) => p.labware === labware).length
+          ? all.filter((p) => p.labware === labware)
+          : well && well !== "all" && well !== "*" ? [{ well }] : [],
+        layout: step?.labware?.[labware] || card || null,
+        barcode: selected?.barcode || (name === "aspirate" ? dispense?.event.source_barcode : null) || null,
+        volume: position?.volume ?? own?.volume ?? null,
+        volume_requested: position?.volume_requested ?? position?.volume ?? own?.volume ?? null,
+        level_mm: position?.liquid_level_mm ?? (name === "aspirate" ? (own || event).liquid_level_mm : null),
+        level_volume_ul: position?.liquid_volume_ul ?? (name === "aspirate" ? (own || event).liquid_volume_ul : null),
+        liquid_class: position?.liquid_class || event.liquid_class || null,
+        settings: position?.settings || null,
+        color,
+        errors: errorsFor(name),
+        failure: failed || null,
+        tadm: this._tadmByTransferId.get(name === "aspirate"
+          ? (isDispense ? event.source_transfer_id : event.transfer_id)
+          : dispense?.event.transfer_id) || null,
+      };
+    };
+
+    const sides = {
+      aspirate: side("aspirate", aspirate, asStep),
+      dispense: side("dispense", dispense, dispStep),
+    };
+    const place = (s) => (s?.labware ? `${s.labware}@${s.well}` : null);
+    return {
+      title: `Transfer: ${place(sides.aspirate) || "unknown source"} → ${place(sides.dispense) || "no dispense recorded"}`,
+      channel,
+      volume: dispense?.event.volume ?? event.volume,
+      sides,
+      rounds: rounds.map((r) => ({
+        labware: r.labware,
+        well: r.well,
+        volume: r.event.volume,
+        hasError: !r.event.success || (r.event.errors || []).some((e) => e.during === "dispense"),
+      })),
+      activeRound: active,
+      selectRound: (index) => this._transferDetails(labwareId, wellId, anchor, index),
+    };
+  }
+
   _renderBreakdown(labwareId, wellId, well) {
     const panel = document.createElement("div");
     panel.className = "sample-well-breakdown";
@@ -406,7 +736,42 @@ class SampleTrackingView {
     const header = document.createElement("div");
     header.className = "sample-well-breakdown-header";
     header.textContent = `${labwareId}@${wellId} — Current volume: ${Math.round(well.current_volume_ul)} µL`;
+    const composition = this._wellComposition(well);
+    const mixed = composition.length > 1;
+    if (mixed) {
+      const badge = document.createElement("span");
+      badge.className = "sample-mix-badge";
+      badge.textContent = `${composition.length} sources mixed`;
+      header.appendChild(badge);
+    }
     panel.appendChild(header);
+    if (mixed) {
+      // Composition strip: one segment per source, sized by its dispensed volume.
+      const bar = document.createElement("div");
+      bar.className = "sample-composition-bar";
+      composition.forEach((c) => {
+        const seg = document.createElement("div");
+        seg.style.width = `${(c.ratio * 100).toFixed(1)}%`;
+        seg.style.background = c.color;
+        seg.title = `${c.source}: ${Math.round(c.volume)} µL`;
+        bar.appendChild(seg);
+      });
+      panel.appendChild(bar);
+    }
+
+    // Header and transfer rows sit in one bordered box.
+    const table = document.createElement("div");
+    table.className = "sample-breakdown-table";
+    const head = document.createElement("div");
+    head.className = "sample-breakdown-step sample-breakdown-head";
+    [["sample-breakdown-time", "Timestamp"], ["sample-breakdown-source", "Source liquid"], ["sample-breakdown-fixed sample-breakdown-barcode-col", "Barcode"],
+     ["sample-breakdown-fixed sample-breakdown-channel", "Channel"], ["sample-breakdown-fixed sample-breakdown-volume", "Dispensed vol"]].forEach(([cls, text]) => {
+      const cell = document.createElement("span");
+      cell.className = cls;
+      cell.textContent = text;
+      head.appendChild(cell);
+    });
+    table.appendChild(head);
 
     const colors = _sampleSourceColors();
     well.steps.forEach((step) => {
@@ -427,22 +792,19 @@ class SampleTrackingView {
 
       if (step.operation === "dispense" && step.source_labware) {
         const swatch = document.createElement("span");
-        swatch.className = "sample-source-swatch";
-        const colorIndex = this.sourceColors[step.source_key];
-        swatch.style.background = colorIndex !== undefined ? colors[colorIndex % colors.length] : "transparent";
-        source.appendChild(swatch);
+        swatch.className = "sample-source-swatch square";
+        const colorIndex = this.sourceColors[step.source_labware];
+        const sourceColor = colorIndex !== undefined ? colors[colorIndex % colors.length] : null;
+        swatch.style.background = sourceColor || "transparent";
+        const pill = document.createElement("span");
+        pill.className = "sample-pill sample-pill-source";
+        if (sourceColor) pill.style.setProperty("--pill-color", sourceColor);
+        pill.appendChild(swatch);
         const sourceLabel = document.createElement("span");
         sourceLabel.textContent = `${step.source_labware}@${step.source_well}`;
-        source.appendChild(sourceLabel);
-        if (step.source_barcode) {
-          const barcodeLabel = document.createElement("span");
-          barcodeLabel.className = "sample-breakdown-barcode";
-          barcodeLabel.textContent = step.source_barcode;
-          barcodeLabel.title = step.source_barcode_type
-            ? `Source barcode (${step.source_barcode_type})`
-            : "Barcode of the source";
-          source.appendChild(barcodeLabel);
-        }
+        pill.title = sourceLabel.textContent;
+        pill.appendChild(sourceLabel);
+        source.appendChild(pill);
       } else if (step.operation === "aspirate") {
         const removal = document.createElement("span");
         removal.className = "sample-step-removal";
@@ -455,9 +817,33 @@ class SampleTrackingView {
         source.appendChild(unknown);
       }
 
+      const barcodeCell = document.createElement("span");
+      barcodeCell.className = "sample-breakdown-fixed sample-breakdown-barcode-col";
+      if (step.operation === "dispense" && step.source_barcode) {
+        const barcodeLabel = document.createElement("span");
+        barcodeLabel.className = "sample-breakdown-barcode";
+        barcodeLabel.textContent = step.source_barcode;
+        barcodeLabel.title = step.source_barcode_type ? `Source barcode (${step.source_barcode_type})` : "Barcode of the source";
+        barcodeCell.appendChild(barcodeLabel);
+      } else {
+        barcodeCell.textContent = "—";
+      }
+      row.appendChild(barcodeCell);
+
       const channel = document.createElement("span");
-      channel.className = "sample-breakdown-fixed";
-      channel.textContent = step.channel === "MPH" ? "MPH" : `CH ${step.channel}`;
+      channel.className = "sample-breakdown-fixed sample-breakdown-channel";
+      const channelColor = _sampleChannelColor(step.channel);
+      const channelPill = document.createElement("span");
+      channelPill.className = "sample-pill sample-pill-channel";
+      if (channelColor) {
+        channelPill.style.setProperty("--pill-color", channelColor);
+        const dot = document.createElement("span");
+        dot.className = "sample-source-swatch";
+        dot.style.background = channelColor;
+        channelPill.appendChild(dot);
+      }
+      channelPill.appendChild(document.createTextNode(step.channel === "MPH" ? "MPH" : `CH ${step.channel}`));
+      channel.appendChild(channelPill);
       row.appendChild(channel);
 
       const volume = document.createElement("span");
@@ -481,33 +867,21 @@ class SampleTrackingView {
         row.appendChild(errBadge);
       }
 
-      // A dispense step's own transfer_id (its dispense-side TADM curve, if
-      // adc=True was set) and source_transfer_id (its paired aspirate's own
-      // curve -- see ws_protocol.py's sample_event docs) are two independent
-      // lookups; either, both, or neither may have a curve. Only make the row
-      // clickable once at least one side actually has data -- an aspirate
-      // step ("Aspirated out") has no destination-side pairing to show here,
-      // so it's never clickable.
-      if (step.operation === "dispense") {
-        const dispenseTadm = this._tadmByTransferId.get(step.transfer_id);
-        const aspirateTadm = this._tadmByTransferId.get(step.source_transfer_id);
-        if (dispenseTadm || aspirateTadm) {
-          row.classList.add("sample-breakdown-step-clickable");
-          row.title = "View TADM pressure curves for this transfer";
-          row.addEventListener("click", () => {
-            if (!this.tadmModal) return;
-            const sourceLabel = step.source_labware ? `${step.source_labware}@${step.source_well}` : "unknown source";
-            this.tadmModal.show({
-              title: "Transfer TADM",
-              subtitle: `${sourceLabel} → ${labwareId}@${wellId} — ${step.channel === "MPH" ? "MPH" : `CH ${step.channel}`}`,
-              aspirateTadm,
-              dispenseTadm,
-            });
-          });
-        }
+      // Every row opens the transfer popup (what a run didn't record, it says).
+      if (this.transferModal) {
+        row.classList.add("sample-breakdown-step-clickable");
+        row.title = "View the details of this transfer";
+        row.tabIndex = 0;
+        const open = () => this.transferModal.show(this._transferDetails(labwareId, wellId, step));
+        row.addEventListener("click", open);
+        row.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          open();
+        });
       }
 
-      panel.appendChild(row);
+      table.appendChild(row);
 
       // One line per instrument error the transfer hit: what it was and the
       // recovery submitted (the labware report shows the same details).
@@ -519,17 +893,18 @@ class SampleTrackingView {
           : "";
         const during = e.during ? e.during.charAt(0).toUpperCase() + e.during.slice(1) : null;
         line.textContent = [during, e.code, e.message || e.title || "Instrument error"].filter(Boolean).join(" · ") + recovery;
-        panel.appendChild(line);
+        table.appendChild(line);
       });
       if (!step.success) {
         // The failure message can be a whole exception text: its own line, not the badge.
         const line = document.createElement("div");
         line.className = "sample-breakdown-error";
         line.textContent = `Command failed · ${step.error || "no error message reported"}`;
-        panel.appendChild(line);
+        table.appendChild(line);
       }
     });
 
+    panel.appendChild(table);
     return panel;
   }
 

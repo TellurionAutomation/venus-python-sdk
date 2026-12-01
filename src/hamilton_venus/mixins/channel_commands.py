@@ -414,7 +414,9 @@ class _ChannelCommandsBase:
                 parameters=self._slot_align(parameters.model_dump(by_alias=True, exclude_none=True), channels),
             )
         )
-        return ChannelAspirationResponse.model_validate(response.model_dump())
+        result = ChannelAspirationResponse.model_validate(response.model_dump())
+        result.return_parameters.set_requested_liquid_classes(channels, parameters.liquid_class)
+        return result
 
     def _dispense_impl(
         self,

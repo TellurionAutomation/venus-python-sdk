@@ -431,7 +431,7 @@
 #sample-tracking-view-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
 .sample-tracking-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 
-.sample-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 16px; align-items: start; }
+.sample-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(640px, 1fr)); gap: 16px; align-items: start; }
 /* Every card is the same fixed width -- its grid track, capped -- whatever it
    holds: a card must not change width (and reflow its neighbours) when an
    Error badge appears or a well's breakdown opens with long text. Padding
@@ -441,7 +441,7 @@
     border: 1px solid var(--border-muted);
     border-radius: 8px;
     width: 100%;
-    max-width: 600px;
+    max-width: 800px;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -475,13 +475,14 @@
 }
 .sample-card-error-badge { background: var(--color-negative); color: #ffffff; margin-left: auto; flex-shrink: 0; }
 /* A plate wider than the card (e.g. 384-well) scrolls inside it. */
-.sample-plate-grid-container { min-width: 0; }
+/* Space to the right of and below the plate map, so a wide plate (384-well) doesn't run into the card edge. */
+.sample-plate-grid-container { min-width: 0; padding: 0 28px 28px 0; }
 .sample-plate-grid { width: max-content; max-width: 100%; overflow-x: auto; }
 
 /* border/padding/radius give the grid (row/column labels + every well) a
    visible boundary, echoing a real labware footprint on the deck rather than
    floating loose wells against the card background. */
-.sample-plate-grid { display: grid; gap: 3px; align-items: center; border: 1px solid var(--border-muted); border-radius: 6px; padding: 6px; }
+.sample-plate-grid { display: grid; gap: 3px; align-items: center; border: 1px solid var(--border-muted); border-radius: 6px; padding: 8px 28px 28px 8px; }
 .sample-well-label {
     font-size: 10px;
     color: var(--text-muted);
@@ -555,18 +556,13 @@
 .sample-breakdown-time { font-variant-numeric: tabular-nums; color: var(--text-muted); flex: 0 0 88px; }
 .sample-breakdown-source { flex: 1 1 0; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
 .sample-breakdown-fixed { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sample-breakdown-volume { flex-basis: 62px; text-align: right; }
+.sample-breakdown-volume { flex-basis: 84px; text-align: left; }
 .sample-breakdown-step-clickable { cursor: pointer; border-radius: 4px; font-weight: 600; color: var(--text-base); }
 .sample-breakdown-step-clickable:hover { background: var(--bg-surface-3); }
 .sample-source-swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
 .sample-breakdown-barcode {
-    font-size: 10px;
-    font-family: 'Roboto Flex', system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
-    background: var(--bg-surface-3);
-    border-radius: 4px;
-    padding: 1px 6px;
+    color: var(--text-base-2);
 }
 .sample-step-removal {
     font-size: 10px;
@@ -602,11 +598,95 @@
 /* =====================================================
    TADM transfer modal (Sample Tracking tab)
    ===================================================== */
-.tadm-transfer-subtitle { color: var(--text-muted); font-size: 13px; margin: 0 0 12px; }
-.tadm-transfer-panel + .tadm-transfer-panel { margin-top: 16px; }
-.tadm-transfer-panel-title { font-weight: 600; color: var(--text-base); margin-bottom: 6px; }
-.tadm-transfer-chart { min-height: 60px; }
+/* Transfer popup (transfer-detail-modal.js): aspirate left, dispense right. */
+.modal-content.transfer-detail-content { width: min(1100px, 94vw); max-width: 94vw; max-height: 90vh; display: flex; flex-direction: column; }
+.transfer-detail-content .modal-body > * { flex-shrink: 0; }
+.td-summary { display: flex; align-items: center; gap: 12px; }
+.td-summary-volume { font-weight: 700; color: var(--text-base); }
+.td-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+@media (max-width: 760px) { .td-columns { grid-template-columns: minmax(0, 1fr); } }
+.td-column { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border-muted); border-radius: 8px; background: var(--bg-card); overflow: hidden; }
+.td-column-title { padding: 7px 14px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); background: var(--bg-surface-2); border-bottom: 1px solid var(--border-muted); }
+.td-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; min-width: 0; }
+.td-rows { display: grid; grid-template-columns: minmax(130px, 45%) minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12.5px; }
+.td-rows dt { color: var(--text-muted); }
+.td-rows dd { margin: 0; color: var(--text-base); font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.td-graphic { display: flex; justify-content: center; overflow-x: auto; padding: 4px 0; }
+.td-grid { display: grid; gap: 2px; align-items: center; width: max-content; padding: 6px 10px 10px 4px; border: 1px solid var(--border-muted); border-radius: 6px; }
+.td-well { box-sizing: border-box; border-radius: 50%; border: 1px solid var(--border-muted); background: var(--bg-surface-2); }
+.td-well.used { opacity: 0.35; }
+.td-well.selected { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-base); position: relative; z-index: 1; }
+.td-reservoir { display: flex; align-items: center; justify-content: center; margin: 8px 0; padding: 8px; border: 2px solid var(--text-base); border-radius: 8px; color: #ffffff; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+.td-level { margin-top: auto; padding: 8px 10px; border-radius: 6px; background: var(--bg-surface-2); }
+.td-level.detected { border: 1px solid var(--color-primary); }
+.sample-mode-toggle.td-tabs { align-self: flex-start; margin-left: 0; }
+.td-panel .summary-empty-hint { padding: 4px 0; text-align: left; }
+.td-tabs .td-tab-error { color: var(--color-negative); }
+.td-class-name { font-weight: 700; font-size: 13px; color: var(--text-base); overflow-wrap: anywhere; }
+.td-subtitle, .td-section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+.td-rounds { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.td-rounds .sample-mode-toggle { flex-wrap: wrap; flex-shrink: 1; }
+.td-rounds-total { font-size: 12px; color: var(--text-muted); }
+.td-curve { width: 100%; height: auto; }
+.td-curve text { font-size: 12px; fill: var(--text-muted); }
+.td-curve .grid { stroke: var(--border-muted); stroke-dasharray: 2 4; }
+.td-curve .line { fill: none; stroke: var(--text-muted); stroke-width: 2; }
+.td-curve .point { fill: var(--bg-card); stroke: var(--text-muted); stroke-width: 2; }
+.td-curve-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; color: var(--text-base); }
+.td-curve-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.td-curve-table-wrap { overflow-x: auto; }
+.td-curve-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.td-curve-table th { text-align: left; font-weight: 500; color: var(--text-muted); white-space: nowrap; padding: 3px 10px 3px 0; }
+.td-curve-table td { text-align: center; padding: 3px 8px; border: 1px solid var(--border-muted); color: var(--text-base); }
+.td-curve-table td.hit-dispense { font-weight: 700; background: rgba(234, 88, 12, 0.14); border-color: #ea580c; }
+.td-curve-table td.hit-aspirate { font-weight: 700; box-shadow: inset 0 -3px 0 #2563eb; }
+.td-curve text.round { font-size: 9px; font-weight: 700; fill: var(--text-base); pointer-events: none; }
+.td-curve text.round.active { fill: #ffffff; }
+.td-error { border: 1px solid var(--color-negative); border-radius: 6px; padding: 8px 10px; }
+.td-error-title { font-weight: 700; font-size: 12.5px; color: var(--color-negative); margin-bottom: 6px; overflow-wrap: anywhere; }
+.td-error-message { font-size: 12.5px; color: var(--text-base); overflow-wrap: anywhere; white-space: pre-wrap; }
+.td-chart { min-height: 60px; padding: 10px 12px; min-width: 0; }
 
 /* A trace line jumped to from elsewhere (e.g. an error incident's "Show in trace"). */
 @keyframes log-line-flash { from { background: rgba(0, 153, 136, 0.3); } to { background: transparent; } }
 .log-line-flash { animation: log-line-flash 2s ease-out; }
+
+/* Plate color-mode switch (segmented, in each card header), legends and breakdown pills. */
+.sample-mode-toggle { display: inline-flex; margin-left: auto; flex-shrink: 0; padding: 3px; gap: 2px; background: var(--bg-surface-3); border: 1px solid var(--border-muted); border-radius: 8px; }
+.sample-mode-btn { font: inherit; font-size: 11px; font-weight: 500; color: var(--text-muted); background: transparent; border: 0; border-radius: 6px; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
+.sample-mode-btn:hover { color: var(--text-base); }
+.sample-mode-btn.active { background: var(--bg-card); color: var(--text-base); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.sample-card-error-badge { margin-left: 0; }
+.sample-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); }
+.sample-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.sample-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.sample-legend-dot.square { border-radius: 3px; }
+.sample-legend-gradient { width: 56px; height: 6px; border-radius: 3px; }
+.sample-legend-hint { margin-left: auto; font-size: 10px; color: var(--text-muted); opacity: 0.8; }
+.sample-source-swatch.square { border-radius: 3px; }
+.sample-breakdown-head { margin-bottom: 8px; padding-bottom: 8px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); border-bottom: 1px solid var(--border-muted); }
+.sample-breakdown-channel { flex-basis: 76px; }
+.sample-pill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; color: var(--text-base); border: 1px solid var(--border-muted); background: var(--bg-surface-2); }
+.sample-pill-source { border-radius: 6px; }
+.sample-pill-channel { border-radius: 999px; font-weight: 700; }
+@supports (background: color-mix(in srgb, red 10%, transparent)) {
+  .sample-pill[style*="--pill-color"] {
+    background: color-mix(in srgb, var(--pill-color) 12%, transparent);
+    border-color: color-mix(in srgb, var(--pill-color) 35%, transparent);
+  }
+}
+.sample-breakdown-barcode-col { flex-basis: 96px; margin-left: 20px; }
+.sample-breakdown-step { padding: 5px 0; }
+.sample-breakdown-head { padding-top: 0; }
+.sample-pill-source { max-width: 100%; }
+.sample-mix-badge { margin-left: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: var(--color-primary); background: var(--bg-surface-3); border: 1px solid var(--border-muted); border-radius: 999px; }
+.sample-composition-bar { display: flex; gap: 2px; width: 100%; height: 8px; margin: 8px 0 18px; border-radius: 999px; overflow: hidden; background: var(--bg-surface-3); }
+.sample-breakdown-source { flex-wrap: nowrap; }
+.sample-pill-source { min-width: 0; }
+.sample-breakdown-table { background: var(--bg-card); border: 1px solid var(--border-muted); border-radius: 8px; overflow: hidden; margin-top: 12px; }
+.sample-breakdown-table .sample-breakdown-step { padding: 8px 14px; border-bottom: 1px solid var(--border-muted); }
+.sample-breakdown-table .sample-breakdown-step:last-child { border-bottom: 0; }
+.sample-breakdown-table .sample-breakdown-head { margin: 0; padding: 8px 14px; background: var(--bg-surface-2); }
+.sample-breakdown-table .sample-breakdown-error { margin: 0; padding: 6px 14px; }
+.sample-pill-source { white-space: nowrap; overflow: hidden; }
+.sample-pill-source > span:last-child { overflow: hidden; text-overflow: ellipsis; }

@@ -1,0 +1,176 @@
+﻿{
+  "$schema": "urn:hamilton:schemas:microlab:labware:v1",
+  "id": "hamilton:tip384_filter_sterile_384tips_ntr_50ul_a00",
+  "schemaVersion": "1.0.0-alpha.1",
+  "displayName": "Tip 384 - 384 Cond Sterile Filter Tips NTR 50ul",
+  "description": "Stackable Rack with 384 50ul conductive sterile Filter Tips for 384 Head, PN: 235844 ",
+  "labwareClass": "tip_rack",
+  "source": {
+    "system": "venus",
+    "originalId": "TIP384_FILTER_STERILE_384TIPS_NTR_50ul_A00",
+    "originalFile": "TIP384_FILTER_STERILE_384TIPS_NTR_50ul_A00.rck / core384_50ul_conductive_tip.ctr",
+    "convertedDate": "2026-11-05",
+    "convertedBy": "HamiltonLabware.LegacyToMlApiConverter",
+    "notes": ""
+  },
+  "dimensions": {
+    "x": 122.4,
+    "y": 82.6,
+    "z": 44.0
+  },
+  "containerGrids": {
+    "default": {
+      "columns": 24,
+      "rows": 16,
+      "columnPitch": 4.5,
+      "rowPitch": 4.5,
+      "iterationOrder": "column_major",
+      "firstContainerCenter": {
+        "x": 9.45,
+        "y": 7.55,
+        "z": 12.1
+      },
+      "namingConvention": {
+        "rowStyle": "numeric",
+        "columnStyle": "numeric",
+        "format": "[row][col]"
+      },
+      "containerDefinition": {
+        "openingDimensions": {
+          "shape": "circle",
+          "diameter": 0.0
+        },
+        "totalDepth": 39.5,
+        "maxPipettingDepth": 31.9,
+        "bottomWallThickness": 0.0,
+        "volumeModel": {
+          "segments": [
+            {
+              "type": "conical_frustum",
+              "height": 8.0,
+              "diameterBottom": 0.4,
+              "diameterTop": 0.6
+            },
+            {
+              "type": "conical_frustum",
+              "height": 2.0,
+              "diameterBottom": 0.6,
+              "diameterTop": 1.5
+            },
+            {
+              "type": "conical_frustum",
+              "height": 21.9,
+              "diameterBottom": 1.5,
+              "diameterTop": 2.3
+            },
+            {
+              "type": "cylinder",
+              "height": 7.6000000000000014,
+              "diameter": 3.2
+            }
+          ]
+        },
+        "liquidDetection": {
+          "supportsLLD": true,
+          "liquidSeekingStartHeight": 39.5
+        },
+        "contentsRef": "hamilton:core384_50ul_conductive_tip",
+        "alignmentReceptacles": [
+          {
+            "name": "core_tip_127",
+            "offset": {
+              "z": 31.9
+            }
+          }
+        ],
+        "customAttributes": {
+          "hamilton:clld_mode": {
+            "mode": 3
+          },
+          "hamilton:clearance": {
+            "clearanceMm": 39.5
+          },
+          "hamilton:touch_off": {
+            "enabled": false,
+            "frontMm": 0.0,
+            "backMm": 0.0,
+            "leftMm": 0.0,
+            "rightMm": 0.0,
+            "baseMm": 0.0,
+            "heightMm": 0.0
+          }
+        }
+      },
+      "customAttributes": {
+        "hamilton:ix_params": {
+          "first": 1,
+          "startingCorner": "back_left"
+        }
+      }
+    }
+  },
+  "alignmentFeatures": [
+    {
+      "name": "core_tip_rack",
+      "offset": {
+        "z": 0.0
+      }
+    }
+  ],
+  "selfStack": {
+    "height": 19.75
+  },
+  "collisionShapes": {
+    "body_0": {
+      "shape": {
+        "type": "rectangular_frustum",
+        "height": 44.0,
+        "widthBottom": 127.0,
+        "depthBottom": 86.0,
+        "widthTop": 120.0,
+        "depthTop": 77.5
+      },
+      "origin": {
+        "x": 61.2,
+        "y": 41.3,
+        "z": 0.0
+      }
+    }
+  },
+  "visualModel": {
+    "previewImageRef": "TIP384_384TIPS_NTR_50ul.png",
+    "color": "#FFFFFF",
+    "opacity": 0
+  },
+  "tipRack": {
+    "style": "framed"
+  },
+  "customAttributes": {
+    "hamilton:rck_properties": {
+      "hasDefaultSequence": 1,
+      "MlStarCore384TipRack": 54,
+      "MlStarIsCore384WasteRack": 1,
+      "MlStarIsWasteRack": 0
+    },
+    "hamilton:is_user_defined": {
+      "value": false
+    },
+    "hamilton:body_segments": {
+      "measuredFrom": "top",
+      "segmentsX": [
+        {
+          "lowerWidthMm": 127.0,
+          "heightMm": 44.0,
+          "upperWidthMm": 120.0
+        }
+      ],
+      "segmentsY": [
+        {
+          "lowerWidthMm": 86.0,
+          "heightMm": 44.0,
+          "upperWidthMm": 77.5
+        }
+      ]
+    }
+  }
+}

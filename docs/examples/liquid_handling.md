@@ -2,7 +2,9 @@
 
 Examples for aspirate, dispense, and transfer operations using individual channels.
 
-The examples assume a deck that already contains a tip pool `"TransferTips"` and plates with labware IDs `"SourcePlate"` and `"DestPlate"` — load it with `StarClient(deck_name=...)` or build it in code (see [Common Patterns](common_patterns.md#pattern-1-setup--execute--cleanup-standard)). `liquid_class="Water"` (and similar short names) are placeholders: use a liquid class name from your VENUS installation, such as `LIQUID_CLASSES.STAR.STANDARDVOLUME_WATER_DISPENSEJET_EMPTY` from `hamilton_venus.catalog`.
+The examples assume a deck that already contains a tip pool `"TransferTips"` and plates with labware IDs `"SourcePlate"` and `"DestPlate"` — load it with `StarClient(deck_name=...)` or build it in code (see [Common Patterns](common_patterns.md#pattern-1-setup--execute--cleanup-standard)). `liquid_class="StandardVolume_Water_DispenseJet_Empty"` (and similar short names) are placeholders: use a liquid class name from your VENUS installation, such as `LIQUID_CLASSES.STAR.STANDARDVOLUME_WATER_DISPENSEJET_EMPTY` from `hamilton_venus.catalog`.
+
+The examples use `StandardVolume_Water_DispenseJet_Empty` (water, 300 µL tips). `liquid_class` is required on every aspirate and must match the loaded tip, dispense mode and liquid: find one with `find_liquid_classes` or `get_liquid_classes`, or use `LIQUID_CLASSES`.
 
 ## Simple Liquid Transfer
 
@@ -15,7 +17,7 @@ with StarClient(deck_name="LiquidTransferDeck") as star:
     star.instrument_init()
 
     star.tip_pickup(tip_pool="TransferTips")
-    star.aspirate(positions="SourcePlate@col:1", volumes=50.0, liquid_class="Water")
+    star.aspirate(positions="SourcePlate@col:1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
     star.dispense(positions="DestPlate@col:1", volumes=50.0)
     star.tip_eject()
 ```
@@ -32,7 +34,7 @@ with StarClient(deck_name="LiquidTransferDeck") as star:
     channels = [1, 2, 3, 4, 5, 6, 7, 8]
 
     star.tip_pickup(channels=channels, tip_pool="TransferTips")
-    star.aspirate(channels=channels, positions="SourcePlate@col:1", volumes=50.0, liquid_class="Water")
+    star.aspirate(channels=channels, positions="SourcePlate@col:1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
     star.dispense(channels=channels, positions="DestPlate@col:1", volumes=50.0)
     star.tip_eject(channels=channels)
 ```
@@ -85,7 +87,7 @@ with StarClient() as star:
         star.aspirate(
             positions=f"SourcePlate@col:{col}",
             volumes=100.0,
-            liquid_class="Water",
+            liquid_class="StandardVolume_Water_DispenseJet_Empty",
         )
         star.dispense(
             positions=f"DestPlate@col:{col}",
@@ -107,7 +109,7 @@ with StarClient() as star:
     volumes = [10.0, 25.0, 50.0, 100.0]
 
     star.tip_pickup(channels=channels, tip_pool="TransferTips")
-    star.aspirate(channels=channels, positions="SourcePlate@col:1", volumes=volumes, liquid_class="Water")
+    star.aspirate(channels=channels, positions="SourcePlate@col:1", volumes=volumes, liquid_class="StandardVolume_Water_DispenseJet_Empty")
     star.dispense(channels=channels, positions="DestPlate@col:1", volumes=volumes)
     star.tip_eject(channels=channels)
 ```
@@ -129,7 +131,7 @@ with StarClient() as star:
     star.aspirate(
         positions="SourcePlate@col:1",
         volumes=100.0,
-        liquid_class="Water",
+        liquid_class="StandardVolume_Water_DispenseJet_Empty",
         settings=mixing_settings,
     )
     star.dispense(positions="DestPlate@col:1", volumes=100.0)
@@ -218,22 +220,22 @@ All channel commands accept a selector DSL (domain-specific language) string for
 
 ```python
 # Single well
-star.aspirate(channels=[1], positions="Plate1@A1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1], positions="Plate1@A1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Explicit well list
-star.aspirate(channels=[1, 2, 3], positions="Plate1@A1,B1,C1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3], positions="Plate1@A1,B1,C1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Entire column
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Column range (8 channels use the first 8 wells: column 1)
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1:3", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1:3", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Row selection (rows A-D, column-ascending order: A1, B1, C1, D1)
-star.aspirate(channels=[1, 2, 3, 4], positions="Plate1@row:A:D", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4], positions="Plate1@row:A:D", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Well range (rectangular)
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@A1:H1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@A1:H1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 For the full DSL syntax reference, see [Position and Well Selection](position_and_well_selection.md).
@@ -259,7 +261,7 @@ with StarClient(deck_name="LiquidTransferDeck") as star:
         channels=[1, 2],
         positions=["SourcePlate@A1", "SourcePlate@B1"],
         volumes=50.0,
-        liquid_class="Water",
+        liquid_class="StandardVolume_Water_DispenseJet_Empty",
     )
     
     # Access per-channel aspirate data
@@ -298,7 +300,7 @@ with StarClient(deck_name="LiquidTransferDeck") as star:
         channels=[1],
         positions="SourcePlate@A1",
         volumes=50.0,
-        liquid_class="Water",
+        liquid_class="StandardVolume_Water_DispenseJet_Empty",
     )
     
     # Access TADM curves (only present when the instrument provides them)
@@ -508,7 +510,7 @@ dispense_settings = DispenseSettings()
 
 # 1mL transfer
 star.aspirate(channels=[1, 2], positions="Plate@A1,A2", volumes=100.0,
-              liquid_class="Water", settings=aspirate_settings)
+              liquid_class="StandardVolume_Water_DispenseJet_Empty", settings=aspirate_settings)
 
 # 5mL transfer using the same settings object
 star.aspirate_5ml(channels=[1, 2], positions="Reservoir@A1,A2", volumes=2000.0,
@@ -526,7 +528,7 @@ method. Channel numbering is per-arm: the 5mL channels are addressed as
 star.tip_pickup(channels=[1, 2, 3, 4, 5, 6, 7, 8], tip_pool="StdTips")
 star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8],
               positions="DilutionPlate@col:1",
-              volumes=50.0, liquid_class="Water")
+              volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 star.dispense(channels=[1, 2, 3, 4, 5, 6, 7, 8],
               positions="WorkPlate@col:1", volumes=50.0)
 star.tip_eject(channels=[1, 2, 3, 4, 5, 6, 7, 8])

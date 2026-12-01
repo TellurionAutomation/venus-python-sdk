@@ -325,6 +325,18 @@ class TestVenusClientRequests:
             assert call_kwargs.kwargs["params"] == {"simulationMode": "false"}
 
     @pytest.mark.asyncio
+    async def test_set_simulation_v3_endpoint(self):
+        async with VenusClient(base_url="http://test:42400") as c:
+            mock_client = AsyncMock()
+            mock_client.is_closed = False
+            mock_client.request = AsyncMock(return_value=_mock_response(json_data=None, text=""))
+            c._client = mock_client
+            await c.set_simulation(False, api_version=3)
+            call_kwargs = mock_client.request.call_args
+            assert call_kwargs.args[1].endswith("/api/vector/v3/system/configuration/simulation")
+            assert call_kwargs.kwargs["params"] == {"simulationMode": "false"}
+
+    @pytest.mark.asyncio
     async def test_get_authentication_mode_string_payload(self):
         async with VenusClient(base_url="http://test:42400") as c:
             mock_client = AsyncMock()

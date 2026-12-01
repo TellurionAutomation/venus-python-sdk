@@ -1,0 +1,182 @@
+{
+ "version": 1,
+ "commands": {
+  "deckwatch_is_enabled": {
+   "hidden": true,
+   "label": "Is Enabled",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return whether the DeckWatch camera plugin is enabled in VENUS."
+  },
+  "deckwatch_get_settings": {
+   "hidden": true,
+   "label": "Get Settings",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return the DeckWatch settings from VENUS's HxServices.cfg."
+  },
+  "deckwatch_get_cameras": {
+   "label": "Get All Cameras",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return every camera DeckWatch reports, and which of them are selected."
+  },
+  "deckwatch_get_camera_selection": {
+   "label": "Get Active Cameras",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return the cameras that an empty selection stands for, and where that choice comes from."
+  },
+  "deckwatch_select_cameras": {
+   "label": "Set Active Cameras",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Choose the cameras that an empty selection stands for."
+  },
+  "deckwatch_get_live_streams": {
+   "hidden": true,
+   "label": "Get Live Streams",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return the live stream URL and protocol of each camera."
+  },
+  "deckwatch_save_camera_images": {
+   "label": "Save Camera Images",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Save a current still image (JPEG) from each selected camera.",
+   "params": {
+    "output_path": {
+     "label": "Save JPEG To (optional)",
+     "order": 0,
+     "help": "Leave blank to save in the DeckWatch recording folder, named by camera and date/time."
+    },
+    "camera": {
+     "label": "Camera (optional)",
+     "order": 1,
+     "help": "Leave blank to save every selected camera (one file each)."
+    }
+   }
+  },
+  "deckwatch_get_run_clips": {
+   "label": "Get Run Clips",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return the clips VENUS-managed recording has written for a run."
+  },
+  "deckwatch_get_error_clips": {
+   "label": "Get Error Clips",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Return the error clips this client has exported itself so far."
+  },
+  "deckwatch_start_recording": {
+   "label": "Start Recording",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Start recording on the given cameras."
+  },
+  "deckwatch_stop_recording": {
+   "label": "Stop Recording",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Stop recording on the given cameras and save the recordings."
+  },
+  "deckwatch_add_bookmark": {
+   "label": "Add Bookmark",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Add a bookmark to the cameras' recordings.",
+   "params": {
+    "start_time": {
+     "label": "Bookmark Time (optional)",
+     "advanced": true,
+     "help": "Leave blank to bookmark now, or use Capture Timestamp earlier in the flow and pass its kept result."
+    },
+    "duration_seconds": {
+     "label": "Duration (seconds)",
+     "min": 0,
+     "help": "Use 0 for a single moment."
+    }
+   }
+  },
+  "deckwatch_open_live_view": {
+   "label": "Open Live View",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Open a window showing the live camera feeds. Leave Cameras blank to show the selected cameras.",
+   "params": {
+    "cameras": {
+     "label": "Cameras (optional)",
+     "order": 0,
+     "help": "Leave blank to show the selected cameras. Otherwise camera names or ids."
+    },
+    "urls": {
+     "label": "Stream URLs (optional)",
+     "order": 1,
+     "advanced": true,
+     "help": "Show these stream or page URLs instead of cameras."
+    },
+    "refresh_seconds": {
+     "label": "Still Refresh (seconds)",
+     "order": 2,
+     "advanced": true,
+     "help": "How often still images refresh for cameras whose stream a browser cannot play."
+    },
+    "app_window": {
+     "label": "Bare App Window",
+     "order": 3,
+     "advanced": true,
+     "help": "Open without tabs or address bar (Edge or Chrome). Off opens a normal browser tab."
+    }
+   }
+  },
+  "deckwatch_close_live_view": {
+   "label": "Close Live View",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Stop the live view feed started by Open Live View."
+  },
+  "deckwatch_get_timestamp": {
+   "label": "Capture Timestamp",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Capture the current time for use as a clip or bookmark boundary. Keep returnParameters.timestamp as a variable."
+  },
+  "deckwatch_export_clip": {
+   "label": "Export Clip",
+   "group": "Instrument",
+   "subgroup": "DeckWatch",
+   "description": "Export a recent clip by duration, or a chosen time range.",
+   "params": {
+    "output_path": {
+     "label": "Save MP4 To (optional)",
+     "order": 0,
+     "help": "Leave blank to save in the DeckWatch recording folder, named by camera and start date/time."
+    },
+    "camera": {
+     "label": "Camera (optional)",
+     "order": 1,
+     "help": "Leave blank to export every selected camera (one file each)."
+    },
+    "duration_seconds": {
+     "label": "Recent Duration (seconds)",
+     "order": 2,
+     "help": "With no start time, exports the most recent number of seconds. With a start time, exports forward from it."
+    },
+    "start_time": {
+     "label": "Start Time (ISO-8601 or variable)",
+     "order": 3,
+     "advanced": true,
+     "help": "Use Capture Timestamp earlier in the flow and pass its kept result, e.g. {{clip_start}}. Leave blank when using Recent Duration."
+    },
+    "end_time": {
+     "label": "End Time (ISO-8601 or variable)",
+     "order": 4,
+     "advanced": true,
+     "help": "Leave blank to end now. Only provide this when using Start Time; not together with Recent Duration."
+    }
+   }
+  }
+ }
+}

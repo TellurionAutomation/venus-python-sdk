@@ -203,7 +203,7 @@ with StarClient(on_operator_error_escalation=my_error_handler) as star:
 Your callback can return:
 
 - `RecoveryAction`: resolver submits it using the correct path (top-level or per-channel)
-- `ErrorRecovery`: submitted directly as-is
+- `ErrorRecovery`: submitted directly as-is. With `selected_action_id=-1` the error is instead handed to the legacy VENUS operator dialog, exactly as when no callback is registered.
 - `None`: SDK falls back to `ABORT`
 
 ```python

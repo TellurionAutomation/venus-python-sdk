@@ -50,8 +50,8 @@ _catalog = service.catalog
 
 @router.get("/api/instrument")
 def get_instrument() -> dict[str, Any]:
-    """The instrument this PC has (STAR or Vantage), read from the VENUS install."""
-    return instrument.detect()
+    """The instrument Studio works with (STAR or Vantage): this PC's VENUS install, or the MCP spoke's when connected to one."""
+    return instrument.current()
 
 
 @router.get("/api/commands")

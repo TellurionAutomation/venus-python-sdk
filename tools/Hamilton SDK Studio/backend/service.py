@@ -7,6 +7,7 @@ import threading
 
 from backend.command_catalog import CommandCatalog
 from backend.config import load_backend_config
+from backend.connection_settings import ConnectionStore
 from backend.events import Broadcaster
 from backend.instrument import instrument_type
 from backend.mcp_bridge import SpokeBridge
@@ -16,6 +17,7 @@ from backend.runner import FlowRunner
 config = load_backend_config()
 catalog = CommandCatalog([config.command_defs_dir, config.user_command_defs_dir])
 bridge = SpokeBridge(spoke_port=config.spoke_port)
+connections = ConnectionStore(config)
 broadcaster = Broadcaster()
 
 
@@ -40,7 +42,10 @@ def close_everything(run_wait_s: float = SHUTDOWN_RUN_WAIT_S) -> None:
         if thread is not None and thread is not threading.current_thread():
             thread.join(run_wait_s)
     try:
-        bridge.disconnect()
+        if getattr(bridge, "attached", False):  # a session Studio only joined belongs to whoever started it
+            bridge.detach()
+        else:
+            bridge.disconnect()
     except Exception:  # noqa: BLE001
         _logger.warning("Could not close the instrument session on exit", exc_info=True)
 

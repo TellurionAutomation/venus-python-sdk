@@ -333,7 +333,7 @@ class TestLayoutCommands:
                 return_parameters={
                     "transportToolID": 10,
                     "labwareName": "QCG",
-                    "transportToolPositions": [{"carrier": "Carrier1", "site": "2"}],
+                    "transportToolPositions": {"count": 2, "positions": ["1", "2"]},
                 },
             )
         )
@@ -344,6 +344,8 @@ class TestLayoutCommands:
         assert result.success is True
         assert result.return_parameters.transport_tool_id == 10
         assert result.return_parameters.labware_name == "QCG"
+        assert result.return_parameters.transport_tool_positions.count == 2
+        assert result.return_parameters.transport_tool_positions.positions == ["1", "2"]
         star.venus.send_command.assert_awaited_once_with(
             category="Deck Layout",
             action_name="status.getTransportTool",

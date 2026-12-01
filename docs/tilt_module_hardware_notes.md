@@ -62,4 +62,4 @@ noticeably more than commanded, or is not flat at 0°, check its home sensor set
 | Module stopped responding after a power cycle | The driver cannot detect a power cycle: initialize the module again. |
 
 When contacting support, include the output of `hamilton-tilt-module --diagnose` and `--probe COMn`, the
-firmware version, and the log written by `example_scripts/tilt_module_hardware_test.py`.
+firmware version, and the log written by `example_scripts/devices/tilt_module_hardware_test.py`.

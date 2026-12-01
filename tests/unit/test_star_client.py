@@ -6,7 +6,7 @@ import json
 import logging
 from contextlib import contextmanager
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -150,6 +150,9 @@ class TestStarClientLifecycle:
                 error_profile=STANDARD_PROFILE,
                 on_operator_error_escalation=None,
                 instrument_type=InstrumentType.STAR,
+                deckwatch_error_clips=None,
+                deckwatch_camera_filter=ANY,
+                deckwatch_clip_viewer=None,
             )
 
     def test_simulate_defaults_false(self, config, mock_async_star_class):
@@ -163,6 +166,9 @@ class TestStarClientLifecycle:
                 error_profile=STANDARD_PROFILE,
                 on_operator_error_escalation=None,
                 instrument_type=InstrumentType.STAR,
+                deckwatch_error_clips=None,
+                deckwatch_camera_filter=ANY,
+                deckwatch_clip_viewer=None,
             )
 
     def test_send_command(self, config, mock_async_star_class):
@@ -410,6 +416,9 @@ class TestStarClientVenusTraceLogging:
                 error_profile=STANDARD_PROFILE,
                 on_operator_error_escalation=None,
                 instrument_type=InstrumentType.STAR,
+                deckwatch_error_clips=None,
+                deckwatch_camera_filter=ANY,
+                deckwatch_clip_viewer=None,
             )
 
     def test_venus_trace_logging_passed_to_async_client(self, config, mock_async_star_class):
@@ -423,6 +432,9 @@ class TestStarClientVenusTraceLogging:
                 error_profile=STANDARD_PROFILE,
                 on_operator_error_escalation=None,
                 instrument_type=InstrumentType.STAR,
+                deckwatch_error_clips=None,
+                deckwatch_camera_filter=ANY,
+                deckwatch_clip_viewer=None,
             )
 
     def test_venus_trace_logging_false_passed_explicitly(self, config, mock_async_star_class):
@@ -436,6 +448,9 @@ class TestStarClientVenusTraceLogging:
                 error_profile=STANDARD_PROFILE,
                 on_operator_error_escalation=None,
                 instrument_type=InstrumentType.STAR,
+                deckwatch_error_clips=None,
+                deckwatch_camera_filter=ANY,
+                deckwatch_clip_viewer=None,
             )
 
 

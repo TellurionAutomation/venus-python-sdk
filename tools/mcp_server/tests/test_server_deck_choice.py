@@ -1,5 +1,6 @@
-"""start_session asks the user for simulation vs live and the deck layout (MCP elicitation),
-falling back to deck_choice_required + select_deck_layout when the client can't show a form."""
+"""start_session asks the user for simulation vs live (MCP elicitation) and needs no deck layout;
+connect_instrument asks for the layout, falling back to deck_choice_required + select_deck_layout
+when the client can't show a form."""
 
 from __future__ import annotations
 
@@ -108,7 +109,7 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(srv._session.star.kwargs["config"])  # the SDK's own default naming
 
     async def test_the_opening_form_asks_the_session_name_too(self) -> None:
-        ctx = _FakeCtx(("accept", {"mode": "simulation", "session_name": "Plate #3: prep"}), ("accept", "blank"))
+        ctx = _FakeCtx(("accept", {"mode": "simulation", "session_name": "Plate #3: prep"}))
         result = await srv.start_session(session_name="Suggested name", ctx=ctx)
         self.assertEqual(result["session_name"], "Plate 3 prep")  # typed in the form, made VENUS-safe
         name_field = ctx.schemas[0]["properties"]["session_name"]
@@ -116,7 +117,7 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(ctx.schemas[0]["properties"]), ["mode", "session_name"])
 
     async def test_an_empty_name_in_the_form_keeps_the_default(self) -> None:
-        ctx = _FakeCtx(("accept", {"mode": "simulation", "session_name": "  "}), ("accept", "blank"))
+        ctx = _FakeCtx(("accept", {"mode": "simulation", "session_name": "  "}))
         result = await srv.start_session(ctx=ctx)
         self.assertEqual(result["session_name"], "hamilton-venus-mcp")
 
@@ -130,11 +131,21 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "simulation or on the live instrument"):
             await srv.start_session(blank_deck=True)
 
-    async def test_form_asks_mode_then_layout_with_last_layout_details(self) -> None:
-        ctx = _FakeCtx(("accept", "live"), ("accept", "saved:6wprefeeding"))
+    async def test_start_session_asks_only_the_mode_and_needs_no_layout(self) -> None:
+        ctx = _FakeCtx(("accept", "live"))
         result = await srv.start_session(ctx=ctx)
+        self.assertEqual(len(ctx.messages), 1)  # the mode only: no layout question at session start
         self.assertFalse(result["simulate"])
-        self.assertEqual(result["deck_layout"], "saved layout '6wprefeeding'")
+        self.assertNotIn("deck_choice_required", result)
+        self.assertNotIn("deck_layout", result)
+        self.assertIn("not connected", result["next_step"])
+        self.assertEqual(srv._session.star.loaded, [])
+
+    async def test_connect_asks_the_layout_with_last_layout_details(self) -> None:
+        ctx = _FakeCtx(("accept", "live"), ("accept", "saved:6wprefeeding"))
+        await srv.start_session(ctx=ctx)
+        connected = await srv.connect_instrument(ctx=ctx)
+        self.assertTrue(connected["connected"])
         self.assertEqual(srv._session.star.loaded, [("6wprefeeding", False)])
         self.assertIn(
             "Carriers: tipcarrier on track 1 (tip_rack_1000ul_0001, tip_rack_1000ul_0002); "
@@ -145,23 +156,23 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sensorTrack", ctx.messages[1])
         enum = ctx.schemas[1]["properties"]["layout"]["enum"]
         self.assertEqual(enum, ["blank", "previous", "saved:baselayout", "saved:6wprefeeding"])
-        await srv.connect_instrument()
 
-    async def test_form_choosing_blank_loads_nothing(self) -> None:
+    async def test_connect_form_choosing_blank_loads_nothing(self) -> None:
         ctx = _FakeCtx(("accept", "simulation"), ("accept", "blank"))
-        result = await srv.start_session(simulate=True, ctx=ctx)
-        self.assertEqual(result["deck_layout"], "blank")
+        await srv.start_session(simulate=True, ctx=ctx)
+        connected = await srv.connect_instrument(ctx=ctx)
+        self.assertTrue(connected["connected"])
         self.assertEqual(srv._session.star.loaded, [])
-        await srv.connect_instrument()
 
-    async def test_without_a_form_the_choice_is_returned_and_connect_waits(self) -> None:
+    async def test_without_a_form_connect_returns_the_choice_and_select_connects(self) -> None:
         result = await srv.start_session(simulate=True)
-        self.assertTrue(result["deck_choice_required"])
-        self.assertEqual(result["deck_options"]["last_layout"], LAST_LAYOUT)
-        self.assertTrue(result["deck_options"]["last_layout_summary"].startswith("Carriers: tipcarrier on track 1"))
-        self.assertEqual(result["deck_options"]["saved_layouts"], ["baselayout", "6wprefeeding"])
-        with self.assertRaisesRegex(RuntimeError, "select_deck_layout"):
-            await srv.connect_instrument()
+        self.assertNotIn("deck_choice_required", result)  # starting the session asks nothing
+        waiting = await srv.connect_instrument()
+        self.assertFalse(waiting["connected"])
+        self.assertTrue(waiting["deck_choice_required"])
+        self.assertEqual(waiting["deck_options"]["last_layout"], LAST_LAYOUT)
+        self.assertTrue(waiting["deck_options"]["last_layout_summary"].startswith("Carriers: tipcarrier on track 1"))
+        self.assertEqual(waiting["deck_options"]["saved_layouts"], ["baselayout", "6wprefeeding"])
         selected = await srv.select_deck_layout(load_previous_deck=True)
         self.assertEqual(srv._session.star.loaded, [(None, True)])
         self.assertTrue(selected["connected"])  # choosing the layout also connects
@@ -173,7 +184,8 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         await srv.connect_instrument()
 
     async def test_last_layout_summary_is_always_offered(self) -> None:
-        result = await srv.start_session(simulate=True)
+        await srv.start_session(simulate=True)
+        result = await srv.connect_instrument()
         self.assertIn("all three kinds", result["next_step"])
         self.assertIn("Do not call start_session again", result["next_step"])
         self.assertTrue(result["deck_options"]["last_layout_summary"])
@@ -210,18 +222,21 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
                 await srv.start_session(simulate=True, blank_deck=True)
 
     async def test_dismissed_layout_prompt_falls_back(self) -> None:
-        result = await srv.start_session(simulate=True, ctx=_FakeCtx(("accept", "simulation"), ("cancel", "")))
+        ctx = _FakeCtx(("accept", "simulation"), ("cancel", ""))
+        await srv.start_session(simulate=True, ctx=ctx)
+        result = await srv.connect_instrument(ctx=ctx)
         self.assertTrue(result["deck_choice_required"])
+        self.assertFalse(result["connected"])
 
     async def test_with_a_form_the_user_is_asked_even_when_the_ai_chose(self) -> None:
         # Seen live: the user said "connect" and the AI passed simulate=True on its own.
         ctx = _FakeCtx(("accept", "live"), ("accept", "previous"))
-        result = await srv.start_session(simulate=True, deck_name="baselayout", ctx=ctx)
-        self.assertEqual(len(ctx.messages), 2)
+        await srv.start_session(simulate=True, deck_name="baselayout", ctx=ctx)
+        self.assertEqual(len(ctx.messages), 1)
         self.assertEqual(ctx.schemas[0]["properties"]["mode"]["default"], "simulation")
+        self.assertFalse(srv._session.simulate)
+        await srv.connect_instrument(ctx=ctx)  # the layout is asked now, the AI's pick only pre-selected
         self.assertEqual(ctx.schemas[1]["properties"]["layout"]["default"], "saved:baselayout")
-        self.assertFalse(result["simulate"])
-        self.assertEqual(result["deck_layout"], "last layout used")
         self.assertEqual(srv._session.star.loaded, [(None, True)])
 
     async def test_forms_cancelled_by_the_app_fall_back_to_the_chat(self) -> None:
@@ -231,9 +246,8 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ctx.messages), 1)
         self.assertTrue(result["simulate"])
         self.assertFalse(result["asked_in_app"])
-        self.assertTrue(result["deck_choice_required"])
-        with self.assertRaisesRegex(RuntimeError, "select_deck_layout"):
-            await srv.connect_instrument()
+        waiting = await srv.connect_instrument()
+        self.assertTrue(waiting["deck_choice_required"])
 
     async def test_cancelled_mode_form_without_simulate_asks_the_ai_to_ask(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "simulation or on the live instrument"):
@@ -242,6 +256,7 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_suggested_means_no_preselection(self) -> None:
         ctx = _FakeCtx(("accept", "simulation"), ("accept", "blank"))
         await srv.start_session(ctx=ctx)
+        await srv.connect_instrument(ctx=ctx)
         self.assertNotIn("default", ctx.schemas[0]["properties"]["mode"])
         self.assertNotIn("default", ctx.schemas[1]["properties"]["layout"])
 

@@ -43,6 +43,8 @@ LABWARE_LOADED_STATE_CHANGED = "LabwareLoadedStateChanged"
 INSTRUMENT_ERROR_EVENT = "InstrumentErrorEvent"
 INSTRUMENT_ERROR_NOTIFICATION = "InstrumentErrorNotification"
 DEVICE_ERROR_HANDLED_RESPONSE = "DeviceErrorHandledResponse"
+RECOVERY_DIALOG_DISPLAYED = "OnRecoveryDialogDisplayed"
+DECKWATCH_RECORDING_EXPORT_STARTED = "OnDeckWatchRecordingExportStarted"
 
 RuntimeStatusCallback = Callable[[RuntimeStatusEvent], Awaitable[None]]
 ProgressCallback = Callable[[ProgressChangedEvent], Awaitable[None]]
@@ -57,6 +59,9 @@ InstrumentErrorCallback = Callable[[ErrorData], Awaitable[None]]
 # two error events which carry structured (Pydantic-deserializable) payloads.
 InstrumentErrorNotificationCallback = Callable[[str], Awaitable[None]]
 DeviceErrorHandledCallback = Callable[[InstrumentErrorHandled], Awaitable[None]]
+# Payload shapes not yet modelled: callbacks receive the raw argument list.
+RecoveryDialogDisplayedCallback = Callable[[list[Any]], Awaitable[None]]
+DeckWatchRecordingExportStartedCallback = Callable[[list[Any]], Awaitable[None]]
 
 
 class _SignalRListener:
@@ -125,6 +130,8 @@ class _SignalRListener:
         self._instrument_error_callbacks: list[InstrumentErrorCallback] = []
         self._instrument_error_notification_callbacks: list[InstrumentErrorNotificationCallback] = []
         self._device_error_handled_callbacks: list[DeviceErrorHandledCallback] = []
+        self._recovery_dialog_displayed_callbacks: list[RecoveryDialogDisplayedCallback] = []
+        self._deckwatch_recording_export_started_callbacks: list[DeckWatchRecordingExportStartedCallback] = []
 
     def set_run_log(self, run_log: RunLog | None) -> None:
         self._run_log = run_log
@@ -158,6 +165,8 @@ class _SignalRListener:
         client.on(INSTRUMENT_ERROR_EVENT, self._on_instrument_error_event)
         client.on(INSTRUMENT_ERROR_NOTIFICATION, self._on_instrument_error_notification)
         client.on(DEVICE_ERROR_HANDLED_RESPONSE, self._on_device_error_handled_response)
+        client.on(RECOVERY_DIALOG_DISPLAYED, self._on_recovery_dialog_displayed)
+        client.on(DECKWATCH_RECORDING_EXPORT_STARTED, self._on_deckwatch_recording_export_started)
         client.on_open(self._on_open)
         client.on_close(self._on_close)
         client.on_error(self._on_error)
@@ -285,6 +294,28 @@ class _SignalRListener:
             An async callable accepting an :class:`InstrumentErrorHandled`.
         """
         self._device_error_handled_callbacks.append(callback)
+
+    def on_recovery_dialog_displayed(self, callback: RecoveryDialogDisplayedCallback) -> None:
+        """Register a callback invoked on each ``OnRecoveryDialogDisplayed`` event.
+
+        Parameters
+        ----------
+        callback:
+            An async callable accepting the raw argument list from SignalR.
+        """
+        self._recovery_dialog_displayed_callbacks.append(callback)
+
+    def on_deckwatch_recording_export_started(self, callback: DeckWatchRecordingExportStartedCallback) -> None:
+        """Register a callback invoked on each ``OnDeckWatchRecordingExportStarted`` event.
+
+        VENUS sends one per camera when it starts exporting a DeckWatch clip.
+
+        Parameters
+        ----------
+        callback:
+            An async callable accepting the raw argument list from SignalR.
+        """
+        self._deckwatch_recording_export_started_callbacks.append(callback)
 
     async def start(self) -> None:
         """Start the SignalR connection in a background task.
@@ -557,4 +588,22 @@ class _SignalRListener:
                 await cb(event)
         except Exception:
             _logger.exception("Error in device-error-handled-response callback")
+
+    async def _on_recovery_dialog_displayed(self, arguments: list[Any]) -> None:
+        _logger.info("OnRecoveryDialogDisplayed raw payload: %r", arguments)
+        self._log_event("recovery_dialog_displayed", {"arguments": arguments})
+        for cb in self._recovery_dialog_displayed_callbacks:
+            try:
+                await cb(arguments)
+            except Exception:
+                _logger.exception("Error in recovery-dialog-displayed callback")
+
+    async def _on_deckwatch_recording_export_started(self, arguments: list[Any]) -> None:
+        _logger.info("OnDeckWatchRecordingExportStarted raw payload: %r", arguments)
+        self._log_event("deckwatch_recording_export_started", {"arguments": arguments})
+        for cb in self._deckwatch_recording_export_started_callbacks:
+            try:
+                await cb(arguments)
+            except Exception:
+                _logger.exception("Error in deckwatch-recording-export-started callback")
 

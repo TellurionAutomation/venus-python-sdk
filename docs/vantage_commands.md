@@ -32,7 +32,7 @@ Several commands in this reference accept an optional `safety_bypass_token` para
 >
 > Only use it when you fully understand the firmware command being issued.
 
-Commands that accept this parameter: `firmware_command` (required), `move_axis`, `move_axis_relative`, `move_axis_5ml`, `move_axis_magpip`, `move_axis_relative_magpip`, `mph96_move_axis`, `pip_arm_move`.
+Commands that accept this parameter: `firmware_command` (required), `move_axis`, `move_axis_relative`, `move_axis_5ml`, `move_axis_magpip`, `move_axis_relative_magpip`, `mph96_move_axis`, `mph384_move_axis`, `pip_arm_move`.
 
 ---
 
@@ -44,13 +44,15 @@ Core instrument lifecycle and status queries.
 |--------|-------------|
 | `instrument_is_connected()` | Check if the instrument runtime is connected and responding. Returns `bool`. |
 | `instrument_is_idle()` | Check if the instrument is idle. Returns `bool`. |
+| `instrument_get_tadm_mode(channel_type=TadmChannelType.CHANNEL_1ML)` | Return the TADM mode (off / recording / monitoring) and upload setting for a channel type (`TadmChannelType`: `CHANNEL_1ML` 0, `CHANNEL_5ML` 1, `MPH96` 2). Needs no connected instrument. Returns `StatusTadmModeResponse`. |
+| `instrument_set_tadm_mode(enabled, channel_type=TadmChannelType.CHANNEL_1ML, mode=None, upload=None)` | Set the TADM mode for a channel type: `enabled` (required), `mode` (`TadmRecordMode`: `RECORDING` 0, `MONITORING` 1) and `upload` (`TadmUploadMode`: `NONE` 0, `ERROR_CURVES_ONLY` 1, `ALL_CURVES` 2); `mode` and `upload` keep the current setting when omitted. **Call before connecting** (start with `auto_connect=False`); raises `VenusError` if already connected. Returns `StatusTadmModeResponse`. |
 | `instrument_init(force_init=False)` | Manually initialize the instrument, or re-initialize it with `force_init=True`. Returns `StatusInitResponse`. |
 | `instrument_connect(initialize=True)` | Connect the instrument runtime, optionally initializing it. Returns `StatusConnectResponse`. |
 | `instrument_get_configuration()` | Return the hardware configuration reported by the instrument. Returns `ConfigurationResponse`. |
 | `instrument_disable_cleanup()` | Disable end-of-run cleanup behavior. |
 | `instrument_get_serial_number()` | Return the instrument serial number. Returns `ConfigurationSerialNumberResponse`. |
-| `instrument_get_daily_maintenance_data()` | Return daily maintenance status and expiration metadata. Returns `MaintenanceDataResponse`. |
-| `instrument_get_weekly_maintenance_data()` | Return weekly maintenance status and expiration metadata. Returns `MaintenanceDataResponse`. |
+| `instrument_get_daily_maintenance_data()` | Return daily maintenance status and expiration metadata. Must be called within a session connected to an instrument. Returns `MaintenanceDataResponse`. |
+| `instrument_get_weekly_maintenance_data()` | Return weekly maintenance status and expiration metadata. Must be called within a session connected to an instrument. Returns `MaintenanceDataResponse`. |
 | `instrument_get_verification_data()` | Return verification status and expiration metadata. Returns `MaintenanceDataResponse`. |
 | `instrument_get_deck_tracks()` | Return deck track counts. Returns `DeckTracksResponse`. |
 | `instrument_get_deck_dimensions()` | Return deck dimension metadata in instrument coordinates. Returns `DeckDimensionsResponse`. |
@@ -96,6 +98,7 @@ When the client connects (`start()` with `auto_connect=True`, or a later `instru
 | Channel count | `len(channels)` must not exceed the channel total reported for the module (1 mL, 5 mL or MagPip). If both arms have the module, the larger arm's total is used, since a command runs on a single arm. | `ValueError` |
 | Channel numbers | Every entry of `channels` must be between 1 and the module's channel total. | `ValueError` |
 | MPH96 commands | Some arm must report an MPH96 head. | `VenusCommandUnsupportedError` |
+| MPH384 commands | Some arm must report an MPH384 head. | `VenusCommandUnsupportedError` |
 | Autoload commands | The configuration must report `Autoload`. | `VenusCommandUnsupportedError` |
 | iSWAP / IPG commands | Some arm must report a gripper. | `VenusCommandUnsupportedError` |
 | CO-RE `front_channel` | Must be between the gripper's channel span and the module's channel total. The span is 4 for the QCG (Vantage, or Fluid Motion channels) and 2 for the standard CO-RE gripper. | `ValueError` |
@@ -113,7 +116,7 @@ Tip handling, aspiration, dispensing, and liquid detection using the independent
 |--------|-------------|
 | `tip_pickup(channels=None, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None, optimized_pickup=True)` | Pick up 1 mL tips from positions or managed pool. |
 | `tip_eject(channels=None, eject_mode=EjectMode.WASTE, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None)` | Eject 1 mL tips to waste, positions, or managed pool. |
-| `aspirate(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None)` | Aspirate liquid with 1 mL channels. `mad_enabled` turns on Monitored Air Displacement; `adc` is Anti-Droplet Control. Returns `ChannelAspirationResponse`. See [Liquid Handling Guide](examples/liquid_handling.md#aspirate-settings-reference) for settings options. |
+| `aspirate(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None)` | Aspirate liquid with 1 mL channels. `mad_enabled` turns on Monitored Air Displacement; `adc` is Anti-Droplet Control. Returns `ChannelAspirationResponse`; `return_parameters.definition_for(channel)` is the full definition of the liquid class that channel aspirated with (`return_parameters.definitions` lists each used class once). See [Liquid Handling Guide](examples/liquid_handling.md#aspirate-settings-reference) for settings options. |
 | `dispense(positions, *, channels=None, volumes, settings=None, well_order=WellOrder.COL_ASC, adc=None)` | Dispense liquid with 1 mL channels (uses the liquid class the tip aspirated with). Returns `ChannelDispenseResponse`. See [Liquid Handling Guide](examples/liquid_handling.md#dispense-settings-reference) for settings options. |
 | `dispense_on_the_fly(channels, labware_name, volumes, labware_surface_distance, start_x_offset=0.0, x_speed=0.0, x_acceleration_distance=8.0, dispense_direction=0, excluded_positions=None)` | Dispense across wells while translating in X on a single pass. |
 | `move_axis(channels, *, x=None, y=None, z=None, safety_bypass_token=None)` | Move 1 mL channels directly to absolute X/Y/Z coordinates. `x` is a single value (shared gantry axis); `y`/`z` are a single value or one per channel. `safety_bypass_token` is optional — VENUS runs its normal safety checks when omitted; pass `safety_bypass_token=OVERRIDE_SAFETY_CHECKS` (imported from `hamilton_venus`) to bypass them. ⚠️ **Using this token waives vendor liability for hardware damage/injury.** Returns `ChannelMoveAxisResponse`. |
@@ -134,7 +137,7 @@ Tip handling, aspiration, dispensing, and liquid detection using the independent
 |--------|-------------|
 | `tip_pickup_5ml(channels=None, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None, optimized_pickup=True)` | Pick up 5 mL tips from positions or managed pool. |
 | `tip_eject_5ml(channels=None, eject_mode=EjectMode.WASTE, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None)` | Eject 5 mL tips to waste, positions, or managed pool. |
-| `aspirate_5ml(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None)` | Aspirate liquid with 5 mL channels. |
+| `aspirate_5ml(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None)` | Aspirate liquid with 5 mL channels. `return_parameters.definition_for(channel)` is the definition of the liquid class that channel aspirated with. |
 | `dispense_5ml(positions, *, channels=None, volumes, settings=None, well_order=WellOrder.COL_ASC, adc=None)` | Dispense liquid with 5 mL channels. |
 | `dispense_on_the_fly_5ml(channels, labware_name, volumes, labware_surface_distance, start_x_offset=0.0, x_speed=0.0, x_acceleration_distance=8.0, dispense_direction=0, excluded_positions=None)` | Dispense across wells while translating in X on a single pass. |
 | `move_axis_5ml(channels, *, x=None, y=None, z=None, safety_bypass_token=None)` | Move 5 mL channels directly to absolute X/Y/Z coordinates. `x` is a single value (shared gantry axis); `y`/`z` are a single value or one per channel. `safety_bypass_token` is optional — VENUS runs its normal safety checks when omitted; pass `safety_bypass_token=OVERRIDE_SAFETY_CHECKS` (imported from `hamilton_venus`) to bypass them. ⚠️ **Using this token waives vendor liability for hardware damage/injury.** Returns `ChannelMoveAxisResponse`. |
@@ -154,7 +157,7 @@ Tip handling, aspiration, dispensing, and liquid detection using the 1 mL channe
 |--------|-------------|
 | `tip_pickup_magpip(channels=None, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None, optimized_pickup=True)` | Pick up tips on the MagPip channels from positions or managed pool. |
 | `tip_eject_magpip(channels=None, eject_mode=EjectMode.WASTE, positions=None, well_order=WellOrder.COL_ASC, tip_pool=None)` | Eject MagPip tips to waste, positions, or managed pool. |
-| `aspirate_magpip(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None, tadm=None)` | Aspirate liquid with the MagPip channels. `tadm` is a `TadmSettings` (TADM = Total Aspiration and Dispense Monitoring, pressure-curve recording) — omitted when `None` (VENUS defaults `enabled=0`, `recording=2`). |
+| `aspirate_magpip(positions, *, channels=None, volumes, liquid_class, settings=None, well_order=WellOrder.COL_ASC, mad_enabled=None, mad_threshold=None, adc=None, tadm=None)` | Aspirate liquid with the MagPip channels. `tadm` is a `TadmSettings` (TADM = Total Aspiration and Dispense Monitoring, pressure-curve recording) — omitted when `None` (VENUS defaults `enabled=0`, `recording=2`). `return_parameters.definition_for(channel)` is the definition of the liquid class that channel aspirated with. |
 | `dispense_magpip(positions, *, channels=None, volumes, settings=None, well_order=WellOrder.COL_ASC, adc=None, tadm=None)` | Dispense liquid with the MagPip channels (uses the liquid class the tip aspirated with). |
 | `dispense_on_the_fly_magpip(channels, labware_name, volumes, labware_surface_distance, start_x_offset=0.0, x_speed=0.0, x_acceleration_distance=8.0, dispense_direction=0, excluded_positions=None, *, adc=None, tadm=None)` | Dispense while the arm moves along the X axis. |
 | `move_axis_magpip(channels, *, x=None, y=None, z=None, safety_bypass_token=None)` | Move MagPip channels directly to absolute X/Y/Z coordinates. ⚠️ **Using this token waives vendor liability for hardware damage/injury.** Returns `ChannelMoveAxisResponse`. |
@@ -174,7 +177,7 @@ Full-plate operations using the 96-channel multi-probe head. See [96-Channel Gui
 | `tip_pick_up_mph96(labware_id=None, tip_pool=None, pre_air_aspirate=MPH96PreAirAspirate.DISABLED, pre_air_volume=None)` | Pick up a full set of 96 tips. |
 | `tip_pick_up_mph96_partial(mode, count, labware_id=None, tip_pool=None, mph_pickup_side=MphPickupSide.LEFT, ...)` | Pick up a partial subset of tips (by row/column count). |
 | `tip_eject_mph96(labware_id=None, mph_pattern=None, mph_selection=None, eject_mode=EjectMode.WASTE)` | Eject MPH96 tips. |
-| `aspirate_mph96(labware_id, *, mph_pattern=None, volume, liquid_class, settings=None)` | Aspirate with the 96-channel head. See [96-Channel Guide](examples/mph96.md#mph96aspiratesettings-fields) for settings options. |
+| `aspirate_mph96(labware_id, *, mph_pattern=None, volume, liquid_class, settings=None)` | Aspirate with the 96-channel head. See [96-Channel Guide](examples/mph96.md#mph96aspiratesettings-fields) for settings options. `response.definition` is the full definition of the liquid class used. |
 | `dispense_mph96(labware_id, *, mph_pattern=None, volume, settings=None)` | Dispense with the 96-channel head (uses the liquid class the head aspirated with). See [96-Channel Guide](examples/mph96.md#mph96dispensesettings-fields) for settings options. |
 | `mph96_park_back()` | Park the MPH96 head at its rear position. |
 | `mph96_park_front()` | Park the MPH96 head at its front position. |
@@ -193,6 +196,24 @@ Control the Vantage load tray position for manual deck access.
 |--------|-------------|
 | `load_tray_lower()` | Lower the load tray to the loading position. Returns `CommandResponse`. |
 | `load_tray_raise()` | Raise the load tray to the operational position. Returns `CommandResponse`. |
+
+---
+
+## MPH384 Commands (384-Channel Head)
+
+Full-plate operations using the 384-channel multi-probe head. See [384-Channel Guide](examples/mph384.md) for examples and the settings reference. The head always works on the full 384-tip set: there is no partial pickup, pre-air aspiration, tip support or well-subset (`mph_pattern`) option.
+
+| Command | Description |
+|---|---|
+| `tip_pick_up_mph384(labware_id=None, tip_pool=None)` | Pick up a full set of 384 tips, from a labware (manual) or a tip pool. |
+| `tip_eject_mph384(eject_mode=EjectMode.WASTE, tip_pool=None, labware_id=None)` | Eject MPH384 tips. `tip_pool` goes with `EjectMode.TIP_POOL`, `labware_id` with `EjectMode.POSITIONS`. |
+| `aspirate_mph384(labware_id, *, volume, liquid_class, settings=None)` | Aspirate with the 384-channel head. Settings: `MPH384AspirateSettings`. `response.definition` is the full definition of the liquid class used. |
+| `dispense_mph384(labware_id, *, volume, settings=None)` | Dispense with the 384-channel head (uses the liquid class the head aspirated with). Settings: `MPH384DispenseSettings`. |
+| `mph384_park_back()` | Park the MPH384 head at its rear position. |
+| `mph384_park_front()` | Park the MPH384 head at its front position. |
+| `mph384_move_axis(axis, value, mode=CoordinateMode.ABSOLUTE, *, safety_bypass_token=None)` | Move the MPH384 head along the selected axis. Same `safety_bypass_token` rules as `mph96_move_axis`. ⚠️ **Using the bypass token waives vendor liability for hardware damage/injury.** |
+| `mph384_detect_liquid_level(labware_id, capacitive_lld=CapacitiveLLD.MAX)` | Detect liquid level with the 384-channel head. |
+| `get_status_mph384()` | Return the MPH384 head's current X/Y/Z position and tip-loaded status. Returns `MPH384GetStatusResponse`. |
 
 ---
 
@@ -282,7 +303,7 @@ Build and modify the active deck layout at runtime. See [Deck and Layout Guide](
 | `add_tip_support(carrier_id, site)` | Add a tip support to a carrier site. |
 | `add_ntr(labware_definition, carrier_id, site, stack, tip_pool=None, labware_id=None)` | Add a nested tip rack (NTR) to the active deck layout. Returns `LayoutAddNTRResponse`. |
 | `add_liquid_waste(track=None)` | Add a liquid waste container to the active deck layout. |
-| `add_qcg(qcg_type=QCGType.QCG, track=None)` | Add a Quad CO-RE Gripper (QCG) to the layout. `track` places it (it occupies 2 tracks) somewhere other than the default location; omit it for the default. |
+| `add_qcg(qcg_type=QCGType.QCG, track=None)` | Add a Quad CO-RE Grip (QCG) to the layout. `track` places it (it occupies 2 tracks) somewhere other than the default location; omit it for the default. |
 | `move_carrier(labware_name, left_track, site="")` | Move a loaded carrier to a new deck track/site location. Returns `LayoutMoveCarrierResponse`. |
 | `remove_labware(labware_name)` | Remove the specified labware from the active deck layout. |
 | `shift_labware(labware_name, relative_x=0.0, relative_y=0.0, relative_z=0.0, relative_angle=0.0)` | Apply relative X/Y/Z/angle offsets to a labware item's position in the deck layout. Returns `LayoutShiftLabwareResponse`. |
@@ -355,10 +376,17 @@ Persistence and management of deck layouts.
 |--------|-------------|
 | `deck_get_previous()` | Check whether a previous deck layout is available to restore. Returns `DeckAvailableResponse`. |
 | `deck_get_saved()` | Return the list of saved deck layout names. Returns `SavedDecksResponse`. |
+| `deck_get_saved_layout(layout_name)` | Return the full JSON of a saved deck layout (sections `Layout`, `Carriers`, `Racks`, `Lids`, `Containers`, `LayoutTracking`, `CarrierTracking`, `TipCounterTracking`, `ToolTracking`, `TipSupportTracking`, `ModelManifest`, `TaughtLocations`) as a `dict`. Works before connecting and against a VENUS on another PC. |
+| `deck_get_current_layout()` | Return the deck's layout as it is now, in the same JSON as `deck_get_saved_layout`, including carriers and labware added in the session. Needs the instrument connected. |
+| `deck_set_saved_layout(layout_name, layout, *, overwrite=False)` | Write a full saved deck layout, as returned by `deck_get_saved_layout`, to the connected VENUS, so a layout built on one PC can be loaded on another with `deck_load`. `layout["Layout"]` (the converted `.lay`) is required and cannot be empty; otherwise `ValueError`. |
 | `deck_load(deck_name=None, *, previous=False)` | Load a previously saved deck layout by name. Set `previous=True` (and omit `deck_name`) to reload the last deck. |
 | `deck_save(deck_name, *, overwrite=False)` | Save the current deck layout with the specified name. |
 | `deck_delete_saved(deck_name)` | Delete a previously saved deck layout by name. |
 | `deck_import(path)` | Import a deck layout from a .lay file path. Returns `DeckImportResponse`. |
+| `get_deck_position(name)` | The carrier and site of the named deck position, for the carrier/site commands. A position is a named site, `<carrier>_<site>` by default (or its custom name, or a labware ID the layout put there, e.g. `FRAG_96_1`). Case-insensitive; no VENUS command is sent. Returns `DeckPosition`; raises `DeckPositionError` for an unknown name, or when no layout was loaded or imported. |
+| `get_deck_positions()` | Every deck position of the loaded or imported layout, by name; without one, of the deck's current layout, so a deck built in the script has positions. Returns `dict[str, DeckPosition]`. |
+| `refresh_deck_positions()` | Read the deck positions again from the current layout (after adding carriers or labware); custom names are kept. Returns `dict[str, DeckPosition]`. |
+| `set_deck_position_name(name, new_name)` | Give a deck position a custom name (the default is `<carrier>_<site>`). Names are unique and case-insensitive; the old name stops working. Returns the renamed `DeckPosition`. |
 | `deck_get_rack_ids_from_deck(path, carrier_filter=None, only_floating_racks=None)` | Get rack IDs from a deck layout file. Returns `DeckGetRackIdsFromDeckResponse`. |
 | `deck_import_rack_as_site(path, target_labware_name, carrier_filter=None, only_floating_racks=None, site_name=None)` | Import a rack from a deck layout file as a site on the specified labware. Returns `DeckImportRackAsSiteResponse`. |
 
@@ -462,6 +490,9 @@ Manage liquid class definitions for pipetting operations.
 |--------|-------------|
 | `pull_liquid_classes(names)` | Pull (download) the named liquid class definitions from the instrument. |
 | `push_liquid_classes(names)` | Push (upload) the named liquid class definitions to the instrument. |
+| `get_liquid_class_definitions(*, tip_type=-1, device=-1, dispense_mode=-1, is_original=-1, has_tadm_enabled=-1)` | Get the full JSON definitions of the liquid classes matching the filters in one call. Returns `LiquidClassDefinitionsResponse`. The whole set takes a few seconds. |
+| `import_liquid_class_definitions(definitions)` | Import liquid class definitions given as JSON into the connected VENUS's database (originals are skipped); follow with `pull_liquid_classes` to write the JSON files. Returns `LiquidClassImportResponse`. |
+| `delete_liquid_class(name)` | Delete a user-defined liquid class, with its TADM bands, from the database. Hamilton's own classes and unknown names fail. Permanent; the class's JSON file is left. Returns `LiquidClassDeleteResponse` (`.return_parameters.deleted_class`, `.tadm_bands_deleted`). |
 | `get_liquid_devices()` | Get the available liquid handling devices. Returns `LiquidDevicesResponse`. |
 | `get_liquid_names()` | Get the available liquid names/types. Returns `LiquidNamesResponse`. |
 | `get_liquid_classes(*, tip_type=-1, device=-1, dispense_mode=-1, is_original=-1, has_tadm_enabled=-1)` | Get liquid class names filtered by tip, device, dispense mode, and metadata flags. Returns `LiquidClassesResponse`. |
@@ -485,9 +516,15 @@ System-level operations including tip counter management and method termination.
 | `tip_pool_initialize_tip_counter(tip_pool)` | Initialize the tip counter for the specified tip pool. |
 | `tip_pool_reset_tip_counter(tip_pool)` | Reset the tip counter for the specified tip pool. |
 | `tip_pool_set_tip_counter(tip_pool, available_tips)` | Set the tip counter state for the specified tip pool. `available_tips` uses the grouped rack structure expected by the backend. |
-| `tip_pool_show_tip_counter(tip_pool)` | Show the tip counter dialog for the specified tip pool. |
-| `tip_pool_show_tip_counters(tip_pools=None)` | Show the tip counter dialog for the specified tip pools, or every tip pool if omitted. Returns `ShowTipCountersResponse`. |
+| `tip_pool_show_tip_counter(tip_pool)` | Show the tip counter dialog for the specified tip pool. Returns `ShowTipCounterResponse`; `return_parameters.cancel_selected` is `True` if Cancel was selected. |
+| `tip_pool_show_tip_counters(tip_pools=None)` | Show the tip counter dialog for the specified tip pools, or every tip pool if omitted. Returns `ShowTipCountersResponse`; `return_parameters.cancel_selected` is `True` if Cancel was selected. |
+| `tip_pool_start_logging()` | Optional: start logging the tip counter library to a `TipCounterLog_<id>` file in the VENUS log files folder on the instrument PC. Off by default; for diagnosing tip counter problems. |
+| `tip_pool_stop_logging()` | Stop the logging started by `tip_pool_start_logging()`. |
 | `instrument_terminate()` | Terminate the current method execution. |
+
+> **Cancel.** Closing either dialog with Cancel is not an error: the call succeeds with
+> `return_parameters.cancel_selected == True` and no tip data (`available_tips` / `tip_counters` is empty). Check it before picking up tips (see
+> `tip_counter_cancel_check.py` in the example scripts).
 
 > **`tip_pool_show_tip_counter(s)` and remote/automated callers.** The dialog these two open is
 > drawn by VENUS on the instrument PC's own console -- it is not visible over a network
@@ -508,7 +545,7 @@ Query and manage labware definitions in the system.
 |--------|-------------|
 | `labware_get_types()` | Return the list of available labware type names. Returns `LabwareDefinitionTypesResponse`. |
 | `labware_get_definitions(filter=None)` | Return labware definitions, optionally filtered by name. Returns `LabwareDefinitionDefinitionsResponse`. |
-| `labware_get_definition(labware_name)` | Return the definition for the specified labware type. Returns `LabwareDefinitionSingleResponse`. |
+| `labware_get_definition(labware_name)` | Return the definition for the specified labware type. Returns `LabwareDefinitionResponse`. |
 | `labware_add_definition(labware_name, labware_definition)` | Add a new labware definition to the system. |
 | `labware_update_definition(labware_name, labware_definition)` | Update an existing labware definition. |
 | `labware_delete_definition(labware_name)` | Delete the specified labware definition from the system. |
@@ -614,6 +651,7 @@ This quick reference shows what commands exist and what they return. For in-dept
 | **Getting Started** | Connection, initialization, startup patterns → [Getting Started](examples/getting_started.md) |
 | **Liquid Handling** | Aspirate, dispense, liquid level detection, mixing; settings reference → [Liquid Handling](examples/liquid_handling.md) |
 | **96-Channel Head** | Full-plate operations, partial pickups, settings reference → [96-Channel Guide](examples/mph96.md) |
+| **384-Channel Head** | Full-plate operations, settings reference → [384-Channel Guide](examples/mph384.md) |
 | **Deck Layout** | Building layouts, adding labware, lidded plates, layout queries → [Deck and Layout](examples/deck_and_layout.md) |
 | **Autoload** | Loading/unloading carriers, occupancy sensing, deck audit → [Autoload](examples/autoload.md) |
 | **Transport** | Plate transport, gripper control → [Transport](examples/transport.md) |

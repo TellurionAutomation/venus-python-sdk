@@ -9,7 +9,6 @@ import pytest
 
 from hamilton_venus._internal._async_instrument_client import _AsyncInstrumentClient, _trace_logger
 from hamilton_venus._internal._auth import _AccessTokenProvider
-from hamilton_venus._internal._sdk_paths import get_sdk_executor_hsl_path
 from hamilton_venus.config import AuthConfig, MethodConfig, SdkConfig, TlsConfig
 from hamilton_venus.exceptions import MethodError, VenusTimeoutError
 from hamilton_venus.models import (
@@ -22,6 +21,11 @@ from hamilton_venus.models import (
     RunState,
     RuntimeStatusEvent,
 )
+
+# What VENUS's system/paths reports on a VENUS PC with a non-default install, and the
+# executor start() must load from there.
+_SYSTEM_PATHS = {"Bin": r"D:\Hamilton\Bin", "Methods": r"D:\Hamilton\Methods"}
+_EXECUTOR_ON_VENUS_PC = r"D:\Hamilton\SDK\Method\VENUS_SDK_Executor.hsl"
 
 
 @pytest.fixture
@@ -424,7 +428,7 @@ class TestAsyncStarClientStartWithMethod:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         load_called_with = {}
 
@@ -447,7 +451,7 @@ class TestAsyncStarClientStartWithMethod:
 
         await sc.start(auto_connect=True)
 
-        assert load_called_with["path"] == str(get_sdk_executor_hsl_path())
+        assert load_called_with["path"] == _EXECUTOR_ON_VENUS_PC
         assert load_called_with["simulate"] is True
         assert load_called_with["parent_window_handle"] == 0
         venus.start_method.assert_awaited_once()
@@ -466,7 +470,7 @@ class TestAsyncStarClientStartWithMethod:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         calls: list[tuple[str, bool]] = []
 
@@ -499,7 +503,7 @@ class TestAsyncStarClientStartWithMethod:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         async def fake_load(path, simulate=False, parent_window_handle=0):
             await sc._on_runtime_status(RuntimeStatusEvent(executor_event=1, message="initialized"))
@@ -530,7 +534,7 @@ class TestAsyncStarClientStartWithMethod:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         async def fake_load(path, simulate=False, parent_window_handle=0):
             await sc._on_runtime_status(RuntimeStatusEvent(executor_event=1, message="initialized"))
@@ -594,7 +598,7 @@ class TestAsyncStarClientStartTimeout:
         listener.start = AsyncMock()
         listener.stop = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
         venus.get_authentication_mode = AsyncMock(return_value="None")
         venus.register_error_handler = AsyncMock()
         venus.set_simulation = AsyncMock()
@@ -620,7 +624,7 @@ class TestAsyncStarClientStartTimeout:
         listener.start = AsyncMock()
         listener.stop = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
         venus.get_authentication_mode = AsyncMock(return_value="None")
         venus.register_error_handler = AsyncMock(side_effect=Exception("register failed"))
         venus.set_simulation = AsyncMock()
@@ -652,7 +656,7 @@ class TestAsyncStarClientStaleAbortReset:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         async def fake_load(path, simulate=False, parent_window_handle=0):
             await sc._on_runtime_status(
@@ -975,7 +979,7 @@ class TestStartIgnoresReadyFromEarlierRun:
         venus = cast(Any, sc._venus)
         listener.start = AsyncMock()
         listener._state = ConnectionState.CONNECTED
-        sc._method_file_manager.prepare = lambda path, name: path
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
 
         calls: list[str] = []
         queue: dict[str, tuple[str, dict]] = {"ready": ("stale-id", {"isReady": True})}  # left by an earlier run
@@ -1215,3 +1219,171 @@ class TestTraceHandlerCleanup:
         await sc.stop()
 
         assert sc._trace_handler is None
+
+
+class TestExecutorPath:
+    """The executor is found on the VENUS PC, which may not be this machine."""
+
+    @pytest.mark.asyncio
+    async def test_comes_from_venus_system_paths_not_this_machine(self, config_with_method, monkeypatch):
+        # Even with this machine's registry naming another SDK folder.
+        monkeypatch.setattr(
+            "hamilton_venus._internal._sdk_paths._read_sdk_install_path_from_registry",
+            lambda: __import__("pathlib").Path(r"C:\Elsewhere\SDK"),
+        )
+        sc = _AsyncInstrumentClient(config=config_with_method)
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value=_SYSTEM_PATHS)
+
+        assert await sc._executor_path() == _EXECUTOR_ON_VENUS_PC
+
+    @pytest.mark.asyncio
+    async def test_matches_the_bin_key_in_any_case(self, config):
+        sc = _AsyncInstrumentClient(config=config)
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value={"BIN": r"D:\Hamilton\Bin" + "\\ "})
+
+        assert await sc._executor_path() == _EXECUTOR_ON_VENUS_PC
+
+    @pytest.mark.asyncio
+    async def test_no_bin_folder_is_refused(self, config):
+        sc = _AsyncInstrumentClient(config=config)
+        cast(Any, sc._venus).get_system_paths = AsyncMock(return_value={"Methods": r"D:\Hamilton\Methods"})
+
+        with pytest.raises(MethodError, match="no Bin folder"):
+            await sc._executor_path()
+
+
+class TestIsLocalVenusUrl:
+    @pytest.mark.parametrize(
+        "url", ["http://localhost:42400", "http://127.0.0.1:42400", "https://[::1]:42431", "http://LocalHost"]
+    )
+    def test_loopback_is_local(self, url):
+        from hamilton_venus._internal._async_instrument_client import is_local_venus_url
+
+        assert is_local_venus_url(url)
+
+    @pytest.mark.parametrize("url", ["http://10.1.2.3:42400", "https://venus-pc-07.lab.example:42431"])
+    def test_other_host_is_remote(self, url):
+        from hamilton_venus._internal._async_instrument_client import is_local_venus_url
+
+        assert not is_local_venus_url(url)
+
+
+class TestCopyLocalDeckToRemote:
+    """With a deck_name on a VENUS on another PC, the layout saved on this PC is pushed there first."""
+
+    @staticmethod
+    def _local_stub(monkeypatch, layout=None, error=None):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from hamilton_venus._internal import _async_instrument_client as module
+        from hamilton_venus.models import CommandResponse
+
+        stub = MagicMock()
+        stub.start = AsyncMock()
+        stub.stop = AsyncMock()
+        stub._venus.send_command = AsyncMock(
+            side_effect=error,
+            return_value=CommandResponse(return_status="Success", return_code=0, return_parameters=layout or {}),
+        )
+        created = []
+
+        def factory(config, **kwargs):
+            created.append((config, kwargs))
+            return stub
+
+        monkeypatch.setattr(module, "_AsyncInstrumentClient", factory)
+        return stub, created
+
+    @pytest.mark.asyncio
+    async def test_layout_is_read_locally_and_written_to_the_remote_with_overwrite(self, config, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        layout = {"Layout": {"fileVersion": 1, "dataDefs": []}, "Carriers": {"C": {}}}
+        local, created = self._local_stub(monkeypatch, layout=layout)
+        sc = _AsyncInstrumentClient(config=config)
+        sc._venus.send_command = AsyncMock()
+
+        await sc._copy_local_deck_to_remote("MyDeck")
+
+        assert created[0][0].base_url == "http://localhost:42400"
+        assert local._venus.send_command.await_args.kwargs["action_name"] == "deck.getSavedDeck"
+        local.stop.assert_awaited_once()
+        kwargs = sc._venus.send_command.await_args.kwargs
+        assert kwargs["action_name"] == "deck.setSavedDeck"
+        assert kwargs["parameters"]["LayoutName"] == "MyDeck"
+        assert kwargs["parameters"]["overwrite"] is True
+        assert kwargs["parameters"]["Carriers"] == {"C": {}}
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_copied_when_the_layout_cannot_be_read_here(self, config, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        local, _ = self._local_stub(monkeypatch, error=RuntimeError("no such layout"))
+        sc = _AsyncInstrumentClient(config=config)
+        sc._venus.send_command = AsyncMock()
+
+        await sc._copy_local_deck_to_remote("MyDeck")
+
+        sc._venus.send_command.assert_not_awaited()
+        local.stop.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_copied_when_the_local_layout_is_empty(self, config, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        self._local_stub(monkeypatch, layout={"Carriers": {}})
+        sc = _AsyncInstrumentClient(config=config)
+        sc._venus.send_command = AsyncMock()
+
+        await sc._copy_local_deck_to_remote("MyDeck")
+
+        sc._venus.send_command.assert_not_awaited()
+
+
+class TestAspiratePushesLiquidClasses:
+    """Every aspirate pushes the classes it names, each once, before it is sent."""
+
+    @staticmethod
+    def _client(config, side_effect=None):
+        from unittest.mock import AsyncMock
+
+        sc = _AsyncInstrumentClient(config=config)
+        sc._venus.send_command = AsyncMock(side_effect=side_effect)
+        sc._check_liquid_class_devices = AsyncMock()
+        sc._track_tips_and_check_reach = AsyncMock()
+        return sc
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "action", ["channels.1mL.aspirate", "channels.MagPip.aspirate", "mph96.aspirate", "mph384.aspirate"]
+    )
+    async def test_unique_names_are_pushed_every_time(self, config, action):
+        sc = self._client(config)
+        parameters = {"liquidClass": ["Water", "Serum", "Water"]}
+
+        await sc._before_command("Instrument", action, parameters)
+        await sc._before_command("Instrument", action, parameters)
+
+        assert sc._venus.send_command.await_count == 2
+        sc._venus.send_command.assert_awaited_with(
+            category="System",
+            action_name="liquidClass.pushLiquidClasses",
+            parameters={"names": ["Water", "Serum"]},
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_dispense_pushes_nothing(self, config):
+        sc = self._client(config)
+
+        await sc._before_command("Instrument", "channels.1mL.dispense", {"liquidClass": ["Water"]})
+
+        sc._venus.send_command.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_failed_push_warns_and_lets_the_aspirate_go_on(self, config):
+        sc = self._client(config, side_effect=RuntimeError("no such file"))
+
+        await sc._before_command("Instrument", "mph96.aspirate", {"liquidClass": "Water"})
+
+        sc._check_liquid_class_devices.assert_awaited_once()
+        assert "Water" in sc.pop_command_warnings()[0]

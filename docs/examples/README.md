@@ -21,6 +21,9 @@ Loading and unloading carriers by ID or track, occupancy sensing, carrier sensor
 ### [96-Channel Head (MPH96)](./mph96.md)
 Full-plate transfers, partial column pickup, and reusable MPH96 settings.
 
+### [384-Channel Head (MPH384)](./mph384.md)
+Full-plate transfers and reusable MPH384 settings.
+
 ### [Deck and Layout](./deck_and_layout.md)
 Building deck layouts at runtime, autoload carrier management, tilted plates, and splitting large wells for several channels.
 
@@ -59,6 +62,12 @@ Drive the MFX Tilt Module straight from Python over RS-232 — no VENUS runtime.
 
 ### [Hamilton Media Fill Module](./media_fill.md)
 Fill troughs from the Hamilton Media Fill Module straight from Python — no VENUS runtime. Connect, set pump direction, start and wait for a fill, read the liquid level sensors.
+
+### [Hamilton STAR Cap (STAR_CAP)](./star_cap.md)
+Read and control the STAR Cap enclosure straight from Python — no VENUS runtime. Door state, fan speed and on/off, HEPA and pre-filter status, light, humidity and temperature.
+
+### [DeckWatch Camera Integration](./deckwatch.md)
+Configure per-instrument DeckWatch cameras (`hamilton-deckwatch`), open the live-view window, capture JPEG snapshots, control recordings and bookmarks, export MP4 clips, and review automatic error clips.
 
 ---
 

@@ -23,18 +23,18 @@ The [compound commands](compound_commands/README.md) (`add_reagent`, `pool_sampl
 
 ## Selector Syntax
 
-The selector syntax uses `Labware@expression` where `Labware` is the labware ID on the deck. Each call uses one well per channel: the first `len(channels)` wells of the expanded selection (default 8 channels). `liquid_class="Water"` below is a placeholder for a real liquid class name (for example `LIQUID_CLASSES.STAR.STANDARDVOLUME_WATER_DISPENSEJET_EMPTY` from `hamilton_venus.catalog`).
+The selector syntax uses `Labware@expression` where `Labware` is the labware ID on the deck. Each call uses one well per channel: the first `len(channels)` wells of the expanded selection (default 8 channels). `liquid_class="StandardVolume_Water_DispenseJet_Empty"` below is a placeholder for a real liquid class name (for example `LIQUID_CLASSES.STAR.STANDARDVOLUME_WATER_DISPENSEJET_EMPTY` from `hamilton_venus.catalog`).
 
 ### Single Well
 
 ```python
-star.aspirate(channels=[1], positions="Plate1@A1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1], positions="Plate1@A1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### Explicit Well List
 
 ```python
-star.aspirate(channels=[1, 2, 3], positions="Plate1@A1,B1,C1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3], positions="Plate1@A1,B1,C1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### Well Range (Rectangular)
@@ -42,7 +42,7 @@ star.aspirate(channels=[1, 2, 3], positions="Plate1@A1,B1,C1", volumes=50.0, liq
 Select all wells in the rectangle from A1 to C3 (9 wells, so 8 channels use the first 8 in column order):
 
 ```python
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@A1:C3", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@A1:C3", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### Row Selection
@@ -55,16 +55,16 @@ naturally.
 
 ```python
 # Row A only
-star.aspirate(positions="Plate1@row:A", volumes=50.0, liquid_class="Water")
+star.aspirate(positions="Plate1@row:A", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Rows A through D
-star.aspirate(positions="Plate1@row:A:D", volumes=50.0, liquid_class="Water")
+star.aspirate(positions="Plate1@row:A:D", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Rows A and E through H
-star.aspirate(positions="Plate1@row:A,E:H", volumes=50.0, liquid_class="Water")
+star.aspirate(positions="Plate1@row:A,E:H", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # 1536-well plate: rows that cross the single/two-letter boundary
-star.aspirate(positions="Plate1536@row:Y:AB", volumes=2.0, liquid_class="Water")
+star.aspirate(positions="Plate1536@row:Y:AB", volumes=2.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### Column Selection
@@ -73,10 +73,10 @@ Select entire columns by number. Supports single columns and ranges:
 
 ```python
 # Column 1 only
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 
 # Columns 1 through 3 (24 wells; 8 channels use the first 8: column 1)
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1:3", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1@col:1:3", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### All Wells
@@ -96,7 +96,7 @@ expands to every well on the labware:
 
 ```python
 # Equivalent to positions="Plate1@all"
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Plate1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ### Single Well Across Multiple Channels
@@ -107,7 +107,7 @@ requested channel instead of raising a channel-count mismatch — this is how
 
 ```python
 # All 8 channels draw from Trough1/A1
-star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Trough1@A1", volumes=50.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4, 5, 6, 7, 8], positions="Trough1@A1", volumes=50.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 In a well split with [`split_wells()`](deck_and_layout.md#split-wells), the
@@ -116,7 +116,7 @@ channel pitch:
 
 ```python
 star.split_wells("Plate6", "A1")   # 4 slots in a 6-well plate's well
-star.aspirate(channels=[1, 2, 3, 4], positions="Plate6@A1", volumes=500.0, liquid_class="Water")
+star.aspirate(channels=[1, 2, 3, 4], positions="Plate6@A1", volumes=500.0, liquid_class="StandardVolume_Water_DispenseJet_Empty")
 ```
 
 ---
@@ -142,7 +142,7 @@ star.aspirate(
     channels=[1, 2, 3, 4, 5, 6, 7, 8],
     positions="Plate1@col:1",
     volumes=50.0,
-    liquid_class="Water",
+    liquid_class="StandardVolume_Water_DispenseJet_Empty",
     well_order=WellOrder.COL_ASC,
 )
 ```
@@ -198,7 +198,7 @@ star.aspirate(
     channels=[1, 2, 3, 4, 5, 6, 7, 8],
     positions="Plate384@col:1",
     volumes=10.0,
-    liquid_class="Water",
+    liquid_class="StandardVolume_Water_DispenseJet_Empty",
 )
 ```
 
@@ -216,7 +216,7 @@ star.aspirate(
     channels=[1, 2, 3, 4],
     positions="TubeRack@col:1",
     volumes=200.0,
-    liquid_class="Water",
+    liquid_class="StandardVolume_Water_DispenseJet_Empty",
 )
 ```
 
@@ -231,7 +231,7 @@ star.aspirate(
     channels=[1, 2, 3, 4, 5, 6],
     positions=["Plate1@A1,B1,C1", "Plate1@A2,B2,C2"],
     volumes=50.0,
-    liquid_class="Water",
+    liquid_class="StandardVolume_Water_DispenseJet_Empty",
 )
 ```
 
@@ -518,7 +518,7 @@ star.aspirate(
     channels=[1, 2, 3, 4, 5, 6, 7, 8],
     positions="DeepWell@col:1",
     volumes=500.0,
-    liquid_class="Water",
+    liquid_class="StandardVolume_Water_DispenseJet_Empty",
 )
 ```
 

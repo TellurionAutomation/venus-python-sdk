@@ -204,6 +204,32 @@ class TestMPH96Commands:
             },
         )
 
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("definition", {"id": "Water"}), ("definition", [{"id": "Water"}]), ("definitions", [{"id": "Water"}])],
+    )
+    def test_aspirate_mph96_gives_the_liquid_class_definition(self, config, mock_async_star_class, key, value):
+        from hamilton_venus.models import CommandResponse
+
+        star = mock_async_star_class.return_value
+        returned = {"detectedLiquidHeight": 1.5, key: value}
+        star.venus.send_command.return_value = CommandResponse(
+            return_status="Success", return_code=0, return_parameters=returned
+        )
+
+        with StarClient(config) as client:
+            result = client.aspirate_mph96(labware_id="Plate1", volume=5.0, liquid_class="Water")
+
+        assert result.definition == {"id": "Water"}
+        assert result.return_parameters["detectedLiquidHeight"] == 1.5
+
+    def test_aspirate_mph96_without_a_definition(self, config, mock_async_star_class):
+        with StarClient(config) as client:
+            result = client.aspirate_mph96(labware_id="Plate1", volume=5.0, liquid_class="Water")
+
+        assert result.definition is None
+        assert result.definitions == []
+
     def test_aspirate_mph96_basic(self, config, mock_async_star_class):
         star = mock_async_star_class.return_value
 

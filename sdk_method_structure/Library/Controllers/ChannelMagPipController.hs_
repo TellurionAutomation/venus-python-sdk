@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 10/30/2026 4:24:20 PM
+// Generated at 11/26/2026 11:28:49 AM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -22,4 +22,4 @@ function channels_MagPip_tipPickup( device & ML_STAR ) variable {  return (0); }
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-10-30 16:24$$checksum=8c774fd7$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-11-26 11:28$$checksum=072f85f6$$length=083$$
