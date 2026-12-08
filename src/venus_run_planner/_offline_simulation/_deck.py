@@ -1,0 +1,576 @@
+"""Deck layout, labware, and tip-pool offline simulation."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from typing import Any
+
+from venus_run_planner._offline_simulation._common import (
+    OfflineLabwareState,
+    SimulationSupportMixin,
+)
+
+_LABWARE_ADD_KINDS = {
+    "addCarrier": "carrier",
+    "addCarrierToSite": "carrier",
+    "addSampleTubeCarrier": "tube_carrier",
+    "addPlate": "plate",
+    "addLiddedPlate": "plate",
+    "addLid": "lid",
+    "addReservoir": "reservoir",
+    "addTipRack": "tip_rack",
+    "addTipBox": "tip_rack",
+    "addTipSupport": "tip_support",
+    "addChannelLiquidWaste": "waste",
+    "addLiquidWaste": "waste",
+}
+_TRANSPORT_TOOL_ACTIONS = {"add1mLCoreGrip", "add5mLCoreGrip", "addQCG", "removeTransportTool"}
+
+
+class DeckSimulationMixin(SimulationSupportMixin):
+    """Simulate deck/labware commands and return usable typed responses."""
+
+    def _simulate_deck(
+        self,
+        action: str,
+        parameters: dict[str, Any],
+    ) -> Mapping[str, Any] | None:
+        if action.startswith("deck."):
+            return self._simulate_deck_persistence(action, parameters)
+        if action.startswith("tipPool."):
+            return self._simulate_tip_pool(action.removeprefix("tipPool."), parameters)
+        if action == "labware.getLabwareParamsFromID":
+            return self._get_labware_params(parameters)
+        if action in {"labware.getLabwareDefinition", "labware.getLabwareDefinitions"}:
+            return self._get_labware_definition(parameters)
+        if action == "labware.addLabwareDefinition":
+            return self._add_labware_definition(parameters)
+        if action == "labware.updateLabwareDefinition":
+            return self._update_labware_definition(parameters)
+        if action == "labware.deleteLabwareDefinition":
+            return self._delete_labware_definition(parameters)
+        if action in {"labware.getLabwareTypes"}:
+            return {"labwareTypes": sorted({state.kind for state in self.labware.values()})}
+        if action.startswith("labware."):
+            operation = action.removeprefix("labware.")
+            if operation in _LABWARE_ADD_KINDS:
+                return self._add_labware(operation, parameters)
+            if operation == "addNTR":
+                return self._add_ntr(parameters)
+            if operation == "addTubesToCarrier":
+                return self._add_tubes_to_carrier(parameters)
+            if operation == "removeLabware":
+                return self._remove_labware(parameters)
+            if operation == "addTransportSite":
+                return {"siteAdded": str(parameters.get("siteName", "TransportSite"))}
+            if operation == "moveCarrier":
+                return self._move_carrier(parameters)
+            if operation in {"shiftLabware", "tiltLabware"}:
+                return {}
+            if operation in {"splitWells", "addSplitWellSite"}:
+                return {}
+            if operation in _TRANSPORT_TOOL_ACTIONS:
+                return self._transport_tool_layout(operation, parameters)
+        if action == "status.getAddedCarriers":
+            return self._added_by_kind({"carrier", "tube_carrier"}, "totalCarriers", "carriersAdded")
+        if action == "status.getAddedPlates":
+            return self._added_by_kind({"plate"}, "totalPlates", "platesAdded")
+        if action == "status.getAddedTipRacks":
+            return self._added_by_kind({"tip_rack"}, "totalTipRacks", "tipRacksAdded")
+        if action == "status.getAddedReservoirs":
+            return self._added_by_kind({"reservoir"}, "totalReservoirs", "reservoirsAdded")
+        if action == "status.getLabwareLocation":
+            return self._get_labware_location(parameters)
+        if action == "status.getLabwareOnCarrier":
+            return self._get_labware_on_carrier(parameters)
+        if action == "status.getLabwareCoordinates":
+            return self._get_labware_coordinates(parameters)
+        return None
+
+    def _simulate_deck_persistence(
+        self,
+        action: str,
+        parameters: dict[str, Any],
+    ) -> Mapping[str, Any] | None:
+        operation = action.removeprefix("deck.")
+        if operation == "getPreviousDeck":
+            return {"deckAvailable": bool(self.saved_decks)}
+        if operation == "getSavedDecks":
+            return {"savedDecks": sorted(self.saved_decks)}
+        if operation == "saveDeck":
+            name = str(parameters.get("name", ""))
+            self.saved_decks[name] = copy.deepcopy(self.labware)
+            return {}
+        if operation == "loadDeck":
+            name = str(parameters.get("deck", ""))
+            if name in self.saved_decks:
+                self.labware = copy.deepcopy(self.saved_decks[name])
+            return {}
+        if operation == "deleteSavedDeck":
+            self.saved_decks.pop(str(parameters.get("name", "")), None)
+            return {}
+        if operation == "importDeck":
+            self.labware_name_counter += 1
+            name = f"imported_carrier_{self.labware_name_counter}"
+            state = OfflineLabwareState(
+                name=name,
+                definition=self._synthetic_definition(name, "carrier", 1, 1),
+                kind="carrier",
+                rows=1,
+                columns=1,
+            )
+            self.labware[name] = state
+            return {"carriersAdded": [{"labwareName": name, "leftTrack": 1}]}
+        return None
+
+    def _add_labware(self, operation: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        kind = _LABWARE_ADD_KINDS[operation]
+        name = self._new_labware_name(operation, parameters)
+        rows, columns = self._grid_size(kind, str(parameters.get("labwareDefinition", "")))
+        state = OfflineLabwareState(
+            name=name,
+            definition=self._synthetic_definition(name, kind, rows, columns),
+            kind=kind,
+            rows=rows,
+            columns=columns,
+            carrier=str(parameters.get("carrier", "")),
+            site=str(parameters.get("site", "")),
+        )
+        self.labware[name.casefold()] = state
+
+        if kind == "tip_rack":
+            tip_pool = str(parameters.get("tipPool") or f"{name}_tips")
+            tip_type = self._tip_type_for_definition(str(parameters.get("labwareDefinition", "")))
+            state.tip_pool = tip_pool
+            state.tip_type = tip_type
+            total = rows * columns
+            self.tip_pool_tip_types[tip_pool] = tip_type
+            self.tip_pool_capacities[tip_pool] = self.tip_pool_capacities.get(tip_pool, 0) + total
+            self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
+            return {
+                "totalTips": total,
+                "tipPoolName": tip_pool,
+                "labwareName": name,
+                "tipType": tip_type,
+            }
+        if operation == "addLiddedPlate":
+            return {
+                "labwareName": name,
+                "lidName": str(parameters.get("lidDefinition", "Nunc_Lid")).lower(),
+            }
+        if kind in {"carrier", "tube_carrier"}:
+            left_track = parameters.get("leftTrack")
+            if left_track is not None:
+                self.labware_locations[name] = (f"track-{left_track}", "")
+        return {"labwareName": name}
+
+    def _add_ntr(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        count = int(parameters.get("stack", 1))
+        base = self._new_labware_name("addNTR", parameters)
+        names = [f"{base}_{index:04d}" for index in range(1, count + 1)]
+        tip_pool = str(parameters.get("tipPool") or f"{base}_tips")
+        tip_type = self._tip_type_for_definition(str(parameters.get("labwareDefinition", "")))
+        for name in names:
+            state = OfflineLabwareState(
+                name=name,
+                definition=self._synthetic_definition(name, "tip_rack", 8, 12),
+                kind="tip_rack",
+                rows=8,
+                columns=12,
+                carrier=str(parameters.get("carrier", "")),
+                site=str(parameters.get("site", "")),
+                tip_pool=tip_pool,
+                tip_type=tip_type,
+            )
+            self.labware[name.casefold()] = state
+        self.tip_pool_tip_types[tip_pool] = tip_type
+        self.tip_pool_capacities[tip_pool] = self.tip_pool_capacities.get(tip_pool, 0) + 96 * count
+        self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
+        return {
+            "totalTips": 96 * count,
+            "tipPoolName": tip_pool,
+            "labwareName": names,
+            "tipType": tip_type,
+        }
+
+    def _add_tubes_to_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        return {
+            "positions": [
+                {
+                    "position": str(position.get("position", "")),
+                    "x": float(position.get("xOffset", 0.0)),
+                    "y": float(position.get("yOffset", 0.0)),
+                    "z": float(position.get("zOffset", 0.0)),
+                }
+                for position in parameters.get("positions", [])
+            ]
+        }
+
+    def _remove_labware(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareName", ""))
+        state = self.labware.pop(name.casefold(), None)
+        removed = [] if state is None else [state.name]
+        self.labware_locations.pop(name, None)
+        for key in [key for key in self.tracked_barcodes if key[0].casefold() == name.casefold()]:
+            self.tracked_barcodes.pop(key)
+        for key in [key for key in self.well_volumes if key[0].casefold() == name.casefold()]:
+            self.well_volumes.pop(key)
+        return {"labwareRemoved": removed}
+
+    def _move_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareName", ""))
+        state = self._find_labware(name)
+        if state is not None:
+            self.labware_locations[state.name] = (f"track-{parameters.get('leftTrack', '')}", "")
+        return {"message": f"Moved {name}"}
+
+    def _transport_tool_layout(
+        self,
+        operation: str,
+        parameters: dict[str, Any],
+    ) -> Mapping[str, Any]:
+        del parameters
+        if operation == "removeTransportTool":
+            return {"message": "Removed transport tool"}
+        self.labware_name_counter += 1
+        name = f"{operation.lower()}_{self.labware_name_counter}"
+        return {"labwareName": name, "transportID": self.labware_name_counter}
+
+    def _simulate_tip_pool(
+        self,
+        operation: str,
+        parameters: dict[str, Any],
+    ) -> Mapping[str, Any] | None:
+        tip_pool = str(parameters.get("tipPool", ""))
+        if operation in {"initializeTipCounter", "resetTipCounter"}:
+            if tip_pool in self.tip_pool_capacities:
+                self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
+            else:
+                self.tip_pool_counts.setdefault(tip_pool, 96)
+                self.tip_pool_capacities.setdefault(tip_pool, self.tip_pool_counts[tip_pool])
+                self.tip_pool_tip_types.setdefault(tip_pool, 0)
+            return {}
+        if operation == "setTipCounter":
+            available = parameters.get("availableTips") or []
+            count = sum(len(rack.get("positions") or []) for rack in available)
+            self.tip_pool_counts[tip_pool] = count
+            self.tip_pool_capacities[tip_pool] = max(count, self.tip_pool_capacities.get(tip_pool, count))
+            return {}
+        if operation == "getTipCounter":
+            return self._tip_counter(tip_pool)
+        if operation == "getTipCounters":
+            return {"tipCounterNames": sorted(set(self.tip_pool_tip_types) | set(self.tip_pool_counts))}
+        if operation == "getAvailableTips":
+            return {
+                "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
+                "availableTips": self._available_tips(tip_pool),
+            }
+        if operation == "getEmptyTips":
+            return {"totalEmptyTips": 0, "emptyTips": []}
+        if operation == "getMissingRacks":
+            return {"missingRacks": []}
+        if operation == "showTipCounters":
+            requested = parameters.get("tipPools")
+            names = requested if isinstance(requested, list) else sorted(self.tip_pool_counts)
+            return {"tipCounters": [self._tip_counter_summary(name) for name in names]}
+        if operation == "showTipCounter":
+            return self._tip_counter(tip_pool)
+        return None
+
+    def _tip_counter(self, tip_pool: str) -> Mapping[str, Any]:
+        available = self.tip_pool_counts.get(tip_pool, 0)
+        consumed = max(0, self.tip_pool_capacities.get(tip_pool, available) - available)
+        tip_type = self.tip_pool_tip_types.get(tip_pool, 0)
+        return {
+            "totalAvailableTips": available,
+            "totalEmptyTips": 0,
+            "totalConsumedTips": consumed,
+            "availableTips": self._available_tips(tip_pool),
+            "emptyTips": [],
+            "missingRacks": [],
+            "tipType": tip_type,
+            "tipTypeId": str(tip_type),
+        }
+
+    def _tip_counter_summary(self, tip_pool: str) -> Mapping[str, Any]:
+        return {
+            "tipCounter": tip_pool,
+            "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
+            "availableTips": {
+                next(iter(rack)): next(iter(rack.values()))
+                for rack in self._available_tips(tip_pool)
+            },
+            "missingRacks": [],
+        }
+
+    def _available_tips(self, tip_pool: str) -> list[dict[str, dict[str, Any]]]:
+        remaining = self.tip_pool_counts.get(tip_pool, 0)
+        racks = []
+        for state in self.labware.values():
+            if state.tip_pool != tip_pool:
+                continue
+            positions = list(state.wells[:remaining])
+            if positions:
+                racks.append(
+                    {
+                        state.name: {
+                            "count": len(positions),
+                            "positions": positions,
+                        }
+                    }
+                )
+                remaining -= len(positions)
+            if remaining <= 0:
+                break
+        return racks
+
+    def _get_labware_params(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareId", ""))
+        state = self._find_labware(name)
+        if state is None:
+            state = OfflineLabwareState(
+                name=name,
+                definition=self._synthetic_definition(name, "plate", 8, 12),
+                kind="plate",
+                rows=8,
+                columns=12,
+            )
+        return {"labwareName": state.name, "definition": state.definition}
+
+    def _get_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(
+            parameters.get("labwareDefinition")
+            or parameters.get("labwareName")
+            or parameters.get("name")
+            or ""
+        )
+        if name:
+            state = self._find_labware(name)
+            catalog_entry = self.labware_definitions.get(name.casefold())
+            if state is not None:
+                definition = state.definition
+            elif catalog_entry is not None:
+                definition = catalog_entry[0]
+            else:
+                definition = self._synthetic_definition(name, "plate", 8, 12)
+                self.labware_definitions[name.casefold()] = (definition, False)
+            return {"labwareName": name, "definition": definition}
+        return {
+            "labware": {
+                name: [definition["labwareClass"], definition]
+                for name, (definition, _user_defined) in self.labware_definitions.items()
+            }
+        }
+
+    def _add_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareDefinition", ""))
+        definition = self._validate_definition(parameters.get("definition"))
+        key = name.casefold()
+        if key in self.labware_definitions:
+            self._simulation_failure(
+                "labware",
+                "addLabwareDefinition",
+                f"labware definition {name!r} already exists",
+                6001,
+            )
+        self.labware_definitions[key] = (copy.deepcopy(definition), True)
+        return {}
+
+    def _update_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareDefinition", ""))
+        definition = self._validate_definition(parameters.get("definition"))
+        entry = self.labware_definitions.get(name.casefold())
+        if entry is None:
+            entry = (self._synthetic_definition(name, "plate", 8, 12), False)
+            self.labware_definitions[name.casefold()] = entry
+        if not entry[1]:
+            self._simulation_failure(
+                "labware",
+                "updateLabwareDefinition",
+                f"labware definition {name!r} is system-defined and read-only",
+                6002,
+            )
+        self.labware_definitions[name.casefold()] = (copy.deepcopy(definition), True)
+        return {}
+
+    def _delete_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareDefinition", ""))
+        entry = self.labware_definitions.pop(name.casefold(), None)
+        if entry is not None and not entry[1]:
+            self.labware_definitions[name.casefold()] = entry
+            self._simulation_failure(
+                "labware",
+                "deleteLabwareDefinition",
+                f"labware definition {name!r} is system-defined and read-only",
+                6003,
+            )
+        return {}
+
+    def _validate_definition(self, definition: Any) -> dict[str, Any]:
+        if not isinstance(definition, dict):
+            self._simulation_failure(
+                "labware",
+                "definition",
+                "labware definition must be an object",
+                6004,
+            )
+        missing = {"labwareClass", "dimensions", "containerGrids"} - definition.keys()
+        if missing:
+            self._simulation_failure(
+                "labware",
+                "definition",
+                f"labware definition is missing required keys: {sorted(missing)}",
+                6005,
+            )
+        return definition
+
+    def _added_by_kind(self, kinds: set[str], count_key: str, list_key: str) -> Mapping[str, Any]:
+        names = [state.name for state in self.labware.values() if state.kind in kinds]
+        return {count_key: len(names), list_key: names}
+
+    def _get_labware_location(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareName", ""))
+        state = self._find_labware(name)
+        return {
+            "carrier": state.carrier if state is not None else "",
+            "site": state.site if state is not None else "",
+        }
+
+    def _get_labware_on_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        carrier = str(parameters.get("carrier", ""))
+        site = parameters.get("site")
+        return {
+            "labware": [
+                {"labwareName": state.name, "labwareType": state.kind}
+                for state in self.labware.values()
+                if state.carrier == carrier and (site is None or state.site == str(site))
+            ]
+        }
+
+    def _get_labware_coordinates(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        labware_name = str(parameters.get("labwareName", ""))
+        well = parameters.get("well")
+        state = self._find_labware(labware_name)
+        rows = state.rows if state is not None else 8
+        columns = state.columns if state is not None else 12
+        coordinates = [
+            {
+                "well": f"{chr(ord('A') + row)}{column}",
+                "x": 9.0 + (column - 1) * 9.0,
+                "y": 9.0 + row * 9.0,
+                "z": 200.0,
+                "angle": 0.0,
+            }
+            for column in range(1, columns + 1)
+            for row in range(rows)
+        ]
+        if well is not None:
+            match = next(
+                (coordinate for coordinate in coordinates if coordinate["well"] == str(well)),
+                {"well": str(well), "x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
+            )
+            return match
+        return {
+            "origin": {"x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
+            "wells": coordinates,
+        }
+
+    def _find_labware(self, name: str) -> OfflineLabwareState | None:
+        return self.labware.get(name.casefold())
+
+    def _new_labware_name(self, operation: str, parameters: dict[str, Any]) -> str:
+        name = parameters.get("labwareName")
+        if isinstance(name, str) and name:
+            return name.lower()
+        self.labware_name_counter += 1
+        return f"{operation.removeprefix('add').lower()}_{self.labware_name_counter}"
+
+    @staticmethod
+    def _grid_size(kind: str, definition: str) -> tuple[int, int]:
+        lowered = definition.lower()
+        if kind == "reservoir":
+            return 1, 1
+        if kind == "tip_rack":
+            return 8, 12
+        if kind == "tube_carrier":
+            if "16" in lowered:
+                return 1, 16
+            if "24" in lowered:
+                return 1, 24
+            return 1, 32
+        if kind == "plate":
+            if "1536" in lowered:
+                return 32, 48
+            if "384" in lowered:
+                return 16, 24
+            if "24" in lowered:
+                return 4, 6
+            if "12" in lowered:
+                return 3, 4
+            if "6" in lowered and "96" not in lowered:
+                return 2, 3
+            return 8, 12
+        return 1, 1
+
+    @staticmethod
+    def _tip_type_for_definition(definition: str) -> int:
+        lowered = definition.lower()
+        if "5ml" in lowered or "5 ml" in lowered or "4ml" in lowered:
+            return 3
+        if "1000" in lowered or "1ml" in lowered:
+            return 1
+        if "50ul" in lowered or "50 ul" in lowered:
+            return 2
+        return 0
+
+    @staticmethod
+    def _synthetic_definition(name: str, kind: str, rows: int, columns: int) -> dict[str, Any]:
+        numeric = kind in {"reservoir", "tube_carrier", "tip_rack", "carrier"}
+        opening_diameter = 11.0 if kind == "plate" else 7.0
+        return {
+            "$schema": "urn:hamilton:schemas:microlab:labware:v1",
+            "id": f"hamilton:offline:{name.lower().replace(' ', '_')}",
+            "schemaVersion": "1.0.0",
+            "displayName": name,
+            "description": "Offline simulator generated labware definition",
+            "labwareClass": kind,
+            "dimensions": {"x": 127.0, "y": 86.0, "z": 20.0},
+            "containerGrids": {
+                "default": {
+                    "columns": columns,
+                    "rows": rows,
+                    "columnPitch": 9.0,
+                    "rowPitch": 9.0,
+                    "iterationOrder": "column_major",
+                    "firstContainerCenter": {"x": 9.0, "y": 9.0, "z": 0.0},
+                    "namingConvention": {
+                        "rowStyle": "numeric" if numeric else "alpha",
+                        "columnStyle": "numeric",
+                        "format": "[col]" if numeric else "[row][col]",
+                    },
+                    "containerDefinition": {
+                        "openingDimensions": {
+                            "shape": "circle",
+                            "diameter": opening_diameter,
+                        },
+                        "totalDepth": 15.0,
+                        "maxPipettingDepth": 0.1,
+                        "bottomWallThickness": 0.1,
+                        "volumeModel": {
+                            "segments": [
+                                {
+                                    "type": "cylinder",
+                                    "height": 15.0,
+                                    "diameter": opening_diameter,
+                                }
+                            ]
+                        },
+                        "liquidDetection": {
+                            "supportsLLD": True,
+                            "liquidSeekingStartHeight": 15.0,
+                        },
+                    },
+                }
+            },
+        }
