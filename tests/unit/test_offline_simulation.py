@@ -2,12 +2,76 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from hamilton_venus import StarClient, VantageClient, VenusCommandFailedError
 from hamilton_venus.models import Axis, CoordinateMode, MPH96Pattern, MphPickupMode
 from venus_run_planner import OfflineVenus
+
+
+def _client_command_actions() -> set[str]:
+    source_root = Path(__file__).parents[2] / "src" / "hamilton_venus"
+    actions: set[str] = set()
+    for path in [
+        *(source_root / "mixins").glob("*.py"),
+        *(source_root / "devices").glob("*_commands.py"),
+    ]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "action_name"
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                actions.add(node.value.value)
+    actions.update(
+        f"channels.{family}.{operation}"
+        for family in ("1mL", "5mL", "MagPip")
+        for operation in (
+            "tipPickup",
+            "tipEject",
+            "aspirate",
+            "dispense",
+            "moveAxis",
+            "getStatus",
+            "detectLiquidLevel",
+            "tipCheck",
+            "dispenseOnTheFly",
+        )
+    )
+    actions.update(
+        f"teaching.1mL.{operation}"
+        for operation in (
+            "setTeachingChannel",
+            "getTeachingChannel",
+            "pickupTeachingNeedle",
+            "ejectTeachingNeedle",
+            "isNeedlePickedUp",
+            "getLabwareDimensions",
+            "moveChannelToPosition",
+            "measureZHeight",
+            "measureXY",
+        )
+    )
+    return actions
+
+
+def test_every_client_action_has_an_explicit_simulator_handler() -> None:
+    offline = OfflineVenus(strict=True)
+    unhandled = []
+    for action in sorted(_client_command_actions()):
+        try:
+            offline._simulate({"category": "Test", "action": action, "parameters": {}})
+        except NotImplementedError:
+            unhandled.append(action)
+        except Exception:
+            # A handler exists but rejected the deliberately incomplete parameters.
+            pass
+    assert unhandled == []
 
 
 def test_simulates_channel_liquid_transfer_and_tip_state() -> None:
@@ -64,6 +128,7 @@ def test_channel_responses_match_documented_json_shapes() -> None:
         status = star.get_status()
         star.tip_eject(channels=[1])
         counter = star.tip_pool_get_tip_counter("Tips")
+        shown = star.tip_pool_show_tip_counter("Tips")
 
     assert tip_check.return_parameters.model_dump(by_alias=True) == {
         "activeChannels": [
@@ -89,6 +154,8 @@ def test_channel_responses_match_documented_json_shapes() -> None:
     rack = counter.return_parameters.available_tips[0]
     rack_state = next(iter(rack.values()))
     assert rack_state.count == len(rack_state.positions) == 95
+    assert shown.return_parameters.total_available_tips == 95
+    assert shown.return_parameters.cancel_selected is False
     assert offline.get_channel(1).tip_loaded is False
 
 
@@ -247,6 +314,194 @@ def test_configuration_matches_documented_shape() -> None:
     assert not isinstance(arm.mph96, bool)
     assert arm.mph96.capacity == 300.0
     assert configuration.autoload is True
+    assert arm.mph384 is True
+
+
+def test_simulates_mph384_pool_search_and_transfer() -> None:
+    with OfflineVenus(strict=True) as offline, StarClient(auto_connect=False) as star:
+        star.add_carrier("TIP_CAR_NTR384", 1, labware_id="TipCarrier")
+        rack = star.add_ntr(
+            labware_definition="Tip_Nested_50ul_384Head",
+            carrier_id="TipCarrier",
+            site="1",
+            stack=1,
+            tip_pool="Tips384",
+        )
+        found = star.find_liquid_classes(
+            "Water",
+            dispense_mode="jet_empty",
+            volume=20.0,
+            tip_pool="Tips384",
+            device="MPH384",
+        )
+        pickup = star.tip_pick_up_mph384(tip_pool="Tips384")
+        aspirated = star.aspirate_mph384(
+            "Buffer",
+            volume=20.0,
+            liquid_class=found.candidates[0].name,
+        )
+        star.dispense_mph384("DestPlate", volume=20.0)
+        status = star.get_status_mph384()
+        star.tip_eject_mph384()
+
+    assert rack.return_parameters.total_tips == 384
+    assert found.candidates[0].pipetting_device == "head_384"
+    assert pickup.return_parameters["remainingTips"] == 0
+    assert aspirated.definition is not None
+    assert status.return_parameters.mph384_status.tip_loaded == 1
+    assert offline.mph384.tip_count == 0
+    assert offline.get_well_volume("DestPlate", "P24") == 20.0
+
+
+def test_simulates_vantage_load_tray_commands() -> None:
+    with OfflineVenus(strict=True), VantageClient(auto_connect=False) as vantage:
+        assert vantage.load_tray_lower().success
+        assert vantage.load_tray_raise().success
+
+
+def test_simulates_instrument_services_state() -> None:
+    from hamilton_venus import OVERRIDE_SAFETY_CHECKS
+    from hamilton_venus.models import TadmRecordMode, TadmUploadMode
+
+    with OfflineVenus(strict=True) as offline, StarClient(auto_connect=False) as star:
+        tadm = star.instrument_set_tadm_mode(
+            True,
+            mode=TadmRecordMode.MONITORING,
+            upload=TadmUploadMode.ALL_CURVES,
+        )
+        star.front_cover_lock()
+        closed = star.front_cover_is_closed()
+        locked = star.front_cover_is_locked()
+        star.pip_arm_move(100.0)
+        x = star.pip_arm_get_x_position()
+        star.instrument_disable_cleanup()
+        maintenance = star.instrument_get_daily_maintenance_data()
+        star.firmware_debug_mode(True)
+        firmware = star.firmware_command(
+            "C0AS",
+            parameters="",
+            safety_bypass_token=OVERRIDE_SAFETY_CHECKS,
+        )
+        star.tip_pool_start_logging()
+        star.instrument_terminate()
+
+    assert tadm.return_parameters.enabled is True
+    assert tadm.return_parameters.mode == "monitoring"
+    assert tadm.return_parameters.upload == "all curves"
+    assert closed.return_parameters.is_closed is True
+    assert locked.return_parameters.is_locked is True
+    assert x.return_parameters == {"x": 100.0}
+    assert maintenance.return_parameters.status == "Not Required"
+    assert firmware.return_parameters.return_value == ""
+    assert offline.cleanup_disabled is True
+    assert offline.firmware_debug is True
+    assert offline.tip_pool_logging is True
+    assert offline.terminated is True
+
+
+def test_simulates_expanded_deck_status_and_layout_state() -> None:
+    with OfflineVenus(strict=True) as offline, StarClient(auto_connect=False) as star:
+        carrier = star.add_carrier(
+            labware_definition="PlateCarrier",
+            left_track=20,
+            labware_id="Carrier",
+        ).return_parameters.labware_name
+        star.add_plate(
+            labware_definition="Nun_96_Fl",
+            carrier_id=carrier,
+            site="1",
+            plate_id="Plate",
+        )
+        tool = star.add_1ml_core_grip()
+        current = star.deck_get_current_layout()
+        star.deck_set_saved_layout("Saved", current, overwrite=False)
+        saved = star.deck_get_saved_layout("Saved")
+        available_tracks = star.get_available_tracks()
+        occupied_tracks = star.get_occupied_tracks()
+        occupied_sites = star.get_occupied_carrier_sites(carrier)
+        available_sites = star.get_available_carrier_sites(carrier)
+        positions = star.get_labware_positions("Plate")
+        top = star.get_top_labware(carrier, "1")
+        tool_result = star.get_transport_tool(tool_id=tool.return_parameters.transport_id)
+        tool_ids = star.get_transport_tool_ids()
+        racks = star.deck_get_rack_ids_from_deck("offline.lay")
+        imported_site = star.deck_import_rack_as_site(
+            "offline.lay",
+            "sealer",
+            site_name="PlateSealer",
+        )
+        star.tip_pool_stop_logging()
+
+    assert saved["CarrierTracking"][carrier]["1"]["labware"][0]["ID"] == "plate"
+    assert 20 in occupied_tracks.return_parameters.tracks_occupied
+    assert 20 not in available_tracks.return_parameters.tracks_available
+    assert occupied_sites.return_parameters.used_sites[0].site == "1"
+    assert "2" in available_sites.return_parameters.available_sites
+    assert positions.return_parameters.model_extra["plate"]["count"] == 96
+    assert top.return_parameters.labware_id == "plate"
+    assert tool_result.return_parameters.transport_tool_id == tool.return_parameters.transport_id
+    assert tool_ids.return_parameters.transport_tools
+    assert "plate" in racks.return_parameters.racks_found
+    assert imported_site.return_parameters.site_added == "PlateSealer"
+    assert offline.tip_pool_logging is False
+
+
+def test_simulates_catalog_imports_and_deletes() -> None:
+    definition = {
+        "id": "Offline_User_Water",
+        "isUserDefined": True,
+        "appliesTo": {
+            "pipettingDevice": "channels_1000ul",
+            "tipType": "0",
+            "liquid": "Water",
+            "dispenseMode": "jet_empty",
+            "volumeRange": {"min": 0.1, "max": 300.0},
+        },
+        "_internal": {"tipTypeId": 0, "dispenseMode": 1},
+    }
+    with OfflineVenus(strict=True) as offline, StarClient(auto_connect=False) as star:
+        imported = star.import_liquid_class_definitions([definition])
+        definitions = star.get_liquid_class_definitions()
+        labware = star.labware_definition_import_definition(
+            "offline.rck",
+            "OfflinePlate",
+        )
+        deleted = star.delete_liquid_class("Offline_User_Water")
+
+    assert imported.return_parameters.imported_classes == ["Offline_User_Water"]
+    assert any(item["id"] == "Offline_User_Water" for item in definitions.return_parameters.definitions)
+    assert labware.return_parameters.labware_name == "OfflinePlate"
+    assert deleted.return_parameters.deleted_class == "Offline_User_Water"
+    assert "Offline_User_Water" not in offline.liquid_definitions
+
+
+def test_simulates_hhs_and_wxs_device_state() -> None:
+    with OfflineVenus(strict=True) as offline, StarClient(auto_connect=False) as star:
+        created = star.hhs_create_star_device(node=1)
+        device_id = created.return_parameters.device_id
+        ids = star.hhs_get_device_ids()
+        star.hhs_set_plate_lock(True, device_id=device_id)
+        star.hhs_start_shaker(1000, device_id=device_id)
+        shaking = star.hhs_get_status()
+        star.hhs_wait_for_shaker(device_id=device_id)
+        star.hhs_start_temp_control(37.0, device_id=device_id)
+        heated = star.hhs_get_status()
+        star.hhs_wait_for_temp_control(device_id=device_id)
+
+        star.wxs_initialize_balance(port=3)
+        offline.wxs.gross_weight = 5.0
+        tare = star.wxs_tare()
+        weight = star.wxs_get_weight()
+        star.wxs_set_scale_parameters(weight_unit=3, auto_zero=False)
+        star.wxs_set_zero()
+
+    assert ids.return_parameters.device_ids[0].device_id == device_id
+    assert shaking.return_parameters.device_ids[0].shaking_speed == 1000
+    assert heated.return_parameters.device_ids[0].temperature == 37.0
+    assert tare.return_parameters.tare_weight == 5.0
+    assert weight.return_parameters.weight_gramm == 0.0
+    assert offline.wxs.weight_unit == 3
+    assert offline.wxs.auto_zero is False
 
 
 def test_simulates_core_and_iswap_transport_state() -> None:

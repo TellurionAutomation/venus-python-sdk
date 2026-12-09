@@ -50,6 +50,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
             return self._update_labware_definition(parameters)
         if action == "labware.deleteLabwareDefinition":
             return self._delete_labware_definition(parameters)
+        if action == "labware.importLabwareDefinition":
+            return self._import_labware_definition(parameters)
         if action in {"labware.getLabwareTypes"}:
             return {"labwareTypes": sorted({state.kind for state in self.labware.values()})}
         if action.startswith("labware."):
@@ -86,6 +88,33 @@ class DeckSimulationMixin(SimulationSupportMixin):
             return self._get_labware_on_carrier(parameters)
         if action == "status.getLabwareCoordinates":
             return self._get_labware_coordinates(parameters)
+        if action == "status.getAvailableTracks":
+            occupied = self._occupied_tracks()
+            return {"tracksAvailable": [track for track in range(1, 55) if track not in occupied]}
+        if action == "status.getOccupiedTracks":
+            return {"tracksOccupied": self._occupied_tracks()}
+        if action == "status.isTrackOccupied":
+            return {"isOccupied": int(parameters.get("trackId", 0)) in self._occupied_tracks()}
+        if action == "status.getAvailableCarrierSites":
+            return self._carrier_sites(parameters, available=True)
+        if action == "status.getOccupiedCarrierSites":
+            return self._carrier_sites(parameters, available=False)
+        if action == "status.getLabwarePositions":
+            return self._labware_positions(parameters)
+        if action == "status.getTopLabware":
+            return self._top_labware(parameters)
+        if action == "status.getTransportTool":
+            return self._get_transport_tool(parameters)
+        if action == "status.getTransportToolIds":
+            return {
+                "transportTools": [
+                    {
+                        "transportToolID": tool_id,
+                        "labwareName": tool["labwareName"],
+                    }
+                    for tool_id, tool in sorted(self.layout_transport_tools.items())
+                ]
+            }
         return None
 
     def _simulate_deck_persistence(
@@ -98,9 +127,41 @@ class DeckSimulationMixin(SimulationSupportMixin):
             return {"deckAvailable": bool(self.saved_decks)}
         if operation == "getSavedDecks":
             return {"savedDecks": sorted(self.saved_decks)}
+        if operation == "getSavedDeck":
+            name = str(parameters.get("layoutName", ""))
+            saved = self.saved_layouts.get(name)
+            if saved is None:
+                self._simulation_failure(
+                    "deck",
+                    "getSavedDeck",
+                    f'saved deck "{name}" not found',
+                    6102,
+                )
+            return saved
+        if operation == "getCurrentLayout":
+            return self._current_layout()
+        if operation == "setSavedDeck":
+            name = str(parameters.get("LayoutName", ""))
+            overwrite = bool(parameters.get("overwrite", False))
+            if name in self.saved_layouts and not overwrite:
+                self._simulation_failure(
+                    "deck",
+                    "setSavedDeck",
+                    f'saved deck "{name}" already exists',
+                    6101,
+                )
+            layout = {
+                key: value
+                for key, value in parameters.items()
+                if key not in {"LayoutName", "overwrite"}
+            }
+            self.saved_layouts[name] = copy.deepcopy(layout)
+            self.saved_decks[name] = copy.deepcopy(self.labware)
+            return {}
         if operation == "saveDeck":
             name = str(parameters.get("name", ""))
             self.saved_decks[name] = copy.deepcopy(self.labware)
+            self.saved_layouts[name] = self._current_layout()
             return {}
         if operation == "loadDeck":
             name = str(parameters.get("deck", ""))
@@ -122,6 +183,28 @@ class DeckSimulationMixin(SimulationSupportMixin):
             )
             self.labware[name] = state
             return {"carriersAdded": [{"labwareName": name, "leftTrack": 1}]}
+        if operation == "getRackIdsFromDeck":
+            carrier_filter = set(parameters.get("carrierFilter") or [])
+            return {
+                "racksFound": {
+                    state.name: {
+                        "file": f"offline://{state.name}.rck",
+                        "x": 0.0,
+                        "y": 0.0,
+                        "z": 0.0,
+                        "angle": 0.0,
+                    }
+                    for state in self.labware.values()
+                    if state.kind not in {"carrier", "tube_carrier"}
+                    and (not carrier_filter or state.carrier in carrier_filter)
+                }
+            }
+        if operation == "importRackAsSite":
+            return {
+                "siteAdded": str(
+                    parameters.get("siteName") or parameters["targetLabwareName"]
+                )
+            }
         return None
 
     def _add_labware(self, operation: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
@@ -168,16 +251,20 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _add_ntr(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
         count = int(parameters.get("stack", 1))
         base = self._new_labware_name("addNTR", parameters)
+        rows, columns = self._grid_size(
+            "tip_rack",
+            str(parameters.get("labwareDefinition", "")),
+        )
         names = [f"{base}_{index:04d}" for index in range(1, count + 1)]
         tip_pool = str(parameters.get("tipPool") or f"{base}_tips")
         tip_type = self._tip_type_for_definition(str(parameters.get("labwareDefinition", "")))
         for name in names:
             state = OfflineLabwareState(
                 name=name,
-                definition=self._synthetic_definition(name, "tip_rack", 8, 12),
+                definition=self._synthetic_definition(name, "tip_rack", rows, columns),
                 kind="tip_rack",
-                rows=8,
-                columns=12,
+                rows=rows,
+                columns=columns,
                 carrier=str(parameters.get("carrier", "")),
                 site=str(parameters.get("site", "")),
                 tip_pool=tip_pool,
@@ -185,10 +272,13 @@ class DeckSimulationMixin(SimulationSupportMixin):
             )
             self.labware[name.casefold()] = state
         self.tip_pool_tip_types[tip_pool] = tip_type
-        self.tip_pool_capacities[tip_pool] = self.tip_pool_capacities.get(tip_pool, 0) + 96 * count
+        tips_per_rack = rows * columns
+        self.tip_pool_capacities[tip_pool] = (
+            self.tip_pool_capacities.get(tip_pool, 0) + tips_per_rack * count
+        )
         self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
         return {
-            "totalTips": 96 * count,
+            "totalTips": tips_per_rack * count,
             "tipPoolName": tip_pool,
             "labwareName": names,
             "tipType": tip_type,
@@ -230,11 +320,18 @@ class DeckSimulationMixin(SimulationSupportMixin):
         operation: str,
         parameters: dict[str, Any],
     ) -> Mapping[str, Any]:
-        del parameters
         if operation == "removeTransportTool":
+            self.layout_transport_tools.pop(int(parameters.get("toolId", 0)), None)
             return {"message": "Removed transport tool"}
         self.labware_name_counter += 1
         name = f"{operation.lower()}_{self.labware_name_counter}"
+        is_qcg = operation == "addQCG"
+        self.layout_transport_tools[self.labware_name_counter] = {
+            "labwareName": name,
+            "is1mL": operation == "add1mLCoreGrip",
+            "isQCG": is_qcg,
+            "positions": ["1", "2", "3", "4"] if is_qcg else ["1", "2"],
+        }
         return {"labwareName": name, "transportID": self.labware_name_counter}
 
     def _simulate_tip_pool(
@@ -275,7 +372,18 @@ class DeckSimulationMixin(SimulationSupportMixin):
             names = requested if isinstance(requested, list) else sorted(self.tip_pool_counts)
             return {"tipCounters": [self._tip_counter_summary(name) for name in names]}
         if operation == "showTipCounter":
-            return self._tip_counter(tip_pool)
+            return {
+                "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
+                "availableTips": {
+                    next(iter(rack)): next(iter(rack.values()))
+                    for rack in self._available_tips(tip_pool)
+                },
+                "missingRacks": [],
+                "cancelSelected": False,
+            }
+        if operation in {"startLogging", "stopLogging"}:
+            self.tip_pool_logging = operation == "startLogging"
+            return {}
         return None
 
     def _tip_counter(self, tip_pool: str) -> Mapping[str, Any]:
@@ -471,9 +579,167 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 {"well": str(well), "x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
             )
             return match
+        if state is not None and state.kind in {"carrier", "tube_carrier"}:
+            return {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 200.0,
+                "angle": 0.0,
+                "origin": {"x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
+                "wells": None,
+            }
         return {
             "origin": {"x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
             "wells": coordinates,
+        }
+
+    def _occupied_tracks(self) -> list[int]:
+        tracks: set[int] = set()
+        for state in self.labware.values():
+            location = self.labware_locations.get(state.name)
+            if location is None or not location[0].startswith("track-"):
+                continue
+            suffix = location[0].removeprefix("track-")
+            if suffix.lstrip("-").isdigit():
+                tracks.add(int(suffix))
+        return sorted(tracks)
+
+    def _carrier_sites(
+        self,
+        parameters: dict[str, Any],
+        *,
+        available: bool,
+    ) -> Mapping[str, Any]:
+        carrier = str(parameters.get("carrier", ""))
+        state = self._find_labware(carrier)
+        if state is None or state.kind == "tube_carrier":
+            return {"availableSites": []} if available else {"usedSites": []}
+        child_sites = {
+            item.site
+            for item in self.labware.values()
+            if item.carrier.casefold() == carrier.casefold()
+        }
+        all_sites = [str(site) for site in range(1, 6)]
+        if available:
+            return {"availableSites": [site for site in all_sites if site not in child_sites]}
+        return {
+            "usedSites": [
+                {
+                    "site": site,
+                    "labwareCount": sum(
+                        item.carrier.casefold() == carrier.casefold() and item.site == site
+                        for item in self.labware.values()
+                    ),
+                }
+                for site in sorted(child_sites)
+            ]
+        }
+
+    def _labware_positions(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareName", ""))
+        state = self._find_labware(name)
+        positions = list(state.wells) if state is not None else []
+        return {name.lower(): {"count": len(positions), "positions": positions}}
+
+    def _top_labware(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        carrier = str(parameters.get("carrierId", ""))
+        site = str(parameters.get("site", ""))
+        matches = [
+            state
+            for state in self.labware.values()
+            if state.carrier.casefold() == carrier.casefold() and state.site == site
+        ]
+        if not matches:
+            return {"labwareId": "", "type": ""}
+        top = matches[-1]
+        return {"labwareId": top.name, "type": top.kind}
+
+    def _get_transport_tool(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        candidates = list(self.layout_transport_tools.items())
+        if "toolId" in parameters:
+            candidates = [item for item in candidates if item[0] == int(parameters["toolId"])]
+        elif "is1mL" in parameters:
+            candidates = [
+                item
+                for item in candidates
+                if item[1]["is1mL"] is bool(parameters["is1mL"])
+            ]
+        elif "isQCG" in parameters:
+            candidates = [
+                item
+                for item in candidates
+                if item[1]["isQCG"] is bool(parameters["isQCG"])
+            ]
+        if not candidates:
+            return {
+                "transportToolID": 0,
+                "labwareName": "",
+                "transportToolPositions": {"count": 0, "positions": []},
+            }
+        tool_id, tool = candidates[0]
+        return {
+            "transportToolID": tool_id,
+            "labwareName": tool["labwareName"],
+            "transportToolPositions": {
+                "count": len(tool["positions"]),
+                "positions": tool["positions"],
+            },
+        }
+
+    def _current_layout(self) -> dict[str, Any]:
+        carrier_tracking: dict[str, dict[str, dict[str, Any]]] = {}
+        for state in self.labware.values():
+            if not state.carrier or not state.site:
+                continue
+            sites = carrier_tracking.setdefault(state.carrier, {})
+            entry = sites.setdefault(state.site, {"labware": []})
+            entry["labware"].append({"ID": state.name})
+        return {
+            "Layout": {"simulated": True},
+            "Carriers": {
+                state.name: state.definition
+                for state in self.labware.values()
+                if state.kind in {"carrier", "tube_carrier"}
+            },
+            "Racks": {
+                state.name: state.definition
+                for state in self.labware.values()
+                if state.kind not in {"carrier", "tube_carrier"}
+            },
+            "Lids": {},
+            "Containers": {},
+            "LayoutTracking": {},
+            "CarrierTracking": carrier_tracking,
+            "TipCounterTracking": {
+                pool: {"available": self.tip_pool_counts.get(pool, 0)}
+                for pool in self.tip_pool_counts
+            },
+            "ToolTracking": dict(self.layout_transport_tools),
+            "TipSupportTracking": {},
+            "ModelManifest": {},
+            "TaughtLocations": {},
+        }
+
+    def _import_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        name = str(
+            parameters.get("labwareDefinition")
+            or parameters.get("labwareName")
+            or "ImportedLabware"
+        )
+        definition = self._synthetic_definition(name, "plate", 8, 12)
+        self.labware_definitions[name.casefold()] = (definition, True)
+        return {
+            "message": f"Imported {name}",
+            "definition": definition,
+            "labwareName": name,
+            "models": {
+                "converted": [],
+                "alreadyPresent": [],
+                "missing": [],
+                "failed": [],
+                "modelsPath": "",
+                "definitionUpdated": False,
+            },
         }
 
     def _find_labware(self, name: str) -> OfflineLabwareState | None:
@@ -492,6 +758,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
         if kind == "reservoir":
             return 1, 1
         if kind == "tip_rack":
+            if "384" in lowered:
+                return 16, 24
             return 8, 12
         if kind == "tube_carrier":
             if "16" in lowered:
@@ -516,6 +784,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
     @staticmethod
     def _tip_type_for_definition(definition: str) -> int:
         lowered = definition.lower()
+        if "384" in lowered:
+            return 4
         if "5ml" in lowered or "5 ml" in lowered or "4ml" in lowered:
             return 3
         if "1000" in lowered or "1ml" in lowered:

@@ -44,6 +44,15 @@ _TIP_TYPES = {
         "Liquid Device List": ["5mL channels"],
         "Tip Class": "High Volume",
     },
+    "4": {
+        "Tip View Name": "50 uL MPH384 Tip",
+        "Max Liquid Volume": 50.0,
+        "Max Tip Volume": 70.0,
+        "Tip Length": 51.0,
+        "Stop Disk Immersion Depth": 8.0,
+        "Liquid Device List": ["384 head"],
+        "Tip Class": "Standard",
+    },
 }
 
 
@@ -76,22 +85,59 @@ class LiquidSimulationMixin(SimulationSupportMixin):
             name = str(parameters.get("name", "Offline_Water"))
             return {
                 "name": name,
-                "definition": {
-                    "name": name,
-                    "appliesTo": {
-                        "pipettingDevice": "channels_1000ul",
-                        "tipType": "0",
-                        "liquid": "Water",
-                        "dispenseMode": "jet_part",
-                        "volumeRange": {"min": 0.0, "max": 300.0},
-                    },
-                },
+                "definition": self._liquid_definition(name),
+            }
+        if operation == "getLiquidClassDefinitions":
+            definitions = [
+                self._liquid_definition(name)
+                for name in self._liquid_class_names(parameters)
+            ]
+            definitions.extend(self.liquid_definitions.values())
+            return {"count": len(definitions), "definitions": definitions}
+        if operation == "importLiquidClassDefinitions":
+            imported = []
+            skipped = []
+            validation_errors = []
+            for definition in parameters.get("definitions", []):
+                if not isinstance(definition, dict):
+                    validation_errors.append({"definition": definition})
+                    continue
+                name = str(definition.get("id") or definition.get("name") or "")
+                if not name:
+                    validation_errors.append({"definition": definition})
+                    continue
+                if definition.get("isUserDefined") is False:
+                    skipped.append(name)
+                    continue
+                self.liquid_definitions[name] = definition
+                imported.append(name)
+            return {
+                "filesProcessed": len(parameters.get("definitions", [])),
+                "recordsUpdated": len(imported),
+                "importedClasses": imported,
+                "skippedOriginals": skipped,
+                "failedImports": [],
+                "validationErrors": validation_errors,
+                "unchangedClasses": [],
+            }
+        if operation == "deleteLiquidClass":
+            name = str(parameters.get("name", ""))
+            deleted = self.liquid_definitions.pop(name, None)
+            return {
+                "deletedClass": name if deleted is not None else None,
+                "tadmBandsDeleted": 0 if deleted is not None else None,
             }
         if operation in {
             "pullLiquidClasses",
             "pushLiquidClasses",
-            "updateLiquidClass",
         }:
+            return {}
+        if operation == "updateLiquidClass":
+            definition = parameters.get("definition")
+            if isinstance(definition, dict):
+                name = str(definition.get("id") or definition.get("name") or "")
+                if name:
+                    self.liquid_definitions[name] = definition
             return {}
         return None
 
@@ -105,3 +151,37 @@ class LiquidSimulationMixin(SimulationSupportMixin):
             "Offline_Water_300uL_JetPart",
             "Offline_Water_1000uL_SurfaceEmpty",
         ]
+
+    def _liquid_definition(self, name: str) -> dict[str, Any]:
+        stored = self.liquid_definitions.get(name)
+        if stored is not None:
+            return stored
+        is_magpip = "magpip" in name.casefold() or "whipip" in name.casefold()
+        is_384 = "head_384" in name.casefold() or "384" in name
+        tip_type = 4 if is_384 else 0
+        device = "head_384" if is_384 else "channels_magpip" if is_magpip else "channels_1000ul"
+        mode = "whipip" if is_magpip else "jet_empty"
+        return {
+            "id": name,
+            "isUserDefined": False,
+            "version": "1.0",
+            "tadmEnabled": True,
+            "validated": True,
+            "appliesTo": {
+                "instrument": "VANTAGE" if is_magpip else "STAR",
+                "pipettingDevice": device,
+                "tipType": str(tip_type),
+                "liquid": "Water",
+                "dispenseMode": mode,
+                "volumeRange": {
+                    "min": 0.1,
+                    "max": 50.0 if is_384 else 300.0,
+                },
+            },
+            "pipettingProperties": {},
+            "_internal": {
+                "tipTypeId": tip_type,
+                "dispenseMode": 6 if is_magpip else 1,
+                "liquidDeviceIds": [5 if is_magpip else 0],
+            },
+        }

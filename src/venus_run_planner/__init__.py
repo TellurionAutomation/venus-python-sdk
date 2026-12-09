@@ -3,6 +3,7 @@
 from venus_run_planner._offline_simulation._common import (
     OfflineChannelState,
     OfflineMPH96State,
+    OfflineMPH384State,
     OfflineTransportState,
 )
 from venus_run_planner.offline import OfflineVenus
@@ -10,6 +11,7 @@ from venus_run_planner.offline import OfflineVenus
 __all__ = [
     "OfflineChannelState",
     "OfflineMPH96State",
+    "OfflineMPH384State",
     "OfflineTransportState",
     "OfflineVenus",
 ]

@@ -21,18 +21,24 @@ from venus_run_planner._offline_simulation._common import (
     TRANSPORT_TOOLS,
     InjectedFailure,
     OfflineChannelState,
+    OfflineHHSState,
     OfflineMPH96State,
+    OfflineMPH384State,
     OfflineTransportState,
+    OfflineWXSState,
     RecordedCommand,
     Reply,
     WellVolumes,
+    offline_liquid_class_library,
     offline_liquid_class_sync,
 )
 from venus_run_planner._offline_simulation._contracts import validate_response_contract
 from venus_run_planner._offline_simulation._deck import DeckSimulationMixin
+from venus_run_planner._offline_simulation._devices import DeviceSimulationMixin
 from venus_run_planner._offline_simulation._instrument import InstrumentSimulationMixin
 from venus_run_planner._offline_simulation._liquid import LiquidSimulationMixin
 from venus_run_planner._offline_simulation._mph96 import MPH96SimulationMixin
+from venus_run_planner._offline_simulation._mph384 import MPH384SimulationMixin
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
 from venus_run_planner._offline_simulation._transport import TransportSimulationMixin
@@ -60,11 +66,13 @@ class OfflineVenus(
     InstrumentSimulationMixin,
     AutoloadSimulationMixin,
     TeachingSimulationMixin,
+    DeviceSimulationMixin,
     DeckSimulationMixin,
     TrackingSimulationMixin,
     LiquidSimulationMixin,
     ChannelSimulationMixin,
     MPH96SimulationMixin,
+    MPH384SimulationMixin,
     TransportSimulationMixin,
 ):
     """Replace the VENUS transport with an in-process stateful simulator.
@@ -102,6 +110,9 @@ class OfflineVenus(
         self.labware = {}
         self.labware_definitions = {}
         self.saved_decks = {}
+        self.saved_layouts: dict[str, dict[str, Any]] = {}
+        self.liquid_definitions: dict[str, dict[str, Any]] = {}
+        self.layout_transport_tools: dict[int, dict[str, Any]] = {}
         self.labware_name_counter = 0
         self.tip_pool_tip_types: dict[str, int] = {}
         self.tip_pool_capacities: dict[str, int] = {}
@@ -112,11 +123,35 @@ class OfflineVenus(
         self.teaching_x = 0.0
         self.teaching_y = 0.0
         self.teaching_z = 0.0
+        self.front_cover_closed = True
+        self.front_cover_locked = False
+        self.pip_arm_positions = {1: 0.0, 2: 0.0}
+        self.tadm_modes = {
+            channel_type: {
+                "channel": label,
+                "enabled": False,
+                "mode": None,
+                "upload": None,
+            }
+            for channel_type, label in (
+                (0, "1mL Channel"),
+                (1, "5mL Channel"),
+                (2, "MPH96"),
+            )
+        }
+        self.cleanup_disabled = False
+        self.firmware_debug = False
+        self.terminated = False
+        self.tip_pool_logging = False
+        self.hhs_devices: dict[int, OfflineHHSState] = {}
+        self.wxs = OfflineWXSState()
+        self.instrument_connected = False
         self.channels: dict[str, dict[int, OfflineChannelState]] = {
             prefix: {channel: OfflineChannelState() for channel in range(1, channel_count + 1)}
             for prefix in CHANNEL_PREFIXES
         }
         self.mph96 = OfflineMPH96State()
+        self.mph384 = OfflineMPH384State()
         self.transport_tools = {tool: OfflineTransportState() for tool in TRANSPORT_TOOLS}
         for location, volume in (well_volumes or {}).items():
             self._set_initial_well_volume(location, volume)
@@ -135,15 +170,24 @@ class OfflineVenus(
         self._env.start()
         cls = self._patch.start()
         instrument = MagicMock()
-        instrument.start = AsyncMock()
+        async def start(*, auto_connect: bool, deck_name: str | None) -> None:
+            del deck_name
+            self.instrument_connected = auto_connect
+            self.terminated = False
+
+        instrument.start = AsyncMock(side_effect=start)
         instrument.stop = AsyncMock()
-        instrument.status_is_connected = AsyncMock(return_value=True)
-        instrument.status_is_idle = AsyncMock(return_value=True)
+        instrument.status_is_connected = AsyncMock(side_effect=lambda: self.instrument_connected)
+        instrument.status_is_idle = AsyncMock(side_effect=lambda: not self.terminated)
         instrument.connection_state = ConnectionState.CONNECTED
         instrument.liquid_class_sync = offline_liquid_class_sync()
+        instrument.liquid_class_library = offline_liquid_class_library(
+            self.liquid_definitions
+        )
 
         venus = MagicMock()
         venus.send_command = AsyncMock(side_effect=self._send)
+        venus.get_file_asset = AsyncMock(return_value=b"")
         venus.set_command_guard = MagicMock()
         venus._command_timeout = 60.0
 
@@ -274,6 +318,8 @@ class OfflineVenus(
         result: Mapping[str, Any] | None
         if action.startswith("mph96."):
             result = self._simulate_mph96(action.removeprefix("mph96."), parameters)
+        elif action.startswith("mph384."):
+            result = self._simulate_mph384(action.removeprefix("mph384."), parameters)
         elif action.startswith("transport."):
             result = self._simulate_transport(action, parameters)
         elif action.startswith("autoload."):
@@ -282,6 +328,8 @@ class OfflineVenus(
             result = self._simulate_teaching(action, parameters)
         elif action.startswith("tracking."):
             result = self._simulate_tracking(action, parameters)
+        elif action.startswith(("HHS.", "WXS.")):
+            result = self._simulate_device(action, parameters)
         elif action.startswith("liquidClass."):
             result = self._simulate_liquid(action, parameters)
         elif action.startswith(("labware.", "tipPool.", "deck.")) or action in {
@@ -292,11 +340,33 @@ class OfflineVenus(
             "status.getLabwareLocation",
             "status.getLabwareOnCarrier",
             "status.getLabwareCoordinates",
+            "status.getAvailableTracks",
+            "status.getOccupiedTracks",
+            "status.isTrackOccupied",
+            "status.getAvailableCarrierSites",
+            "status.getOccupiedCarrierSites",
+            "status.getLabwarePositions",
+            "status.getTopLabware",
+            "status.getTransportTool",
+            "status.getTransportToolIds",
         }:
             result = self._simulate_deck(action, parameters)
-        elif action.startswith(("configuration.", "statusLight.")) or action in {
+        elif action.startswith(
+            (
+                "configuration.",
+                "statusLight.",
+                "loadTray.",
+                "frontCover.",
+                "maintenance.",
+                "firmware.",
+                "pipArm.",
+            )
+        ) or action in {
             "status.init",
             "status.connect",
+            "status.terminate",
+            "status.getTADMMode",
+            "status.setTADMMode",
         }:
             result = self._simulate_instrument(action, parameters)
         else:
@@ -317,6 +387,7 @@ class OfflineVenus(
 __all__ = [
     "OfflineChannelState",
     "OfflineMPH96State",
+    "OfflineMPH384State",
     "OfflineTransportState",
     "OfflineVenus",
 ]

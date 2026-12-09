@@ -1,0 +1,166 @@
+"""MPH384 offline state transitions and responses."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from venus_run_planner._offline_simulation._common import (
+    MPH384_WELLS,
+    TIP_CAPACITY_UL,
+    SimulationSupportMixin,
+)
+
+
+class MPH384SimulationMixin(SimulationSupportMixin):
+    """Simulate all public MPH384 commands."""
+
+    def _simulate_mph384(
+        self,
+        operation: str,
+        parameters: dict[str, Any],
+    ) -> Mapping[str, Any] | None:
+        handler = {
+            "tipPickup": self._mph384_tip_pickup,
+            "tipEject": self._mph384_tip_eject,
+            "aspirate": self._mph384_aspirate,
+            "dispense": self._mph384_dispense,
+            "parkBack": self._mph384_park_back,
+            "parkFront": self._mph384_park_front,
+            "moveAxis": self._mph384_move_axis,
+            "detectLiquidLevel": self._mph384_detect_liquid_level,
+            "getStatus": self._mph384_get_status,
+        }.get(operation)
+        return handler(parameters) if handler is not None else None
+
+    def _mph384_tip_pickup(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        if self.mph384.tip_loaded:
+            self._simulation_failure("mph384", "tipPickup", "MPH384 already has tips loaded", 7001)
+        tip_pool_value = parameters.get("tipPool")
+        tip_pool = tip_pool_value if isinstance(tip_pool_value, str) else None
+        if tip_pool is not None and tip_pool in self.tip_pool_counts:
+            available = self.tip_pool_counts[tip_pool]
+            if available < len(MPH384_WELLS):
+                self._simulation_failure(
+                    "mph384",
+                    "tipPickup",
+                    f'tip pool "{tip_pool}" has {available} tips, but 384 were requested',
+                    7002,
+                )
+            self.tip_pool_counts[tip_pool] = available - len(MPH384_WELLS)
+        self.mph384.loaded_positions = set(MPH384_WELLS)
+        self.mph384.tip_volumes_ul = dict.fromkeys(MPH384_WELLS, 0.0)
+        self.mph384.tip_pool = tip_pool
+        self.mph384.parked = None
+        remaining = self.tip_pool_counts.get(tip_pool) if tip_pool is not None else None
+        return {} if remaining is None else {"remainingTips": remaining}
+
+    def _mph384_tip_eject(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        if not self.mph384.tip_loaded:
+            self._simulation_failure("mph384", "tipEject", "MPH384 has no tips to eject", 7101)
+        if (
+            parameters.get("ejectMode") in {"tipPool", "return"}
+            and self.mph384.tip_pool is not None
+            and self.mph384.tip_pool in self.tip_pool_counts
+        ):
+            self.tip_pool_counts[self.mph384.tip_pool] += len(MPH384_WELLS)
+        self.mph384.loaded_positions.clear()
+        self.mph384.tip_volumes_ul.clear()
+        self.mph384.liquid_class = None
+        self.mph384.tip_pool = None
+        return {}
+
+    def _mph384_aspirate(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        self._require_mph384_tips("aspirate")
+        volume = float(parameters.get("volume", 0.0))
+        self._require_positive_value(volume, "mph384", "aspirate", "volume")
+        tip_type = self.tip_pool_tip_types.get(self.mph384.tip_pool or "", 4)
+        capacity = TIP_CAPACITY_UL.get(tip_type, 50.0)
+        if volume > capacity:
+            self._simulation_failure(
+                "mph384",
+                "aspirate",
+                f"MPH384 tip volume {volume:g} uL exceeds the {capacity:g} uL capacity",
+                7201,
+            )
+        for position in MPH384_WELLS:
+            self.mph384.tip_volumes_ul[position] += volume
+        self.mph384.liquid_class = str(parameters.get("liquidClass", ""))
+        return {
+            "aspiratedVolume": volume,
+            "detectedLiquidHeight": 0.0,
+            "detectedLiquidVolume": 0.0,
+            "definition": {
+                "id": self.mph384.liquid_class,
+                "appliesTo": {"pipettingDevice": "head_384", "tipType": "50uL"},
+                "pipettingProperties": {},
+            },
+        }
+
+    def _mph384_dispense(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        self._require_mph384_tips("dispense")
+        volume = float(parameters.get("volume", 0.0))
+        self._require_positive_value(volume, "mph384", "dispense", "volume")
+        for position in MPH384_WELLS:
+            available = self.mph384.tip_volumes_ul[position]
+            if volume > available:
+                self._simulation_failure(
+                    "mph384",
+                    "dispense",
+                    f"MPH384 tip {position} contains {available:g} uL, "
+                    f"but {volume:g} uL was requested",
+                    7301,
+                )
+        labware_name = str(parameters.get("labwareName", ""))
+        for position in MPH384_WELLS:
+            self.mph384.tip_volumes_ul[position] -= volume
+            well = (labware_name, position)
+            self.well_volumes[well] = self.well_volumes.get(well, 0.0) + volume
+        return {
+            "dispensedVolume": volume,
+            "detectedLiquidHeight": 0.0,
+            "detectedLiquidVolume": 0.0,
+        }
+
+    def _mph384_park_back(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        del parameters
+        self.mph384.parked = "back"
+        return {}
+
+    def _mph384_park_front(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        del parameters
+        self.mph384.parked = "front"
+        return {}
+
+    def _mph384_move_axis(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        axis = int(parameters.get("axis", 0))
+        value = float(parameters.get("value", 0.0))
+        relative = int(parameters.get("mode", 0)) == 1
+        attributes = ("x", "y", "z")
+        if axis not in {0, 1, 2}:
+            self._simulation_failure("mph384", "moveAxis", f"unknown axis {axis}", 7401)
+        attribute = attributes[axis]
+        current = getattr(self.mph384, attribute)
+        setattr(self.mph384, attribute, current + value if relative else value)
+        self.mph384.parked = None
+        return {"x": self.mph384.x, "y": self.mph384.y, "z": self.mph384.z}
+
+    def _mph384_detect_liquid_level(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        del parameters
+        self._require_mph384_tips("detectLiquidLevel")
+        return {"detectedLiquidHeight": 0.0, "detectedLiquidVolume": 0.0}
+
+    def _mph384_get_status(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+        del parameters
+        return {
+            "mph96Status": {
+                "x": self.mph384.x,
+                "y": self.mph384.y,
+                "z": self.mph384.z,
+                "tipLoaded": int(self.mph384.tip_loaded),
+            }
+        }
+
+    def _require_mph384_tips(self, operation: str) -> None:
+        if not self.mph384.tip_loaded:
+            self._simulation_failure("mph384", operation, "MPH384 has no tips loaded", 7402)
