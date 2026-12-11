@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -17,6 +16,34 @@ FAMILIES = sorted({action.rpartition(".")[0] for action in client_command_action
 STATUS_ACTIONS = sorted(action for action in client_command_actions() if action.startswith("status."))
 
 
+# The top-level dispatcher ``OfflineVenus._simulate`` must route each family to; the other ``_simulate_*`` methods are
+# helpers those dispatchers call.
+DISPATCHER_BY_FAMILY = {
+    "mph96": "_simulate_mph96",
+    "mph384": "_simulate_mph384",
+    "autoload": "_simulate_autoload",
+    "teaching.1mL": "_simulate_teaching",
+    "tracking": "_simulate_tracking",
+    "HHS": "_simulate_device",
+    "WXS": "_simulate_device",
+    "liquidClass": "_simulate_liquid",
+    "labware": "_simulate_deck",
+    "tipPool": "_simulate_deck",
+    "deck": "_simulate_deck",
+    "transport.1mL": "_simulate_transport",
+    "transport.5mL": "_simulate_transport",
+    "transport.iswap": "_simulate_transport",
+    "channels.1mL": "_simulate_channels",
+    "channels.5mL": "_simulate_channels",
+    "channels.MagPip": "_simulate_channels",
+    **dict.fromkeys(
+        ["configuration", "statusLight", "loadTray", "frontCover", "maintenance", "firmware", "pipArm"],
+        "_simulate_instrument",
+    ),
+}
+STATUS_DISPATCHERS = {"_simulate_deck", "_simulate_instrument"}
+
+
 @pytest.fixture(autouse=True)
 def _skip_request_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     # Request validation rejects an unregistered action before the dispatch this file is about.
@@ -28,7 +55,7 @@ def _skip_request_validation(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def dispatched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The family dispatchers (``_simulate_*``) OfflineVenus calls, in order."""
+    """Every ``OfflineVenus._simulate_*`` method called, in order; the first is the top-level dispatcher."""
     calls: list[str] = []
 
     def spy(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
@@ -58,14 +85,21 @@ def test_t0_strict_an_unknown_operation_in_every_family_raises_from_its_dispatch
         _simulate_unknown_operation(action)
 
     assert dispatched, f"no dispatcher handles the family {family!r}; it fell through to the unknown-action else"
+    assert dispatched[0] == DISPATCHER_BY_FAMILY[family], f"{family!r} was routed to {dispatched[0]}"
 
 
 @pytest.mark.parametrize("action", STATUS_ACTIONS)
 def test_t0_strict_every_status_action_reaches_a_dispatcher(action: str, dispatched: list[str]) -> None:
-    with contextlib.suppress(Exception):  # empty parameters may fail inside the dispatcher; only the routing counts
+    try:
         _simulate_unknown_operation(action)
+    except NotImplementedError as error:
+        if "no state model for action" in str(error):
+            raise
+    except Exception:  # empty parameters may fail inside the dispatcher; only the routing counts
+        pass
 
     assert dispatched, f"no dispatcher handles {action!r}; it fell through to the unknown-action else"
+    assert dispatched[0] in STATUS_DISPATCHERS, f"{action!r} was routed to {dispatched[0]}"
 
 
 def test_t0_strict_an_unknown_family_reaches_no_dispatcher(dispatched: list[str]) -> None:

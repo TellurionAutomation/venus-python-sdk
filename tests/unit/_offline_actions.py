@@ -9,20 +9,22 @@ from pathlib import Path
 
 _SOURCE_ROOT = Path(__file__).parents[2] / "src" / "hamilton_venus"
 
-# Floors a little under the current counts: a path or layout change that makes the scan find (almost) nothing must
-# fail loudly instead of passing every coverage test vacuously.
-MIN_SOURCE_FILES = 170
-MIN_ACTIONS = 205
+# Floors well under the current counts: they only catch a path or layout change that makes the scan find (almost)
+# nothing, which would otherwise pass every coverage test vacuously.
+MIN_SOURCE_FILES = 140
+MIN_ACTIONS = 165
 
-# (file name, enclosing function) of send sites that forward an action chosen by their caller. The actions
-# themselves are discovered at the callers; any other site with an unresolvable action fails the blind-spot guard.
+# (file name, enclosing function, action_name expression or NO_ACTION_NAME) of the single send site that forwards an
+# action chosen by its caller. The actions themselves are discovered at the callers; any other site with an
+# unresolvable action, including a second one in the same function, fails the blind-spot guard.
+NO_ACTION_NAME = "<no action_name>"
 PASS_THROUGH_SENDS = frozenset(
     {
-        ("teaching_commands.py", "_send_teaching"),
-        ("_base_instrument_client.py", "send_command"),
-        ("venus_client.py", "send_command"),
-        ("_run_message_command_dispatcher.py", "_push_command"),
-        ("_run_message_command_dispatcher.py", "send_signal_command"),
+        ("teaching_commands.py", "_send_teaching", "f'teaching.1mL.{action}'"),
+        ("_base_instrument_client.py", "send_command", NO_ACTION_NAME),
+        ("venus_client.py", "send_command", NO_ACTION_NAME),
+        ("_run_message_command_dispatcher.py", "_push_command", "action_name"),
+        ("_run_message_command_dispatcher.py", "send_signal_command", "action_name"),
     }
 )
 
@@ -261,6 +263,7 @@ def unresolved_sends() -> list[str]:
     and ``_send_teaching`` calls.
     """
     unresolved: set[str] = set()
+    passed_through: set[tuple[str, str | None, str]] = set()
     for path in _client_source_files():
         for call in ast.walk(_parse(path)):
             if not isinstance(call, ast.Call):
@@ -272,6 +275,13 @@ def unresolved_sends() -> list[str]:
             if not sends or _resolve_call(call) is not None:
                 continue
             function_name = getattr(call, "_function", None)
-            if (path.name, function_name) not in PASS_THROUGH_SENDS:
+            action_expr = next(
+                (ast.unparse(keyword.value) for keyword in call.keywords if keyword.arg == "action_name"),
+                NO_ACTION_NAME,
+            )
+            site = (path.name, function_name, action_expr)
+            if site in PASS_THROUGH_SENDS and site not in passed_through:
+                passed_through.add(site)
+            else:
                 unresolved.add(f"{path.name}:{call.lineno} ({function_name})")
     return sorted(unresolved)
