@@ -10,6 +10,7 @@ from venus_run_planner._offline_simulation._common import (
     OfflineLabwareState,
     SimulationSupportMixin,
 )
+from venus_run_planner._offline_simulation._requests import sent_value
 
 _LABWARE_ADD_KINDS = {
     "addCarrier": "carrier",
@@ -210,22 +211,22 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _add_labware(self, operation: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         kind = _LABWARE_ADD_KINDS[operation]
         name = self._new_labware_name(operation, parameters)
-        sent = dict(parameters)
-        rows, columns = self._grid_size(kind, str(sent.get("labwareDefinition", "")))
+        definition = str(sent_value(parameters, "labwareDefinition", ""))
+        rows, columns = self._grid_size(kind, definition)
         state = OfflineLabwareState(
             name=name,
             definition=self._synthetic_definition(name, kind, rows, columns),
             kind=kind,
             rows=rows,
             columns=columns,
-            carrier=str(sent.get("carrier", "")),
-            site=str(sent.get("site", "")),
+            carrier=str(sent_value(parameters, "carrier", "")),
+            site=str(sent_value(parameters, "site", "")),
         )
         self.labware[name.casefold()] = state
 
         if kind == "tip_rack":
-            tip_pool = str(sent.get("tipPool") or f"{name}_tips")
-            tip_type = self._tip_type_for_definition(str(sent.get("labwareDefinition", "")))
+            tip_pool = str(sent_value(parameters, "tipPool") or f"{name}_tips")
+            tip_type = self._tip_type_for_definition(definition)
             state.tip_pool = tip_pool
             state.tip_type = tip_type
             total = rows * columns
@@ -241,10 +242,10 @@ class DeckSimulationMixin(SimulationSupportMixin):
         if operation == "addLiddedPlate":
             return {
                 "labwareName": name,
-                "lidName": str(parameters.get("lidDefinition", "Nunc_Lid")).lower(),
+                "lidName": str(sent_value(parameters, "lidDefinition", "Nunc_Lid")).lower(),
             }
         if kind in {"carrier", "tube_carrier"}:
-            left_track = sent.get("leftTrack")
+            left_track = sent_value(parameters, "leftTrack")
             if left_track is not None:
                 self.labware_locations[name] = (f"track-{left_track}", "")
         return {"labwareName": name}
@@ -748,9 +749,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _new_labware_name(self, operation: str, parameters: Mapping[str, Any]) -> str:
         # addTipSupport has no labwareName field, so read the keys that were sent rather than the model's.
-        sent = dict(parameters)
-        if sent.get("labwareName"):
-            return str(sent["labwareName"]).lower()
+        if labware_name := sent_value(parameters, "labwareName"):
+            return str(labware_name).lower()
         self.labware_name_counter += 1
         return f"{operation.removeprefix('add').lower()}_{self.labware_name_counter}"
 

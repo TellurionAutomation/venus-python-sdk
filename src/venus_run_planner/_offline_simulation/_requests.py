@@ -115,7 +115,11 @@ class OfflineRequestError(RuntimeError):
 
 
 class OfflineFidelityWarning(UserWarning):
-    """The offline simulator continued past a request it could not validate against an SDK model."""
+    """The offline simulator continued past a request it could not validate against an SDK model.
+
+    After a non-strict validation failure the handler gets the raw parameters without the strict view, so reads of
+    keys the model does not define are not caught.
+    """
 
 
 # Channel actions sent through ``_slot_align`` (marked below) keep only model aliases as keys: it copies the
@@ -362,12 +366,15 @@ def _model_input(action: str, parameters: Mapping[str, Any]) -> Mapping[str, Any
     The autoload models serialize ``scanPositions`` lists to a comma-joined string, but only accept the enum
     strings or a list when validating, so a real SDK request would fail its own model.
     """
+    # TODO(SDK): the model should accept its own serialization. The mismatch is the scanPositions serializer vs
+    # validator in src/hamilton_venus/models/command_types.py (around lines 97-125). The ASCII check keeps
+    # characters like "²", which isdigit() accepts but int() rejects, from raising a raw ValueError here.
     scan_positions = parameters.get("scanPositions")
     if (
         action in _SCAN_POSITIONS_ACTIONS
         and isinstance(scan_positions, str)
         and scan_positions not in {"?", "*", ""}
-        and all(part.strip().isdigit() for part in scan_positions.split(","))
+        and all(part.strip().isascii() and part.strip().isdigit() for part in scan_positions.split(","))
     ):
         return {**parameters, "scanPositions": [int(part) for part in scan_positions.split(",")]}
     return parameters
@@ -378,7 +385,12 @@ def _aliases(model: type[BaseModel]) -> frozenset[str]:
 
 
 class _RequestView(Mapping[str, Any]):
-    """Read-only view of the parameters as sent that rejects keys the request model does not define."""
+    """Read-only view of the parameters as sent that rejects keys the request model does not define.
+
+    Only ``[]`` and ``get`` check the key against the model's aliases. ``in``, iteration, ``.items()``, ``keys()``,
+    ``values()`` and copies such as ``dict(view)`` read the sent parameters directly and are not alias-checked. Use
+    ``sent`` for a deliberate opt-out.
+    """
 
     def __init__(self, action: str, model: type[BaseModel], parameters: Mapping[str, Any]) -> None:
         self._action = action
@@ -394,6 +406,14 @@ class _RequestView(Mapping[str, Any]):
             )
         return self._parameters[key]
 
+    def sent(self, key: str, default: Any = None) -> Any:
+        """Returns the value if the key was sent, else the default, without the alias check.
+
+        For handlers that serve several models (like ``labware.add*``), where a key may be defined by only some of
+        them. Every use is a deliberate opt-out of the strict check.
+        """
+        return self._parameters.get(key, default)
+
     def __contains__(self, key: object) -> bool:
         return key in self._parameters
 
@@ -402,6 +422,13 @@ class _RequestView(Mapping[str, Any]):
 
     def __len__(self) -> int:
         return len(self._parameters)
+
+
+def sent_value(parameters: Mapping[str, Any], key: str, default: Any = None) -> Any:
+    """Reads a key without the alias check from either a strict view or the plain dict untyped actions get."""
+    if isinstance(parameters, _RequestView):
+        return parameters.sent(key, default)
+    return parameters.get(key, default)
 
 
 def prepare_request(action: str, parameters: Mapping[str, Any] | None, *, strict: bool) -> Mapping[str, Any]:

@@ -21,6 +21,7 @@ from venus_run_planner._offline_simulation._requests import (
     OfflineFidelityWarning,
     OfflineRequestError,
     prepare_request,
+    sent_value,
 )
 from venus_run_planner.offline import OfflineVenus
 
@@ -129,6 +130,26 @@ def test_view_raises_when_a_handler_reads_a_key_the_model_does_not_define() -> N
         view["labwareName"]
     with pytest.raises(OfflineRequestError, match="labwareName"):
         view.get("labwareName")
+
+
+def test_view_sent_reads_undefined_keys_without_raising() -> None:
+    view = prepare_request("tipPool.getTipCounter", VALID_TIP_POOL, strict=True)
+    assert sent_value(view, "tipPool") == "Tips"
+    assert sent_value(view, "labwareName") is None
+    assert sent_value(view, "labwareName", "x") == "x"
+    assert sent_value({"a": 1}, "a") == 1
+
+
+def test_labware_add_view_still_rejects_an_undefined_key_on_the_strict_path() -> None:
+    view = prepare_request("labware.addTipSupport", {"carrier": "C", "site": "1"}, strict=True)
+    with pytest.raises(OfflineRequestError, match="labwareName"):
+        view["labwareName"]
+    assert sent_value(view, "labwareName") is None
+
+
+def test_scan_positions_with_a_non_ascii_digit_fails_validation() -> None:
+    with pytest.raises(OfflineRequestError, match="loadCarrierById"):
+        prepare_request("autoload.loadCarrierById", {"carrierId": "C", "scanPositions": "²"}, strict=True)
 
 
 def test_untyped_actions_get_the_plain_dict_and_none_becomes_empty() -> None:

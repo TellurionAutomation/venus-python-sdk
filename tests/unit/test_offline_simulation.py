@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -13,7 +16,11 @@ from venus_run_planner.offline import OfflineRequestError
 
 
 def test_every_client_action_has_an_explicit_simulator_handler(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("venus_run_planner.offline.prepare_request", lambda action, parameters, *, strict: {})
+    # Empty parameters would fail request validation before the handler lookup this test is about.
+    def skip_validation(action: str, parameters: Mapping[str, Any] | None, *, strict: bool) -> Mapping[str, Any]:
+        return {}
+
+    monkeypatch.setattr("venus_run_planner.offline.prepare_request", skip_validation)
     offline = OfflineVenus(strict=True)
     unhandled = []
     for action in sorted(client_command_actions()):
