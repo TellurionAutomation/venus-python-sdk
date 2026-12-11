@@ -55,12 +55,20 @@ while (($#)); do
       ;;
     --reviewed) reviewed=1 ;;
     *)
-      # A bare existing folder means the folder, as brief.py reads it.
-      if [[ "$1" != */ && "$1" != *[*?[]* && -d "$1" ]]; then
-        allowed+=("$1/")
-      else
-        allowed+=("$1")
+      # zsh doesn't word-split an unquoted $VAR, so several paths can arrive
+      # as one argument. Split one that names nothing and holds whitespace.
+      parts=("$1")
+      if [[ "$1" == *[[:space:]]* && ! -e "$1" ]]; then
+        read -r -d '' -a parts <<<"$1"
       fi
+      for part in "${parts[@]}"; do
+        # A bare existing folder means the folder, as brief.py reads it.
+        if [[ "$part" != */ && "$part" != *[*?[]* && -d "$part" ]]; then
+          allowed+=("$part/")
+        else
+          allowed+=("$part")
+        fi
+      done
       ;;
   esac
   shift

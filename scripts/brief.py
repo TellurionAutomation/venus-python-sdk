@@ -153,7 +153,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         root = changes.repo_root()
-        globs = [as_dir(path.removeprefix("./"), root) for path in args.files]
+        globs = [
+            as_dir(path.removeprefix("./"), root)
+            for path in changes.split_joined(args.files)
+        ]
         print("\n".join(brief(root, globs)))
     except changes.GitError as error:
         print(f"ERROR {error}", file=sys.stderr)

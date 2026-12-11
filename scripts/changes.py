@@ -65,6 +65,28 @@ class Hunk:
     added: list[str] = dataclasses.field(default_factory=list)
 
 
+def split_joined(paths: list[str]) -> list[str]:
+    """Splits arguments that hold several paths joined by whitespace.
+
+    zsh doesn't word-split an unquoted $VAR, so `review.py queue add $FILES`
+    passes every path as one argument. An argument that names no existing file
+    and contains whitespace is split; anything else is kept as given.
+
+    Args:
+        paths: The path arguments as received.
+
+    Returns:
+        One path per item.
+    """
+    out = []
+    for path in paths:
+        if any(c.isspace() for c in path) and not pathlib.Path(path).exists():
+            out += path.split()
+        else:
+            out.append(path)
+    return out
+
+
 def git(*args: str, check: bool = True) -> str:
     """Runs git and returns its stdout.
 

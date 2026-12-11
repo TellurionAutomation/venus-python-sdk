@@ -50,6 +50,7 @@ Pick the cheapest specialist that fits the task. If work comes back sloppy, firs
 - "I just wrote this, so the brief would be as long as the fix" is not a reason to keep work. Point the specialist at the files and the reviewer's findings; it can read the code.
 - Don't delegate tiny diffs one at a time. Batch small chores into a single chore-dev handoff.
 - Keep tightly coupled changes together. If two pieces of work depend on each other's decisions, give them all to one specialist in one handoff instead of splitting them.
+- Separate finding out from building. If you can't write the brief's expected behavior until someone learns how the code or system actually behaves (which actions exist, what a call returns, what a run records), send that first as an Explore task that returns a short report, then brief the writer from it. A writer that has to investigate first spends its turn limit reading. If a writer runs out of turns, split what's left before sending it again; never resend the same brief.
 
 ## Delegating
 - Never start an agent that writes or edits files while the session is in plan mode. It can't make changes, and the handoff is wasted. Finish planning, wait until plan mode is off, then delegate.

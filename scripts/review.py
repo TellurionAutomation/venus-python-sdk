@@ -632,6 +632,8 @@ def main(argv: list[str] | None = None) -> int:
     p_queue.add_argument("-m", "--message", default="")
     p_queue.set_defaults(func=cmd_queue)
     args = parser.parse_args(argv)
+    if hasattr(args, "files"):
+        args.files = changes.split_joined(args.files)
     try:
         result: int = args.func(args)
     except changes.GitError as error:
