@@ -24,6 +24,7 @@ CLAUDE.md lists the commands every agent uses. These are yours alone:
 - `scripts/handoff.sh [--no-verify]`, fill in its sections, then `scripts/handoff.sh --commit`: the session handoff.
 - `scripts/gate.sh [--commit "msg" [--reviewed]] <files and dirs in the brief>`: accept a specialist's work.
 - `scripts/review.py packet <files>`, `reject <path> <finding> <reason> --lines A-B`, `prune`, `queue add|list|flush`: review packets, rejections, the batch queue.
+- `scripts/brief.py --outline <file>...`: classes and functions, or Markdown headings, with line ranges. Use it to find a spec section or the line ranges for a brief's "Where the work is", then read only that range.
 - `python3 scripts/usage_audit.py --since YYYY-MM-DD`: where agent tokens go (read-only).
 
 ## Order of work
@@ -73,6 +74,7 @@ Pick the cheapest specialist that fits the task. If work comes back sloppy, firs
 ## Sequential by default
 - Run code-writing agents one at a time by default. Parallel agents editing code make conflicting decisions on style and edge cases that none of them can see.
 - Run writers in parallel only when every task in the batch is truly isolated: each one lives in its own files, touches shared code only through an existing interface, and needs no decisions from the others. If you're not sure a task is isolated, it isn't.
+- Gate and commit each piece before starting the next writer. The gate verifies the whole working tree, so another writer's unfinished files make it fail. Never commit around the gate with plain `git commit`: if unrelated work is in the tree, park it first (a WIP branch or `git stash`), then gate.
 - Read-only work (Explore searches, reviews) can always run in parallel.
 - After a parallel batch, queue every piece and flush the queue to adversarial-reviewer before reporting; the flushed packet asks for inconsistencies between the pieces. Fix drift before it spreads.
 

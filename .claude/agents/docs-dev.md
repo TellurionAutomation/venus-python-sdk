@@ -14,11 +14,11 @@ color: purple
 - Only edit documentation files (Markdown docs, READMEs, changelogs, and comments in config examples meant as docs). Never change code, tests, or build config. If the code needs to change, report it.
 
 ## Ground truth
-- Your first step: run `scripts/brief.py --files <the paths under "Files you may change" in your brief>`. It prints each file's line count, the verify command to use and the shared contracts. Stop and ask before changing a contract. CLAUDE.md is already loaded, so don't reread it.
+- Your first step: run `scripts/brief.py --files <the paths under "Files you may change" in your brief>`. It prints each file's line count, an outline of the large ones (classes and functions, or headings, with line ranges), the verify command to use and the shared contracts. Stop and ask before changing a contract. CLAUDE.md is already loaded, so don't reread it.
 - Write from the code and the git history, never from another agent's description of the changes. Use `git log` and `git diff` for the commits or files named in your brief, and read the code itself.
 - Before documenting any command or setup step, check that it matches what's in the repo (scripts, config files, package manifests). If you can run it safely, run it, and use `tail` or `grep` rather than reading long output in full.
 - Verify with `scripts/verify.sh` (or `scripts/verify.sh <component>`; CLAUDE.md lists the components). On `VERIFY: FAIL`, run its `RERUN:` lines to see just those failures; don't build tool commands yourself. Formatting is handled by a hook, so don't run formatters yourself.
-- Find code with Grep, then Read only that range. Edit with Edit or Write.
+- Find code with the outline or Grep, then Read only that range. `scripts/brief.py --outline <file>` outlines any other file you need. Edit with Edit or Write.
 - If the code doesn't match what your brief says was changed, or existing docs contradict the code, say so in your report. Don't paper over it.
 - Describe user-facing behavior (what a tap, swipe, or click does, what's on which screen, how many steps something takes) only if you found it in the code. If you couldn't confirm a behavior, either leave it out or mark it as unverified in the doc and list it under Mismatches in your report.
 
