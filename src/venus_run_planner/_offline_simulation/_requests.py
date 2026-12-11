@@ -1,4 +1,4 @@
-"""Public request-model contracts used by offline simulation."""
+"""Request-model contracts used by offline simulation."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from hamilton_venus.models import (
     Add1mLCoreGripParameters,
+    Add5mLCoreGripParameters,
     AddQCGParameters,
     ArmIdParameters,
     AspirateParameters,
@@ -30,6 +31,7 @@ from hamilton_venus.models import (
     FirmwareCommandParameters,
     GetLiquidClassParameters,
     GetTransportToolParameters,
+    InstrumentConnectParameters,
     IswapGetLabwareParameters,
     IswapMoveLabwareParameters,
     IswapMoveToWasteParameters,
@@ -106,7 +108,10 @@ from hamilton_venus.models import (
 )
 
 # Channel actions sent through ``_slot_align`` (marked below) keep only model aliases as keys: it copies the
-# dumped payload and replaces per-channel list values in place, never adding or removing keys.
+# dumped payload and replaces per-channel list values in place, never adding or removing keys. List values are
+# padded and reindexed to ``max(channels)``, so validation runs on the post-alignment payload.
+CHANNEL_ACTION_PREFIXES: Final = ("channels.1mL", "channels.5mL", "channels.MagPip")
+
 _ACTION_REQUEST_MODELS: Final[dict[str, type[BaseModel]]] = {
     "autoload.isTrackOccupied": TrackIdParameters,
     "autoload.loadCarrierById": AutoloadLoadCarrierByIdParameters,
@@ -144,6 +149,7 @@ _ACTION_REQUEST_MODELS: Final[dict[str, type[BaseModel]]] = {
     "deck.saveDeck": DeckSaveParameters,
     "firmware.command": FirmwareCommandParameters,
     "labware.add1mLCoreGrip": Add1mLCoreGripParameters,
+    "labware.add5mLCoreGrip": Add5mLCoreGripParameters,
     "labware.addCarrier": LayoutAddCarrierParameters,
     "labware.addCarrierToSite": LayoutAddCarrierToSiteParameters,
     "labware.addLabwareDefinition": LabwareDefinitionParameters,
@@ -198,6 +204,7 @@ _ACTION_REQUEST_MODELS: Final[dict[str, type[BaseModel]]] = {
     "pipArm.moveTo": PipArmMoveToParameters,
     "pipArm.parkLeft": ArmIdParameters,
     "pipArm.parkRight": ArmIdParameters,
+    "status.connect": InstrumentConnectParameters,
     "status.getAvailableCarrierSites": LayoutCarrierParameters,
     "status.getLabwareCoordinates": LabwareCoordinatesParameters,
     "status.getLabwareLocation": LabwareParamsFromIdParameters,
@@ -289,7 +296,6 @@ _UNTYPED_REQUESTS: Final[dict[str, str]] = {
     "frontCover.isLocked": "no parameters",
     "frontCover.lock": "no parameters",
     "frontCover.unlock": "no parameters",
-    "labware.add5mLCoreGrip": "no parameters",
     "labware.addChannelLiquidWaste": "no parameters",
     "labware.getLabwareTypes": "no parameters",
     "liquidClass.getLiquidDevices": "no parameters",
@@ -306,7 +312,6 @@ _UNTYPED_REQUESTS: Final[dict[str, str]] = {
     "mph96.getStatus": "no parameters",
     "mph96.parkBack": "no parameters",
     "mph96.parkFront": "no parameters",
-    "status.connect": "dict literal, no SDK model",
     "status.getAddedCarriers": "no parameters",
     "status.getAddedPlates": "no parameters",
     "status.getAddedReservoirs": "no parameters",

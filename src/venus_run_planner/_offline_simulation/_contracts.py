@@ -104,6 +104,7 @@ from hamilton_venus.models import (
     WXSGetWeightResponse,
     WXSTareResponse,
 )
+from venus_run_planner._offline_simulation._requests import CHANNEL_ACTION_PREFIXES
 
 _ACTION_RESPONSE_MODELS: dict[str, type[CommandResponse]] = {
     "configuration.getConfiguration": ConfigurationResponse,
@@ -237,7 +238,7 @@ _ACTION_RESPONSE_MODELS: dict[str, type[CommandResponse]] = {
     "WXS.terminateBalance": MessageResponse,
 }
 
-for _prefix in ("channels.1mL", "channels.5mL", "channels.MagPip"):
+for _prefix in CHANNEL_ACTION_PREFIXES:
     _ACTION_RESPONSE_MODELS.update(
         {
             f"{_prefix}.aspirate": ChannelAspirationResponse,
@@ -249,6 +250,7 @@ for _prefix in ("channels.1mL", "channels.5mL", "channels.MagPip"):
     )
 
 _UNMODELED_RESPONSES: Final[dict[str, str]] = {
+    "deck.setSavedDeck": "reply is not parsed; flagged because its sender also parses deck.getSavedDeck",
     "labware.addSplitWellSite": "response model not yet modelled offline (A2 follow-up)",
     "mph384.aspirate": "response model not yet modelled offline (A2 follow-up)",
     "mph96.aspirate": "response model not yet modelled offline (A2 follow-up)",
