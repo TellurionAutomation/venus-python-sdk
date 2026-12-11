@@ -68,5 +68,9 @@
         ]
       }
     ]
+  },
+  "worktree": {
+    "bgIsolation": "none",
+    "baseRef": "head"
   }
 }
