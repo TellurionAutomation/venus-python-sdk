@@ -59,7 +59,11 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
         if action == "frontCover.unlock":
             self.front_cover_locked = False
             return {}
-        if action.startswith("maintenance."):
+        if action in {
+            "maintenance.getDailyMaintenanceData",
+            "maintenance.getVerificationData",
+            "maintenance.getWeeklyMaintenanceData",
+        }:
             return {
                 "status": "Not Required",
                 "expirationDate": "2099-01-01T00:00:00Z",

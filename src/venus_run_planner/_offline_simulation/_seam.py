@@ -115,7 +115,10 @@ def _wait_for_response(offline: OfflineVenus) -> object:
 
     async def wait(dispatcher: Any, action_name: str, message_id: str) -> CommandResponse | None:
         del action_name
-        response: CommandResponse | None = dispatcher._pending_responses.pop(message_id, None)
+        try:
+            response: CommandResponse = dispatcher._pending_responses.pop(message_id)
+        except KeyError:
+            raise OfflineSeamError(f"no offline response is pending for message id {message_id!r}") from None
         return response
 
     return wait

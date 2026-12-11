@@ -65,7 +65,7 @@ class TeachingSimulationMixin(SimulationSupportMixin):
                     "entranceZ": self.teaching_z,
                 },
             }
-        return {}
+        return None
 
     def _teaching_dimensions(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = str(parameters.get("labwareName", ""))

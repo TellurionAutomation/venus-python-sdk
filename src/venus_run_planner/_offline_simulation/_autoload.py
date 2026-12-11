@@ -17,9 +17,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
         parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("autoload.")
-        if operation == "moveTo":
-            return {}
-        if operation in {"parkLeft", "parkRight"}:
+        if operation in {"moveTo", "parkLeft", "parkRight"}:
             return {}
         if operation.startswith("loadCarrier"):
             return self._autoload_load(parameters)
@@ -41,7 +39,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
                     if state.kind in {"carrier", "tube_carrier"}
                 ]
             }
-        return {}
+        return None
 
     def _autoload_load(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = self._carrier_for_autoload(parameters)

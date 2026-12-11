@@ -11,6 +11,7 @@ from typing import Any
 
 from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
+from venus_run_planner._offline_simulation._ack_only import ACK_ONLY_ACTIONS
 from venus_run_planner._offline_simulation._autoload import AutoloadSimulationMixin
 from venus_run_planner._offline_simulation._channels import ChannelSimulationMixin
 from venus_run_planner._offline_simulation._common import (
@@ -340,6 +341,10 @@ class OfflineVenus(
             if self._strict:
                 raise NotImplementedError(f"OfflineVenus has no state model for action {action!r}")
             return {}
+        if self._strict and not result and action not in ACK_ONLY_ACTIONS:
+            raise NotImplementedError(
+                f"OfflineVenus returns no data for action {action!r}; list it in ACK_ONLY_ACTIONS"
+            )
         return result
 
 

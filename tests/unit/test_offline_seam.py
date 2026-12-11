@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ast
+import asyncio
 import contextlib
 import functools
+import inspect
 import logging
 import os
 import types
@@ -496,6 +499,16 @@ def test_offline_stop_removes_the_trace_handler_and_cleans_method_files(tmp_path
     assert not leftover.exists()
 
 
+async def _unused_request(*args: Any, **kwargs: Any) -> Any:
+    raise AssertionError("the dispatcher must not send a request")
+
+
+def test_wait_for_response_raises_for_an_unknown_message_id() -> None:
+    with OfflineVenus(), pytest.raises(OfflineSeamError, match="no-such-id"):
+        dispatcher = _RunMessageCommandDispatcher(request=_unused_request)
+        asyncio.run(dispatcher._wait_for_response("x", "no-such-id"))
+
+
 def test_start_with_a_deck_name_loads_the_deck() -> None:
     with OfflineVenus() as offline, StarClient(auto_connect=False, deck_name="MyDeck"):
         pass
@@ -531,3 +544,43 @@ def test_run_log_dir_gets_a_log_linked_to_a_synthetic_run_guid_without_console_c
     assert logs
     assert any("offline-run" in path.read_text(encoding="utf-8") for path in logs)
     assert {name: os.environ.get(name) for name in RUN_LOG_VARIABLES} == before
+
+
+def _real_start_commands() -> list[tuple[str, str, dict[str, Any]]]:
+    """Return the (category, action, parameters) of each send_command in the real start, with deck_name="MyDeck"."""
+    source = Path(inspect.getsourcefile(_AsyncInstrumentClient.start) or "").read_text(encoding="utf-8")
+    start = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "start"
+    )
+    calls = sorted(
+        (
+            node
+            for node in ast.walk(start)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "send_command"
+        ),
+        key=lambda node: node.lineno,
+    )
+    commands = []
+    for call in calls:
+        arguments = {
+            keyword.arg: eval(ast.unparse(keyword.value), {"deck_name": "MyDeck"})
+            for keyword in call.keywords
+        }
+        commands.append((arguments["category"], arguments["action_name"], arguments["parameters"]))
+    return commands
+
+
+def test_offline_start_sends_the_commands_the_real_start_sends() -> None:
+    with OfflineVenus() as offline, StarClient(auto_connect=True, deck_name="MyDeck"):
+        pass
+
+    sent = [
+        (command["category"], command["action"], command["parameters"])
+        for command in offline.commands
+        if command["action"] in {"deck.loadDeck", "status.connect"}
+    ]
+    expected = _real_start_commands()
+    assert [action for _, action, _ in expected] == ["deck.loadDeck", "status.connect"]
+    assert sent == expected
