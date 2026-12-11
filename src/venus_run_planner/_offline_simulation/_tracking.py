@@ -14,7 +14,7 @@ class TrackingSimulationMixin(SimulationSupportMixin):
     def _simulate_tracking(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("tracking.")
         if operation == "setBarcodes":
@@ -27,7 +27,7 @@ class TrackingSimulationMixin(SimulationSupportMixin):
             return self._get_labware_details(parameters)
         return None
 
-    def _set_barcodes(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _set_barcodes(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_count = 0
         well_count = 0
         for entry in parameters.get("labware", []):
@@ -45,7 +45,7 @@ class TrackingSimulationMixin(SimulationSupportMixin):
             "totalWellBarcodesSet": well_count,
         }
 
-    def _set_tracked_volumes(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _set_tracked_volumes(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         for entry in parameters.get("labware", []):
             labware_id = str(entry.get("labwareId", ""))
             whole_volume = entry.get("volume")
@@ -60,7 +60,7 @@ class TrackingSimulationMixin(SimulationSupportMixin):
                 )
         return {}
 
-    def _get_barcode_locations(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_barcode_locations(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         requested = [str(barcode) for barcode in parameters.get("barcodes", [])]
         by_barcode = {
             barcode: (labware, well)
@@ -83,7 +83,7 @@ class TrackingSimulationMixin(SimulationSupportMixin):
             "totalBarcodesFound": len(found),
         }
 
-    def _get_labware_details(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_labware_details(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         details = []
         for query in parameters.get("labware", []):
             labware_id = str(query.get("labwareId", ""))

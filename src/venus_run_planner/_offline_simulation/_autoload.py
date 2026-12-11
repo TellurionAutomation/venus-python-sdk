@@ -14,7 +14,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
     def _simulate_autoload(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("autoload.")
         if operation == "moveTo":
@@ -43,7 +43,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
             }
         return {}
 
-    def _autoload_load(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _autoload_load(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = self._carrier_for_autoload(parameters)
         track = self._track_for_carrier(carrier)
         self.autoload_tracks[track] = carrier
@@ -54,13 +54,13 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
             "barcodeReturns": self._autoload_barcode_returns(parameters, carrier),
         }
 
-    def _autoload_unload(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _autoload_unload(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = self._carrier_for_autoload(parameters)
         track = self._track_for_carrier(carrier)
         self.autoload_tracks.pop(track, None)
         return {}
 
-    def _carrier_for_autoload(self, parameters: dict[str, Any]) -> str:
+    def _carrier_for_autoload(self, parameters: Mapping[str, Any]) -> str:
         carrier = parameters.get("carrierId")
         if isinstance(carrier, str):
             return carrier
@@ -78,7 +78,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
 
     def _autoload_barcode_returns(
         self,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         carrier: str,
     ) -> list[dict[str, str]]:
         state = self.labware.get(carrier.casefold())

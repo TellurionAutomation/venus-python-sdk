@@ -34,6 +34,11 @@ from venus_run_planner._offline_simulation._instrument import InstrumentSimulati
 from venus_run_planner._offline_simulation._liquid import LiquidSimulationMixin
 from venus_run_planner._offline_simulation._mph96 import MPH96SimulationMixin
 from venus_run_planner._offline_simulation._mph384 import MPH384SimulationMixin
+from venus_run_planner._offline_simulation._requests import (
+    OfflineFidelityWarning,
+    OfflineRequestError,
+    prepare_request,
+)
 from venus_run_planner._offline_simulation._seam import OfflineSeam
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
@@ -268,7 +273,7 @@ class OfflineVenus(
 
     def _simulate(self, command: RecordedCommand) -> Mapping[str, Any]:
         action = command["action"] or ""
-        parameters = command["parameters"]
+        parameters = prepare_request(action, command["parameters"], strict=self._strict)
         result: Mapping[str, Any] | None
         if action.startswith("mph96."):
             result = self._simulate_mph96(action.removeprefix("mph96."), parameters)
@@ -340,8 +345,10 @@ class OfflineVenus(
 
 __all__ = [
     "OfflineChannelState",
+    "OfflineFidelityWarning",
     "OfflineMPH96State",
     "OfflineMPH384State",
+    "OfflineRequestError",
     "OfflineTransportState",
     "OfflineVenus",
 ]

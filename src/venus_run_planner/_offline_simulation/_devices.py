@@ -18,7 +18,7 @@ class DeviceSimulationMixin(SimulationSupportMixin):
     def _simulate_device(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         if action.startswith("HHS."):
             return self._simulate_hhs(action.removeprefix("HHS."), parameters)
@@ -29,7 +29,7 @@ class DeviceSimulationMixin(SimulationSupportMixin):
     def _simulate_hhs(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         if operation in {"createStarDevice", "createUsbDevice"}:
             device_id = max(self.hhs_devices, default=0) + 1
@@ -106,7 +106,7 @@ class DeviceSimulationMixin(SimulationSupportMixin):
     def _simulate_wxs(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         if operation == "initializeBalance":
             self.wxs.connected = True
@@ -150,7 +150,7 @@ class DeviceSimulationMixin(SimulationSupportMixin):
 
     def _selected_hhs_devices(
         self,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> list[OfflineHHSState]:
         device_id = parameters.get("deviceId")
         if device_id is None:

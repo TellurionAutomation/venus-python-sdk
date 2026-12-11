@@ -96,7 +96,7 @@ class LiquidSimulationMixin(SimulationSupportMixin):
     def _simulate_liquid(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("liquidClass.")
         if operation == "getTipTypes":
@@ -182,7 +182,7 @@ class LiquidSimulationMixin(SimulationSupportMixin):
         return None
 
     @staticmethod
-    def _liquid_class_names(parameters: dict[str, Any]) -> list[str]:
+    def _liquid_class_names(parameters: Mapping[str, Any]) -> list[str]:
         device = int(parameters.get("device", -1))
         mode = int(parameters.get("dispenseMode", -1))
         if device == 5 and mode == 6:

@@ -22,7 +22,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         self,
         prefix: str,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         handler = {
             "tipPickup": self._tip_pickup,
@@ -37,7 +37,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         }.get(operation)
         return handler(prefix, parameters) if handler is not None else None
 
-    def _tip_pickup(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _tip_pickup(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         loaded = [channel for channel in channels if self.channels[prefix][channel].tip_loaded]
         if loaded:
@@ -73,7 +73,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         remaining = self.tip_pool_counts.get(tip_pool_name) if tip_pool_name is not None else None
         return {} if remaining is None else {"remainingTips": remaining}
 
-    def _tip_eject(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _tip_eject(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         eject_mode = parameters.get("ejectMode", "waste")
         tip_pool = parameters.get("tipPool")
@@ -98,7 +98,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             state.pickup_position = None
         return {}
 
-    def _aspirate(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _aspirate(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         positions = self._positions_for_channels(parameters, len(channels))
         volumes = [
@@ -165,7 +165,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             )
         return {"channels": result}
 
-    def _dispense(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _dispense(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         positions = self._positions_for_channels(parameters, len(channels))
         volumes = [
@@ -201,7 +201,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             state.tip_volume_ul = remaining_tip_volume
         return {"channels": result}
 
-    def _get_status(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_status(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         return {
             "channelStatus": [
@@ -216,7 +216,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             ]
         }
 
-    def _tip_check(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _tip_check(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         return {
             "activeChannels": [
@@ -230,7 +230,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             ]
         }
 
-    def _move_axis(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _move_axis(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         selected = self._selected_channels(prefix, parameters)
         statuses: list[dict[str, Any]] = []
         for channel in selected:
@@ -248,7 +248,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             statuses.append({"channel": channel, "x": state.x, "y": state.y, "z": state.z})
         return {"channelStatus": statuses}
 
-    def _detect_liquid_level(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _detect_liquid_level(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         positions = self._positions_for_channels(parameters, len(channels))
         result = []
@@ -269,7 +269,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             )
         return {"channels": result}
 
-    def _dispense_on_the_fly(self, prefix: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _dispense_on_the_fly(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
         raw_volumes = parameters.get("volumes", 0.0)
         volumes = (
@@ -325,7 +325,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             self.well_volumes[position] = self.well_volumes.get(position, 0.0) + volume
         return {}
 
-    def _selected_channels(self, prefix: str, parameters: dict[str, Any]) -> list[int]:
+    def _selected_channels(self, prefix: str, parameters: Mapping[str, Any]) -> list[int]:
         selected = parameters.get("channels")
         channels = list(range(1, self.channel_count + 1)) if selected is None else selected
         if isinstance(channels, int):
@@ -348,7 +348,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
 
     def _positions_for_channels(
         self,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         channel_count: int,
     ) -> list[tuple[str, str]]:
         raw_positions = parameters.get("positions") or []

@@ -9,9 +9,11 @@ from hamilton_venus import StarClient, VantageClient, VenusCommandFailedError
 from hamilton_venus.models import Axis, CoordinateMode, MPH96Pattern, MphPickupMode
 from tests.unit._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
+from venus_run_planner.offline import OfflineRequestError
 
 
-def test_every_client_action_has_an_explicit_simulator_handler() -> None:
+def test_every_client_action_has_an_explicit_simulator_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("venus_run_planner.offline.prepare_request", lambda action, parameters, *, strict: {})
     offline = OfflineVenus(strict=True)
     unhandled = []
     for action in sorted(client_command_actions()):
@@ -632,6 +634,6 @@ def test_strict_mode_rejects_unmodeled_actions() -> None:
     with (
         OfflineVenus(strict=True) as _offline,
         StarClient(auto_connect=False) as star,
-        pytest.raises(NotImplementedError, match=r"unknown\.action"),
+        pytest.raises(OfflineRequestError, match=r"unknown\.action"),
     ):
         star.send_command("System", "unknown.action")

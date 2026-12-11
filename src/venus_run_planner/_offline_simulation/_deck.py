@@ -34,7 +34,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _simulate_deck(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         if action.startswith("deck."):
             return self._simulate_deck_persistence(action, parameters)
@@ -120,7 +120,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _simulate_deck_persistence(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("deck.")
         if operation == "getPreviousDeck":
@@ -207,24 +207,25 @@ class DeckSimulationMixin(SimulationSupportMixin):
             }
         return None
 
-    def _add_labware(self, operation: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _add_labware(self, operation: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         kind = _LABWARE_ADD_KINDS[operation]
         name = self._new_labware_name(operation, parameters)
-        rows, columns = self._grid_size(kind, str(parameters.get("labwareDefinition", "")))
+        sent = dict(parameters)
+        rows, columns = self._grid_size(kind, str(sent.get("labwareDefinition", "")))
         state = OfflineLabwareState(
             name=name,
             definition=self._synthetic_definition(name, kind, rows, columns),
             kind=kind,
             rows=rows,
             columns=columns,
-            carrier=str(parameters.get("carrier", "")),
-            site=str(parameters.get("site", "")),
+            carrier=str(sent.get("carrier", "")),
+            site=str(sent.get("site", "")),
         )
         self.labware[name.casefold()] = state
 
         if kind == "tip_rack":
-            tip_pool = str(parameters.get("tipPool") or f"{name}_tips")
-            tip_type = self._tip_type_for_definition(str(parameters.get("labwareDefinition", "")))
+            tip_pool = str(sent.get("tipPool") or f"{name}_tips")
+            tip_type = self._tip_type_for_definition(str(sent.get("labwareDefinition", "")))
             state.tip_pool = tip_pool
             state.tip_type = tip_type
             total = rows * columns
@@ -243,12 +244,12 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 "lidName": str(parameters.get("lidDefinition", "Nunc_Lid")).lower(),
             }
         if kind in {"carrier", "tube_carrier"}:
-            left_track = parameters.get("leftTrack")
+            left_track = sent.get("leftTrack")
             if left_track is not None:
                 self.labware_locations[name] = (f"track-{left_track}", "")
         return {"labwareName": name}
 
-    def _add_ntr(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _add_ntr(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         count = int(parameters.get("stack", 1))
         base = self._new_labware_name("addNTR", parameters)
         rows, columns = self._grid_size(
@@ -284,7 +285,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             "tipType": tip_type,
         }
 
-    def _add_tubes_to_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _add_tubes_to_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         return {
             "positions": [
                 {
@@ -297,7 +298,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             ]
         }
 
-    def _remove_labware(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _remove_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareName", ""))
         state = self.labware.pop(name.casefold(), None)
         removed = [] if state is None else [state.name]
@@ -308,7 +309,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             self.well_volumes.pop(key)
         return {"labwareRemoved": removed}
 
-    def _move_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _move_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareName", ""))
         state = self._find_labware(name)
         if state is not None:
@@ -318,7 +319,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _transport_tool_layout(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any]:
         if operation == "removeTransportTool":
             self.layout_transport_tools.pop(int(parameters.get("toolId", 0)), None)
@@ -337,9 +338,9 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _simulate_tip_pool(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
-        tip_pool = str(parameters.get("tipPool", ""))
+        tip_pool = str(parameters["tipPool"]) if "tipPool" in parameters else ""
         if operation in {"initializeTipCounter", "resetTipCounter"}:
             if tip_pool in self.tip_pool_capacities:
                 self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
@@ -433,8 +434,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 break
         return racks
 
-    def _get_labware_params(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareId", ""))
+    def _get_labware_params(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+        name = str(parameters.get("labwareName", ""))
         state = self._find_labware(name)
         if state is None:
             state = OfflineLabwareState(
@@ -446,7 +447,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             )
         return {"labwareName": state.name, "definition": state.definition}
 
-    def _get_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(
             parameters.get("labwareDefinition")
             or parameters.get("labwareName")
@@ -471,7 +472,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             }
         }
 
-    def _add_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _add_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareDefinition", ""))
         definition = self._validate_definition(parameters.get("definition"))
         key = name.casefold()
@@ -485,7 +486,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         self.labware_definitions[key] = (copy.deepcopy(definition), True)
         return {}
 
-    def _update_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _update_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareDefinition", ""))
         definition = self._validate_definition(parameters.get("definition"))
         entry = self.labware_definitions.get(name.casefold())
@@ -502,7 +503,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         self.labware_definitions[name.casefold()] = (copy.deepcopy(definition), True)
         return {}
 
-    def _delete_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _delete_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareDefinition", ""))
         entry = self.labware_definitions.pop(name.casefold(), None)
         if entry is not None and not entry[1]:
@@ -537,7 +538,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         names = [state.name for state in self.labware.values() if state.kind in kinds]
         return {count_key: len(names), list_key: names}
 
-    def _get_labware_location(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_labware_location(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareName", ""))
         state = self._find_labware(name)
         return {
@@ -545,7 +546,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             "site": state.site if state is not None else "",
         }
 
-    def _get_labware_on_carrier(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_labware_on_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = str(parameters.get("carrier", ""))
         site = parameters.get("site")
         return {
@@ -556,7 +557,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             ]
         }
 
-    def _get_labware_coordinates(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_labware_coordinates(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = str(parameters.get("labwareName", ""))
         well = parameters.get("well")
         state = self._find_labware(labware_name)
@@ -606,7 +607,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _carrier_sites(
         self,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         *,
         available: bool,
     ) -> Mapping[str, Any]:
@@ -635,13 +636,13 @@ class DeckSimulationMixin(SimulationSupportMixin):
             ]
         }
 
-    def _labware_positions(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _labware_positions(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(parameters.get("labwareName", ""))
         state = self._find_labware(name)
         positions = list(state.wells) if state is not None else []
         return {name.lower(): {"count": len(positions), "positions": positions}}
 
-    def _top_labware(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _top_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = str(parameters.get("carrierId", ""))
         site = str(parameters.get("site", ""))
         matches = [
@@ -654,7 +655,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         top = matches[-1]
         return {"labwareId": top.name, "type": top.kind}
 
-    def _get_transport_tool(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_transport_tool(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         candidates = list(self.layout_transport_tools.items())
         if "toolId" in parameters:
             candidates = [item for item in candidates if item[0] == int(parameters["toolId"])]
@@ -720,7 +721,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             "TaughtLocations": {},
         }
 
-    def _import_labware_definition(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _import_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(
             parameters.get("labwareDefinition")
             or parameters.get("labwareName")
@@ -745,10 +746,11 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _find_labware(self, name: str) -> OfflineLabwareState | None:
         return self.labware.get(name.casefold())
 
-    def _new_labware_name(self, operation: str, parameters: dict[str, Any]) -> str:
-        name = parameters.get("labwareName")
-        if isinstance(name, str) and name:
-            return name.lower()
+    def _new_labware_name(self, operation: str, parameters: Mapping[str, Any]) -> str:
+        # addTipSupport has no labwareName field, so read the keys that were sent rather than the model's.
+        sent = dict(parameters)
+        if sent.get("labwareName"):
+            return str(sent["labwareName"]).lower()
         self.labware_name_counter += 1
         return f"{operation.removeprefix('add').lower()}_{self.labware_name_counter}"
 

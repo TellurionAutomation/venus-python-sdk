@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
+from hamilton_venus import StarClient
 from tests.unit._offline_actions import (
     _SOURCE_ROOT,
     client_command_actions,
@@ -15,7 +18,11 @@ from venus_run_planner._offline_simulation._requests import (
     _ACTION_REQUEST_MODELS,
     _UNTYPED_REQUESTS,
     CHANNEL_ACTION_PREFIXES,
+    OfflineFidelityWarning,
+    OfflineRequestError,
+    prepare_request,
 )
+from venus_run_planner.offline import OfflineVenus
 
 
 def _sdk_channel_prefixes() -> set[str]:
@@ -75,3 +82,76 @@ def test_t0_resp_coverage_no_action_is_both_modeled_and_exempt() -> None:
 def test_t0_resp_coverage_no_exemption_is_stale() -> None:
     stale = set(_UNMODELED_RESPONSES) - response_parsed_actions()
     assert not stale, f"stale exemptions: {sorted(stale)}"
+
+
+VALID_TIP_POOL = {"tipPool": "Tips"}
+
+
+@pytest.mark.parametrize(
+    ("action", "parameters"),
+    [
+        ("tipPool.getTipCounter", {"tipPool": 7}),
+        ("tipPool.getTipCounter", {"tipPool": "Tips", "extra": 1}),
+        ("unknown.action", {}),
+    ],
+    ids=["wrong-value-type", "extra-key", "unknown-action"],
+)
+def test_strict_mode_raises_on_a_request_that_does_not_match_its_model(
+    action: str, parameters: dict[str, object]
+) -> None:
+    with pytest.raises(OfflineRequestError, match=action):
+        prepare_request(action, parameters, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("action", "parameters"),
+    [
+        ("tipPool.getTipCounter", {"tipPool": 7}),
+        ("tipPool.getTipCounter", {"tipPool": "Tips", "extra": 1}),
+        ("unknown.action", {"anything": 1}),
+    ],
+    ids=["wrong-value-type", "extra-key", "unknown-action"],
+)
+def test_non_strict_mode_warns_and_continues_with_the_raw_parameters(
+    action: str, parameters: dict[str, object]
+) -> None:
+    with pytest.warns(OfflineFidelityWarning, match=action):
+        prepared = prepare_request(action, parameters, strict=False)
+    assert prepared == parameters
+
+
+def test_view_raises_when_a_handler_reads_a_key_the_model_does_not_define() -> None:
+    view = prepare_request("tipPool.getTipCounter", VALID_TIP_POOL, strict=False)
+    assert view["tipPool"] == "Tips"
+    assert "labwareName" not in view
+    assert list(view) == ["tipPool"]
+    with pytest.raises(OfflineRequestError, match="labwareName"):
+        view["labwareName"]
+    with pytest.raises(OfflineRequestError, match="labwareName"):
+        view.get("labwareName")
+
+
+def test_untyped_actions_get_the_plain_dict_and_none_becomes_empty() -> None:
+    assert prepare_request("WXS.tare", None, strict=True) == {}
+    parameters = {"deviceId": "HHS1"}
+    assert prepare_request("HHS.stopShaker", parameters, strict=True) is parameters
+
+
+def test_scan_positions_sent_as_the_wire_string_validate() -> None:
+    view = prepare_request("autoload.loadCarrierById", {"carrierId": "C", "scanPositions": "1,2,3"}, strict=True)
+    assert view["scanPositions"] == "1,2,3"
+
+
+def test_get_labware_params_from_id_returns_the_definition_of_the_named_labware() -> None:
+    with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        carrier = star.add_carrier(labware_definition="PlateCarrier", left_track=20, labware_id="Carrier")
+        star.add_plate(
+            labware_definition="Cos_384_Sq",
+            carrier_id=carrier.return_parameters.labware_name,
+            site="1",
+            plate_id="Plate384",
+        )
+        definition = star.labware_get_params_from_id("Plate384").return_parameters.definition
+
+    grid = definition["containerGrids"]["default"]
+    assert (grid["rows"], grid["columns"]) == (16, 24)

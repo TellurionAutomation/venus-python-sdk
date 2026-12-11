@@ -18,7 +18,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
     def _simulate_mph384(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         handler = {
             "tipPickup": self._mph384_tip_pickup,
@@ -33,7 +33,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         }.get(operation)
         return handler(parameters) if handler is not None else None
 
-    def _mph384_tip_pickup(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_tip_pickup(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         if self.mph384.tip_loaded:
             self._simulation_failure("mph384", "tipPickup", "MPH384 already has tips loaded", 7001)
         tip_pool_value = parameters.get("tipPool")
@@ -55,7 +55,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         remaining = self.tip_pool_counts.get(tip_pool) if tip_pool is not None else None
         return {} if remaining is None else {"remainingTips": remaining}
 
-    def _mph384_tip_eject(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_tip_eject(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         if not self.mph384.tip_loaded:
             self._simulation_failure("mph384", "tipEject", "MPH384 has no tips to eject", 7101)
         if (
@@ -70,7 +70,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         self.mph384.tip_pool = None
         return {}
 
-    def _mph384_aspirate(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_aspirate(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         self._require_mph384_tips("aspirate")
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph384", "aspirate", "volume")
@@ -97,7 +97,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
             },
         }
 
-    def _mph384_dispense(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_dispense(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         self._require_mph384_tips("dispense")
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph384", "dispense", "volume")
@@ -122,17 +122,17 @@ class MPH384SimulationMixin(SimulationSupportMixin):
             "detectedLiquidVolume": 0.0,
         }
 
-    def _mph384_park_back(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_park_back(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self.mph384.parked = "back"
         return {}
 
-    def _mph384_park_front(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_park_front(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self.mph384.parked = "front"
         return {}
 
-    def _mph384_move_axis(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_move_axis(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         axis = int(parameters.get("axis", 0))
         value = float(parameters.get("value", 0.0))
         relative = int(parameters.get("mode", 0)) == 1
@@ -145,12 +145,12 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         self.mph384.parked = None
         return {"x": self.mph384.x, "y": self.mph384.y, "z": self.mph384.z}
 
-    def _mph384_detect_liquid_level(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_detect_liquid_level(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self._require_mph384_tips("detectLiquidLevel")
         return {"detectedLiquidHeight": 0.0, "detectedLiquidVolume": 0.0}
 
-    def _mph384_get_status(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph384_get_status(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         return {
             "mph96Status": {

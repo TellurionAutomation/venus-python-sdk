@@ -14,7 +14,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
     def _simulate_transport(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         tool, separator, operation = action.rpartition(".")
         if not separator or tool not in self.transport_tools:
@@ -34,7 +34,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
         }.get(operation)
         return handler(tool, parameters) if handler is not None else None
 
-    def _transport_move_labware(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_move_labware(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = self._transport_labware_name(tool, parameters)
         self._require_not_held_elsewhere(tool, labware_name)
         carrier, site = self._transport_destination(tool, parameters)
@@ -45,7 +45,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
         state.parked = False
         return {"message": f"Moved {labware_name} to {carrier} [{site}]"}
 
-    def _transport_is_holding(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_is_holding(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         state = self.transport_tools[tool]
         origin = state.origin or ("", "")
@@ -57,17 +57,17 @@ class TransportSimulationMixin(SimulationSupportMixin):
             "offsetGrip": state.offset_grip,
         }
 
-    def _transport_clear_held(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_clear_held(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self._clear_transport(tool)
         return {"message": "Transport tracking reset"}
 
-    def _transport_eject_grips(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_eject_grips(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self.transport_tools[tool].parked = False
         return {"message": "Grips successfully removed"}
 
-    def _transport_return_labware(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_return_labware(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         state = self.transport_tools[tool]
         if state.held_labware is None:
             self._simulation_failure(tool, "returnLabware", f"{tool} is not holding labware", 5001)
@@ -89,25 +89,25 @@ class TransportSimulationMixin(SimulationSupportMixin):
         self._clear_transport(tool)
         return {"message": f"Returned {labware_name} to {destination[0]} [{destination[1]}]"}
 
-    def _transport_to_waste(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_to_waste(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = self._transport_labware_name(tool, parameters)
         self._require_not_held_elsewhere(tool, labware_name)
         self.labware_locations[labware_name] = ("waste", "")
         self._clear_transport(tool)
         return {"message": f"Moved {labware_name} to waste"}
 
-    def _transport_present_and_scan(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_present_and_scan(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = self._transport_hold(tool, parameters)
         return {
             "message": f"Presented {labware_name} for scanning",
             "barcode": self.barcodes.get(labware_name, ""),
         }
 
-    def _transport_hold_labware(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_hold_labware(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = self._transport_hold(tool, parameters)
         return {"message": f"Successfully picked up {labware_name}."}
 
-    def _transport_put_labware(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_put_labware(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         state = self.transport_tools[tool]
         if state.held_labware is None:
             self._simulation_failure(tool, "putLabware", f"{tool} is not holding labware", 5101)
@@ -117,7 +117,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
         self._clear_transport(tool)
         return {"message": f"Successfully placed {labware_name} at {carrier} [{site}]."}
 
-    def _transport_park(self, tool: str, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _transport_park(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         state = self.transport_tools[tool]
         if state.held_labware is not None:
@@ -130,7 +130,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
         state.parked = True
         return {}
 
-    def _transport_hold(self, tool: str, parameters: dict[str, Any]) -> str:
+    def _transport_hold(self, tool: str, parameters: Mapping[str, Any]) -> str:
         labware_name = self._transport_labware_name(tool, parameters)
         self._require_not_held_elsewhere(tool, labware_name)
         state = self.transport_tools[tool]
@@ -142,24 +142,22 @@ class TransportSimulationMixin(SimulationSupportMixin):
                 5301,
             )
         source = self.labware_locations.get(labware_name)
-        carrier = parameters.get("carrier")
-        site = parameters.get("site")
-        if source is None and carrier is not None and site is not None:
-            source = (str(carrier), str(site))
+        if source is None and "carrier" in parameters and "site" in parameters:
+            source = (str(parameters["carrier"]), str(parameters["site"]))
             self.labware_locations[labware_name] = source
         state.held_labware = labware_name
         state.origin = source
-        state.offset_grip = float(parameters.get("offsetGrip", 0.0))
+        state.offset_grip = float(parameters["offsetGrip"] or 0.0) if "offsetGrip" in parameters else 0.0
         state.parked = False
         return labware_name
 
-    def _transport_labware_name(self, tool: str, parameters: dict[str, Any]) -> str:
+    def _transport_labware_name(self, tool: str, parameters: Mapping[str, Any]) -> str:
         value = parameters.get("labwareName")
         if not isinstance(value, str) or not value:
             self._simulation_failure(tool, "transport", "labwareName is required", 5302)
         return value
 
-    def _transport_destination(self, tool: str, parameters: dict[str, Any]) -> tuple[str, str]:
+    def _transport_destination(self, tool: str, parameters: Mapping[str, Any]) -> tuple[str, str]:
         carrier = parameters.get("carrier")
         site = parameters.get("site")
         if carrier is None or site is None:

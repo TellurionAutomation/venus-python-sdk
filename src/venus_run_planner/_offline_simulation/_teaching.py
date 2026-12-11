@@ -14,7 +14,7 @@ class TeachingSimulationMixin(SimulationSupportMixin):
     def _simulate_teaching(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         operation = action.removeprefix("teaching.1mL.")
         if operation == "setTeachingChannel":
@@ -67,7 +67,7 @@ class TeachingSimulationMixin(SimulationSupportMixin):
             }
         return {}
 
-    def _teaching_dimensions(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _teaching_dimensions(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = str(parameters.get("labwareName", ""))
         state = self.labware.get(labware_name.casefold())
         definition = state.definition if state is not None else {}

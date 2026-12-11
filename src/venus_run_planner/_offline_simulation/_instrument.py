@@ -14,7 +14,7 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
     def _simulate_instrument(
         self,
         action: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         if action == "configuration.getConfiguration":
             return self._configuration()
@@ -84,7 +84,7 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
         del parameters
         return None
 
-    def _get_tadm_mode(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _get_tadm_mode(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channel_type = int(parameters.get("channelType", 0))
         mode = self.tadm_modes.get(channel_type, self.tadm_modes[0])
         return {
@@ -97,7 +97,7 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
             ),
         }
 
-    def _set_tadm_mode(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _set_tadm_mode(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channel_type = int(parameters.get("channelType", 0))
         mode = self.tadm_modes.setdefault(
             channel_type,
@@ -120,7 +120,7 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
     def _simulate_pip_arm(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         arm_id = int(parameters.get("armId", 1))
         current = self.pip_arm_positions.setdefault(arm_id, 0.0)

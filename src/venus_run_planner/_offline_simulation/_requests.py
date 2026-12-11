@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Final
+import warnings
+from collections.abc import Iterator, Mapping
+from typing import Any, Final
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from hamilton_venus.models import (
     Add1mLCoreGripParameters,
@@ -106,6 +108,15 @@ from hamilton_venus.models import (
     TransportToWasteParameters,
     UpdateLiquidClassParameters,
 )
+
+
+class OfflineRequestError(RuntimeError):
+    """A command's parameters do not match the SDK request model the simulator expects."""
+
+
+class OfflineFidelityWarning(UserWarning):
+    """The offline simulator continued past a request it could not validate against an SDK model."""
+
 
 # Channel actions sent through ``_slot_align`` (marked below) keep only model aliases as keys: it copies the
 # dumped payload and replaces per-channel list values in place, never adding or removing keys. List values are
@@ -340,3 +351,96 @@ _UNTYPED_REQUESTS: Final[dict[str, str]] = {
     "transport.iswap.isHoldingLabware": "no parameters",
     "transport.iswap.park": "no parameters",
 }
+
+
+_SCAN_POSITIONS_ACTIONS: Final = frozenset({"autoload.loadCarrierById", "autoload.loadCarrierByTrack"})
+
+
+def _model_input(action: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Undoes the one wire serialization the request models cannot read back.
+
+    The autoload models serialize ``scanPositions`` lists to a comma-joined string, but only accept the enum
+    strings or a list when validating, so a real SDK request would fail its own model.
+    """
+    scan_positions = parameters.get("scanPositions")
+    if (
+        action in _SCAN_POSITIONS_ACTIONS
+        and isinstance(scan_positions, str)
+        and scan_positions not in {"?", "*", ""}
+        and all(part.strip().isdigit() for part in scan_positions.split(","))
+    ):
+        return {**parameters, "scanPositions": [int(part) for part in scan_positions.split(",")]}
+    return parameters
+
+
+def _aliases(model: type[BaseModel]) -> frozenset[str]:
+    return frozenset(field.alias or name for name, field in model.model_fields.items())
+
+
+class _RequestView(Mapping[str, Any]):
+    """Read-only view of the parameters as sent that rejects keys the request model does not define."""
+
+    def __init__(self, action: str, model: type[BaseModel], parameters: Mapping[str, Any]) -> None:
+        self._action = action
+        self._model = model
+        self._aliases = _aliases(model)
+        self._parameters = parameters
+
+    def __getitem__(self, key: str) -> Any:
+        if key not in self._aliases:
+            raise OfflineRequestError(
+                f"{self._action}: handler read {key!r}, which is not a field alias of {self._model.__name__} "
+                f"(aliases: {sorted(self._aliases)})"
+            )
+        return self._parameters[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._parameters
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._parameters)
+
+    def __len__(self) -> int:
+        return len(self._parameters)
+
+
+def prepare_request(action: str, parameters: Mapping[str, Any] | None, *, strict: bool) -> Mapping[str, Any]:
+    """Validates a request against its SDK model and returns what the handler may read.
+
+    Args:
+        action: The VENUS action name.
+        parameters: The parameters as sent, or None.
+        strict: Whether a mismatch raises instead of warning.
+
+    Returns:
+        A read-only view that rejects non-model keys for typed actions, otherwise the plain parameters.
+
+    Raises:
+        OfflineRequestError: In strict mode when the action is unknown or the parameters do not match.
+    """
+    raw: Mapping[str, Any] = {} if parameters is None else parameters
+    if action in _UNTYPED_REQUESTS:
+        return raw
+    model = _ACTION_REQUEST_MODELS.get(action)
+    if model is None:
+        _report(strict, f"{action}: no request model or untyped-request entry is registered for this action")
+        return raw
+
+    problems: list[str] = []
+    extras = sorted(set(raw) - _aliases(model))
+    if extras:
+        problems.append(f"keys not in the model: {extras}")
+    try:
+        model.model_validate(_model_input(action, raw))
+    except ValidationError as exc:
+        problems.append(str(exc))
+    if problems:
+        _report(strict, f"{action}: parameters rejected by {model.__name__}: {'; '.join(problems)}")
+        return raw
+    return _RequestView(action, model, raw)
+
+
+def _report(strict: bool, message: str) -> None:
+    if strict:
+        raise OfflineRequestError(message)
+    warnings.warn(message, OfflineFidelityWarning, stacklevel=4)

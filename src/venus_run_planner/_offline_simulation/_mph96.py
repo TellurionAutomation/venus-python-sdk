@@ -18,7 +18,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
     def _simulate_mph96(
         self,
         operation: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
     ) -> Mapping[str, Any] | None:
         handler = {
             "tipPickup": self._mph96_tip_pickup,
@@ -35,10 +35,10 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         }.get(operation)
         return handler(parameters) if handler is not None else None
 
-    def _mph96_tip_pickup(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_tip_pickup(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         return self._load_mph96_tips(parameters, set(MPH96_WELLS))
 
-    def _mph96_tip_pickup_partial(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_tip_pickup_partial(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         count = int(parameters.get("count", 0))
         mode = parameters.get("mode")
         if mode == "rows":
@@ -68,7 +68,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
 
     def _load_mph96_tips(
         self,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         positions: set[str],
     ) -> Mapping[str, Any]:
         if self.mph96.tip_loaded:
@@ -93,7 +93,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         remaining = self.tip_pool_counts.get(tip_pool) if tip_pool is not None else None
         return {} if remaining is None else {"remainingTips": remaining}
 
-    def _mph96_tip_eject(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_tip_eject(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
         if not positions:
             self._simulation_failure("mph96", "tipEject", "MPH96 has no tips to eject", 4101)
@@ -120,7 +120,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             self.mph96.tip_pool = None
         return {}
 
-    def _mph96_aspirate(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_aspirate(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph96", "aspirate", "volume")
@@ -159,7 +159,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             "detectedLiquidVolume": 0.0,
         }
 
-    def _mph96_dispense(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_dispense(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph96", "dispense", "volume")
@@ -184,17 +184,17 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             "detectedLiquidVolume": 0.0,
         }
 
-    def _mph96_park_back(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_park_back(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self.mph96.parked = "back"
         return {}
 
-    def _mph96_park_front(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_park_front(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         self.mph96.parked = "front"
         return {}
 
-    def _mph96_move_axis(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_move_axis(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         axis = int(parameters.get("axis", 0))
         value = float(parameters.get("value", 0.0))
         relative = int(parameters.get("mode", 0)) == 1
@@ -213,7 +213,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             "z": self.mph96.z,
         }
 
-    def _mph96_detect_liquid_level(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_detect_liquid_level(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
         self._require_mph96_tips(positions, "detectLiquidLevel")
         return {
@@ -224,7 +224,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             ),
         }
 
-    def _mph96_get_status(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_get_status(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
         return {
             "mph96Status": {
@@ -235,11 +235,11 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             }
         }
 
-    def _mph96_clear_tip_support(self, parameters: dict[str, Any]) -> Mapping[str, Any]:
+    def _mph96_clear_tip_support(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         tip_pool = str(parameters.get("tipPool", ""))
         return {"remainingTips": self.tip_pool_counts.get(tip_pool, 0)}
 
-    def _mph96_selection(self, parameters: dict[str, Any]) -> set[str]:
+    def _mph96_selection(self, parameters: Mapping[str, Any]) -> set[str]:
         selection = parameters.get("mphSelection")
         if selection is None:
             return set(self.mph96.loaded_positions)
