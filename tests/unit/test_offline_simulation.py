@@ -82,7 +82,7 @@ def test_channel_responses_match_documented_json_shapes() -> None:
         on_the_fly = star.send_command(
             "Instrument",
             "channels.1mL.dispenseOnTheFly",
-            {"channels": [1], "labwareName": "Dest", "volumes": 5.0},
+            {"channels": [1], "labwareName": "Dest", "volumes": 5.0, "labwareSurfaceDistance": 2.0},
         )
         move = star.move_axis(channels=[1], x=10.0, y=20.0, z=30.0)
         status = star.get_status()
@@ -605,7 +605,7 @@ def test_move_axis_relative_uses_simulated_status() -> None:
 
 
 def test_generic_send_command_records_positional_arguments() -> None:
-    with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+    with OfflineVenus(strict=False) as offline, StarClient(auto_connect=False) as star:
         response = star.send_command("Custom", "custom.action", {"value": 3})
 
     assert response.success

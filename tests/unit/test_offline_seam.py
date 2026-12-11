@@ -548,11 +548,18 @@ def test_run_log_dir_gets_a_log_linked_to_a_synthetic_run_guid_without_console_c
 
 def _real_start_commands() -> list[tuple[str, str, dict[str, Any]]]:
     """Return the (category, action, parameters) of each send_command in the real start, with deck_name="MyDeck"."""
-    source = Path(inspect.getsourcefile(_AsyncInstrumentClient.start) or "").read_text(encoding="utf-8")
+    source_file = inspect.getsourcefile(_AsyncInstrumentClient.start) or ""
+    source = Path(source_file).read_text(encoding="utf-8")
     start = next(
-        node
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == "start"
+        (
+            node
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "start"
+        ),
+        None,
+    )
+    assert start is not None, (
+        f"_AsyncInstrumentClient.start not found in {source_file}; update _real_start_commands if it was renamed"
     )
     calls = sorted(
         (
@@ -564,10 +571,18 @@ def _real_start_commands() -> list[tuple[str, str, dict[str, Any]]]:
     )
     commands = []
     for call in calls:
-        arguments = {
-            keyword.arg: eval(ast.unparse(keyword.value), {"deck_name": "MyDeck"})
-            for keyword in call.keywords
-        }
+        arguments = {}
+        for keyword in call.keywords:
+            expression = ast.unparse(keyword.value)
+            try:
+                arguments[keyword.arg] = eval(expression, {"deck_name": "MyDeck"})
+            except NameError as error:
+                pytest.fail(
+                    f"send_command at {source_file}:{call.lineno} uses a name the drift test can't evaluate "
+                    f"({error}) in `{expression}`; add it to the eval namespace in _real_start_commands"
+                )
+        for required in ("category", "action_name", "parameters"):
+            assert required in arguments, f"send_command at {source_file}:{call.lineno} has no `{required}` keyword"
         commands.append((arguments["category"], arguments["action_name"], arguments["parameters"]))
     return commands
 

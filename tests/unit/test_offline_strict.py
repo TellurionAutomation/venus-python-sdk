@@ -110,7 +110,7 @@ def test_t0_strict_an_unknown_family_reaches_no_dispatcher(dispatched: list[str]
 
 
 def test_t0_strict_an_unknown_operation_returns_an_empty_response_when_not_strict() -> None:
-    offline = OfflineVenus()
+    offline = OfflineVenus(strict=False)
 
     assert offline._simulate({"category": None, "action": "autoload.doesNotExist", "parameters": {}}) == {}
 

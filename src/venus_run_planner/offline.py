@@ -74,6 +74,10 @@ class OfflineVenus(
     transport. Only one ``OfflineVenus`` block can be active at a time. Calls the simulator cannot answer
     raise :class:`OfflineNotSupportedError` and are also listed in ``unsupported_calls``, because SDK code
     that catches broad exceptions can swallow the error.
+
+    Strict mode is the default: actions the simulator does not model and request parameters that do not match
+    the recorded command shape are rejected. Pass ``strict=False`` to run scripts that use actions the
+    simulator does not model yet; they are then answered leniently.
     """
 
     def __init__(
@@ -85,7 +89,7 @@ class OfflineVenus(
         labware_locations: Mapping[str, tuple[str, str]] | None = None,
         barcodes: Mapping[str, str] | None = None,
         channel_count: int = 8,
-        strict: bool = False,
+        strict: bool = True,
         run_log_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         if channel_count < 1:
