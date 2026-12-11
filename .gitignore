@@ -60,3 +60,12 @@ tools/*/appsettings.local.json
 tools/Hamilton Dialog Designer/dialogs/
 tools/Hamilton Dialog Designer/themes/
 tools/Hamilton Dialog Designer/settings.json
+
+# Agent template
+.claude/settings.local.json
+.claude/review/queue.jsonl
+.env
+.env.*
+!.env.example
+.claude/worktrees/
+.venv-mac/

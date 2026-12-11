@@ -1,0 +1,9 @@
+# Shared contracts: files whose changes always go to adversarial-reviewer.
+# One glob per line, relative to the repo root. Lines starting with # are
+# comments. A trailing slash covers a whole directory. scripts/gate.sh reads
+# this file to decide the review tier.
+#
+# Example:
+# backend/app/models.py
+# backend/app/stats/base.py
+# frontend/src/api/types.ts
