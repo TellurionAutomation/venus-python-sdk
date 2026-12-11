@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import copy
-import importlib
 import json
 import os
 from collections import defaultdict, deque
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 from hamilton_venus.exceptions import VenusCommandFailedError
-from hamilton_venus.models import CommandResponse, ConnectionState
+from hamilton_venus.models import CommandResponse
 from venus_run_planner._offline_simulation._autoload import AutoloadSimulationMixin
 from venus_run_planner._offline_simulation._channels import ChannelSimulationMixin
 from venus_run_planner._offline_simulation._common import (
@@ -29,8 +26,6 @@ from venus_run_planner._offline_simulation._common import (
     RecordedCommand,
     Reply,
     WellVolumes,
-    offline_liquid_class_library,
-    offline_liquid_class_sync,
 )
 from venus_run_planner._offline_simulation._contracts import validate_response_contract
 from venus_run_planner._offline_simulation._deck import DeckSimulationMixin
@@ -39,27 +34,10 @@ from venus_run_planner._offline_simulation._instrument import InstrumentSimulati
 from venus_run_planner._offline_simulation._liquid import LiquidSimulationMixin
 from venus_run_planner._offline_simulation._mph96 import MPH96SimulationMixin
 from venus_run_planner._offline_simulation._mph384 import MPH384SimulationMixin
+from venus_run_planner._offline_simulation._seam import OfflineSeam
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
 from venus_run_planner._offline_simulation._transport import TransportSimulationMixin
-
-_INSTRUMENT_CLIENT_TARGETS = (
-    "hamilton_venus._internal._base_instrument_client._AsyncInstrumentClient",
-    "hamilton_venus._internal._async_instrument_client._AsyncInstrumentClient",
-)
-
-
-def _resolve_instrument_client_target() -> str:
-    for target in _INSTRUMENT_CLIENT_TARGETS:
-        module_name, _, attribute_name = target.rpartition(".")
-        try:
-            module = importlib.import_module(module_name)
-        except Exception:
-            continue
-        if hasattr(module, attribute_name):
-            return target
-    expected = ", ".join(_INSTRUMENT_CLIENT_TARGETS)
-    raise RuntimeError(f"OfflineVenus could not find a compatible hamilton_venus patch target: {expected}")
 
 
 class OfflineVenus(
@@ -78,12 +56,18 @@ class OfflineVenus(
     """Replace the VENUS transport with an in-process stateful simulator.
 
     The normal :class:`~hamilton_venus.StarClient` command methods still run,
-    including model validation and position normalization. Only the connection
-    to the VENUS WebAPI is replaced.
+    including model validation and position normalization. The real instrument
+    client, command dispatcher and their pre-send checks run too; only the
+    network calls underneath them are replaced.
 
     Unknown source-well volumes and tip-pool counts are treated as unlimited so
     scripts can opt into simulation incrementally. Use *well_volumes* and
     *tip_pool_counts* when an underfill should be detected.
+
+    Construct clients inside the ``with`` block: a client built before entry has already bound the real
+    transport. Only one ``OfflineVenus`` block can be active at a time. Calls the simulator cannot answer
+    raise :class:`OfflineNotSupportedError` and are also listed in ``unsupported_calls``, because SDK code
+    that catches broad exceptions can swallow the error.
     """
 
     def __init__(
@@ -96,6 +80,7 @@ class OfflineVenus(
         barcodes: Mapping[str, str] | None = None,
         channel_count: int = 8,
         strict: bool = False,
+        run_log_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         if channel_count < 1:
             raise ValueError("channel_count must be at least 1")
@@ -159,57 +144,29 @@ class OfflineVenus(
         self.replies: dict[str, Reply] = {}
         self.replies.update(replies or {})
         self._failures: defaultdict[str, deque[InjectedFailure]] = defaultdict(deque)
-        self._patch = patch(_resolve_instrument_client_target())
-        self._env = patch.dict(os.environ, {"HAMILTON_VENUS_RUN_LOG_ENABLED": "false"})
+        self.unsupported_calls: list[str] = []
+        environment = {"HAMILTON_VENUS_RUN_LOG_ENABLED": "false"}
+        if run_log_dir is not None:
+            environment = {
+                "HAMILTON_VENUS_RUN_LOG_ENABLED": "true",
+                "HAMILTON_VENUS_RUN_LOG_DIR": os.fspath(run_log_dir),
+                "HAMILTON_VENUS_RUN_LOG_INCLUDE_COM_TRACE": "false",
+                "HAMILTON_VENUS_RUN_LOG_CONSOLE_CAPTURE": "false",
+            }
+        self._seam = OfflineSeam(self, environment)
         self._entered = False
 
     def __enter__(self) -> OfflineVenus:
         if self._entered:
             raise RuntimeError("OfflineVenus cannot be entered more than once at a time")
+        self._seam.install()
         self._entered = True
-        self._env.start()
-        cls = self._patch.start()
-        instrument = MagicMock()
-        async def start(*, auto_connect: bool, deck_name: str | None) -> None:
-            del deck_name
-            self.instrument_connected = auto_connect
-            self.terminated = False
-
-        instrument.start = AsyncMock(side_effect=start)
-        instrument.stop = AsyncMock()
-        instrument.status_is_connected = AsyncMock(side_effect=lambda: self.instrument_connected)
-        instrument.status_is_idle = AsyncMock(side_effect=lambda: not self.terminated)
-        instrument.connection_state = ConnectionState.CONNECTED
-        instrument.liquid_class_sync = offline_liquid_class_sync()
-        instrument.liquid_class_library = offline_liquid_class_library(
-            self.liquid_definitions
-        )
-
-        venus = MagicMock()
-        venus.send_command = AsyncMock(side_effect=self._send)
-        venus.get_file_asset = AsyncMock(return_value=b"")
-        venus.set_command_guard = MagicMock()
-        venus._command_timeout = 60.0
-
-        @contextmanager
-        def override_command_timeout(seconds: float) -> Iterator[None]:
-            previous = venus._command_timeout
-            venus._command_timeout = seconds
-            try:
-                yield
-            finally:
-                venus._command_timeout = previous
-
-        instrument.override_command_timeout = MagicMock(side_effect=override_command_timeout)
-        instrument.venus = venus
-        cls.return_value = instrument
         return self
 
     def __exit__(self, *exc_info: object) -> None:
         try:
-            self._patch.stop()
+            self._seam.uninstall()
         finally:
-            self._env.stop()
             self._entered = False
 
     def inject_failure(
@@ -256,28 +213,26 @@ class OfflineVenus(
         """Serialize recorded commands as JSON Lines."""
         return "\n".join(json.dumps(command, default=str) for command in self.commands)
 
-    async def _send(
-        self,
-        category: str | None = None,
-        action_name: str | None = None,
-        parameters: dict[str, Any] | None = None,
-        **_: Any,
-    ) -> CommandResponse:
+    async def _execute(self, category: str, action_name: str, parameters: dict[str, Any]) -> CommandResponse:
+        """Answer one command the dispatcher pushed; failures come back as error responses."""
         command: RecordedCommand = {
             "category": category,
             "action": action_name,
-            "parameters": copy.deepcopy(parameters or {}),
+            "parameters": copy.deepcopy(parameters),
         }
         self.commands.append(command)
 
         if action_name and self._failures[action_name]:
-            self._raise_command_failure(command, self._failures[action_name].popleft())
+            return self._failure_response(command, self._failures[action_name].popleft())
 
-        reply = self.replies.get(action_name or "")
+        reply = self.replies.get(action_name)
         if reply is not None:
             return self._response(command, self._resolve_reply(reply, command["parameters"]))
 
-        return_parameters = self._simulate(command) if action_name else {}
+        try:
+            return_parameters = self._simulate(command) if action_name else {}
+        except VenusCommandFailedError as exc:
+            return exc.response
         return self._response(command, return_parameters)
 
     @staticmethod
@@ -301,8 +256,8 @@ class OfflineVenus(
         return result
 
     @staticmethod
-    def _raise_command_failure(command: RecordedCommand, failure: InjectedFailure) -> None:
-        response = CommandResponse(
+    def _failure_response(command: RecordedCommand, failure: InjectedFailure) -> CommandResponse:
+        return CommandResponse(
             category=command["category"] or "",
             action_name=command["action"] or "",
             parameters=command["parameters"],
@@ -310,7 +265,6 @@ class OfflineVenus(
             return_code=failure.return_code,
             return_parameters={"message": failure.message},
         )
-        raise VenusCommandFailedError(response)
 
     def _simulate(self, command: RecordedCommand) -> Mapping[str, Any]:
         action = command["action"] or ""

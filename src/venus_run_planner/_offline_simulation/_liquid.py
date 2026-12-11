@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from venus_run_planner._offline_simulation._common import SimulationSupportMixin
+from venus_run_planner._offline_simulation._common import TIP_CAPACITY_UL, SimulationSupportMixin
 
 _TIP_TYPES = {
     "0": {
@@ -56,6 +56,40 @@ _TIP_TYPES = {
 }
 
 
+_CATALOG_DEVICES = {
+    0: ("channels_1000ul", "channels_magpip", "head_96"),
+    1: ("channels_1000ul", "head_96"),
+    2: ("channels_1000ul", "channels_magpip"),
+    3: ("channels_5ml",),
+    4: ("head_384",),
+}
+
+
+def _catalog_definitions(tip_type_id: int) -> list[dict[str, Any]]:
+    """One generic class per device and dispense mode that VENUS would list for a registered tip type."""
+    modes = ("jet_empty", "surface_empty", "whipip") if tip_type_id in {0, 2} else ("jet_empty",)
+    return [
+        {
+            "id": f"Offline_{device}_{tip_type_id}_{mode}",
+            "isUserDefined": False,
+            "version": "1.0",
+            "tadmEnabled": True,
+            "validated": True,
+            "appliesTo": {
+                "pipettingDevice": device,
+                "tipType": _TIP_TYPES[str(tip_type_id)]["Tip View Name"],
+                "liquid": "Water",
+                "dispenseMode": mode,
+                "volumeRange": {"min": 0.1, "max": TIP_CAPACITY_UL.get(tip_type_id, 300.0)},
+            },
+            "pipettingProperties": {},
+            "_internal": {"tipTypeId": tip_type_id},
+        }
+        for device in _CATALOG_DEVICES.get(tip_type_id, ())
+        for mode in modes
+    ]
+
+
 class LiquidSimulationMixin(SimulationSupportMixin):
     """Return local liquid-class metadata useful to discovery and scripts."""
 
@@ -85,14 +119,20 @@ class LiquidSimulationMixin(SimulationSupportMixin):
             name = str(parameters.get("name", "Offline_Water"))
             return {
                 "name": name,
-                "definition": self._liquid_definition(name),
+                "definition": self._known_liquid_definition(name),
             }
         if operation == "getLiquidClassDefinitions":
-            definitions = [
-                self._liquid_definition(name)
-                for name in self._liquid_class_names(parameters)
-            ]
-            definitions.extend(self.liquid_definitions.values())
+            tip_type = int(parameters.get("tipType", -1))
+            if tip_type >= 0:
+                definitions = _catalog_definitions(tip_type)
+                definitions.extend(
+                    definition
+                    for definition in self.liquid_definitions.values()
+                    if (definition.get("_internal") or {}).get("tipTypeId") == tip_type
+                )
+            else:
+                definitions = [self._liquid_definition(name) for name in self._liquid_class_names(parameters)]
+                definitions.extend(self.liquid_definitions.values())
             return {"count": len(definitions), "definitions": definitions}
         if operation == "importLiquidClassDefinitions":
             imported = []
@@ -151,6 +191,17 @@ class LiquidSimulationMixin(SimulationSupportMixin):
             "Offline_Water_300uL_JetPart",
             "Offline_Water_1000uL_SurfaceEmpty",
         ]
+
+    def _known_liquid_definition(self, name: str) -> dict[str, Any]:
+        """The definition of a class the simulator knows, or ``{}`` as VENUS answers for an unknown name."""
+        if name in self.liquid_definitions:
+            return self.liquid_definitions[name]
+        for tip_type in _CATALOG_DEVICES:
+            for definition in _catalog_definitions(tip_type):
+                if definition["id"] == name:
+                    return definition
+        synthetic = {*self._liquid_class_names({}), *self._liquid_class_names({"device": 5, "dispenseMode": 6})}
+        return self._liquid_definition(name) if name in synthetic else {}
 
     def _liquid_definition(self, name: str) -> dict[str, Any]:
         stored = self.liquid_definitions.get(name)

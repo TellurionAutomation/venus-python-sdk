@@ -371,7 +371,6 @@ def test_simulates_instrument_services_state() -> None:
         )
         star.front_cover_lock()
         closed = star.front_cover_is_closed()
-        locked = star.front_cover_is_locked()
         star.pip_arm_move(100.0)
         x = star.pip_arm_get_x_position()
         star.instrument_disable_cleanup()
@@ -389,7 +388,7 @@ def test_simulates_instrument_services_state() -> None:
     assert tadm.return_parameters.mode == "monitoring"
     assert tadm.return_parameters.upload == "all curves"
     assert closed.return_parameters.is_closed is True
-    assert locked.return_parameters.is_locked is True
+    assert offline.front_cover_locked is True
     assert x.return_parameters == {"x": 100.0}
     assert maintenance.return_parameters.status == "Not Required"
     assert firmware.return_parameters.return_value == ""

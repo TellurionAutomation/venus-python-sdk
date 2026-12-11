@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NoReturn, TypedDict
-from unittest.mock import AsyncMock, MagicMock
 
 from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
@@ -99,25 +97,6 @@ class OfflineTransportState:
 
 class OfflineMPH384State(OfflineMPH96State):
     """Current state of the simulated 384-channel head."""
-
-
-@dataclass(frozen=True)
-class OfflineLiquidClassInfo:
-    """Structural liquid-class metadata consumed by the host SDK's search helper."""
-
-    name: str
-    original: bool
-    pipetting_device: str
-    tip_type: str
-    tip_type_id: int | None
-    liquid: str
-    dispense_mode: str
-    volume_min: float
-    volume_max: float
-    tadm_enabled: bool
-    validated: bool
-    aspirate: dict[str, float] = field(default_factory=dict, compare=False)
-    dispense: dict[str, float] = field(default_factory=dict, compare=False)
 
 
 @dataclass
@@ -306,90 +285,3 @@ class SimulationSupportMixin:
             return_parameters={"message": message},
         )
         raise VenusCommandFailedError(response)
-
-
-def offline_liquid_class_sync() -> MagicMock:
-    sync = MagicMock()
-    sync.ensure = AsyncMock()
-
-    @contextmanager
-    def hold(names: list[str]) -> Iterator[None]:
-        del names
-        yield
-
-    sync.hold = MagicMock(side_effect=hold)
-    return sync
-
-
-def offline_liquid_class_library(
-    definitions: dict[str, dict[str, Any]],
-) -> MagicMock:
-    library = MagicMock()
-    library.instrument = "OFFLINE"
-
-    async def classes_for_tip(tip_type_id: int) -> list[OfflineLiquidClassInfo]:
-        return await _offline_liquid_classes_for_tip(tip_type_id, definitions)
-
-    library.classes_for_tip = classes_for_tip
-    library.forget = MagicMock()
-    return library
-
-
-async def _offline_liquid_classes_for_tip(
-    tip_type_id: int,
-    definitions: dict[str, dict[str, Any]] | None = None,
-) -> list[OfflineLiquidClassInfo]:
-    devices = {
-        0: ("channels_1000ul", "channels_magpip", "head_96"),
-        1: ("channels_1000ul", "head_96"),
-        2: ("channels_1000ul", "channels_magpip"),
-        3: ("channels_5ml",),
-        4: ("head_384",),
-    }.get(tip_type_id, ())
-    tip_names = {
-        0: "300uL Tip",
-        1: "1000uL Tip",
-        2: "50uL Tip",
-        3: "5mL Tip",
-        4: "50uL MPH384 Tip",
-    }
-    modes = ("jet_empty", "surface_empty", "whipip") if tip_type_id in {0, 2} else ("jet_empty",)
-    classes = [
-        OfflineLiquidClassInfo(
-            name=f"Offline_{device}_{tip_type_id}_{mode}",
-            original=True,
-            pipetting_device=device,
-            tip_type=tip_names.get(tip_type_id, "Offline Tip"),
-            tip_type_id=tip_type_id,
-            liquid="Water",
-            dispense_mode=mode,
-            volume_min=0.1,
-            volume_max=TIP_CAPACITY_UL.get(tip_type_id, 300.0),
-            tadm_enabled=True,
-            validated=True,
-        )
-        for device in devices
-        for mode in modes
-    ]
-    for name, definition in (definitions or {}).items():
-        internal = definition.get("_internal") or {}
-        applies = definition.get("appliesTo") or {}
-        if internal.get("tipTypeId") != tip_type_id:
-            continue
-        volume = applies.get("volumeRange") or {}
-        classes.append(
-            OfflineLiquidClassInfo(
-                name=name,
-                original=not bool(definition.get("isUserDefined", False)),
-                pipetting_device=str(applies.get("pipettingDevice", "")),
-                tip_type=str(applies.get("tipType", "")),
-                tip_type_id=tip_type_id,
-                liquid=str(applies.get("liquid", "Water")),
-                dispense_mode=str(applies.get("dispenseMode", "jet_empty")),
-                volume_min=float(volume.get("min", 0.0)),
-                volume_max=float(volume.get("max", 0.0)),
-                tadm_enabled=bool(definition.get("tadmEnabled", False)),
-                validated=bool(definition.get("validated", False)),
-            )
-        )
-    return classes
