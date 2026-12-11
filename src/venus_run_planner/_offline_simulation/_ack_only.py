@@ -40,8 +40,6 @@ _STATIC_ACK_ONLY_ACTIONS: Final[dict[str, str]] = {
     "labware.updateLabwareDefinition": _STATE_ONLY,
     "labware.deleteLabwareDefinition": _STATE_ONLY,
     "labware.addSplitWellSite": "split-well sites are not tracked; VENUS returns no data",
-    "labware.shiftLabware": "labware shift is not tracked; VENUS returns no data",
-    "labware.tiltLabware": "labware tilt is not tracked; VENUS returns no data",
     "liquidClass.pullLiquidClasses": "no VENUS liquid class store to sync with offline",
     "liquidClass.pushLiquidClasses": "no VENUS liquid class store to sync with offline",
     "liquidClass.updateLiquidClass": _STATE_ONLY,

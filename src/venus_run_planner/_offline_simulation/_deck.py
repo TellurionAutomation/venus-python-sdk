@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from pathlib import PureWindowsPath
 from typing import Any
 
 from venus_run_planner._offline_simulation._common import (
@@ -26,6 +27,7 @@ _LABWARE_ADD_KINDS = {
     "addChannelLiquidWaste": "waste",
     "addLiquidWaste": "waste",
 }
+_NOMINAL_Z = 200.0
 _TRANSPORT_TOOL_ACTIONS = {"add1mLCoreGrip", "add5mLCoreGrip", "addQCG", "removeTransportTool"}
 
 
@@ -69,8 +71,10 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 return {"siteAdded": str(parameters.get("siteName", "TransportSite"))}
             if operation == "moveCarrier":
                 return self._move_carrier(parameters)
-            if operation in {"shiftLabware", "tiltLabware"}:
-                return {}
+            if operation == "shiftLabware":
+                return self._shift_labware(parameters)
+            if operation == "tiltLabware":
+                return self._tilt_labware(parameters)
             if operation in {"splitWells", "addSplitWellSite"}:
                 return {}
             if operation in _TRANSPORT_TOOL_ACTIONS:
@@ -449,12 +453,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         return {"labwareName": state.name, "definition": state.definition}
 
     def _get_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(
-            parameters.get("labwareDefinition")
-            or parameters.get("labwareName")
-            or parameters.get("name")
-            or ""
-        )
+        name = str(sent_value(parameters, "labwareDefinition", ""))
         if name:
             state = self._find_labware(name)
             catalog_entry = self.labware_definitions.get(name.casefold())
@@ -549,12 +548,11 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _get_labware_on_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         carrier = str(parameters.get("carrier", ""))
-        site = parameters.get("site")
         return {
             "labware": [
                 {"labwareName": state.name, "labwareType": state.kind}
                 for state in self.labware.values()
-                if state.carrier == carrier and (site is None or state.site == str(site))
+                if state.carrier == carrier
             ]
         }
 
@@ -562,19 +560,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         labware_name = str(parameters.get("labwareName", ""))
         well = parameters.get("well")
         state = self._find_labware(labware_name)
-        rows = state.rows if state is not None else 8
-        columns = state.columns if state is not None else 12
-        coordinates = [
-            {
-                "well": f"{chr(ord('A') + row)}{column}",
-                "x": 9.0 + (column - 1) * 9.0,
-                "y": 9.0 + row * 9.0,
-                "z": 200.0,
-                "angle": 0.0,
-            }
-            for column in range(1, columns + 1)
-            for row in range(rows)
-        ]
+        coordinates = list(self._nominal_well_coordinates(state).values())
         if well is not None:
             match = next(
                 (coordinate for coordinate in coordinates if coordinate["well"] == str(well)),
@@ -594,6 +580,64 @@ class DeckSimulationMixin(SimulationSupportMixin):
             "origin": {"x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
             "wells": coordinates,
         }
+
+    @staticmethod
+    def _nominal_well_coordinates(state: OfflineLabwareState | None) -> dict[str, dict[str, Any]]:
+        rows = state.rows if state is not None else 8
+        columns = state.columns if state is not None else 12
+        return {
+            f"{chr(ord('A') + row)}{column}": {
+                "well": f"{chr(ord('A') + row)}{column}",
+                "x": 9.0 + (column - 1) * 9.0,
+                "y": 9.0 + row * 9.0,
+                "z": _NOMINAL_Z,
+                "angle": 0.0,
+            }
+            for column in range(1, columns + 1)
+            for row in range(rows)
+        }
+
+    def _require_labware(self, operation: str, name: str) -> OfflineLabwareState:
+        state = self._find_labware(name)
+        if state is None:
+            self._simulation_failure("labware", operation, f"labware {name!r} not found", 6101)
+        return state
+
+    def _shift_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Returns the requested offsets applied to the nominal origin.
+
+        Offline-fidelity limitation: the simulator keeps no labware positions, so shifts do not compound and
+        ``getLabwareCoordinates`` does not reflect them.
+        """
+        self._require_labware("shiftLabware", str(parameters["labwareName"]))
+        return {
+            "x": float(parameters["relativeX"]),
+            "y": float(parameters["relativeY"]),
+            "z": _NOMINAL_Z + float(parameters["relativeZ"]),
+            "angle": float(parameters["relativeAngle"]),
+        }
+
+    def _tilt_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Returns each well's nominal X/Y plus its deltas, with Z as the container base offset above the rack base.
+
+        The rack base sits at the nominal origin Z. Offline-fidelity limitation: the simulator keeps no tilt state, so
+        ``tiltDegrees`` and the pivot are echoed or ignored and ``getLabwareCoordinates`` does not reflect the tilt.
+        """
+        state = self._require_labware("tiltLabware", str(parameters["labwareName"]))
+        nominal = self._nominal_well_coordinates(state)
+        wells = []
+        for delta in parameters["wells"]:
+            base = nominal.get(delta["well"], {"x": 0.0, "y": 0.0, "z": _NOMINAL_Z, "angle": 0.0})
+            wells.append(
+                {
+                    "well": delta["well"],
+                    "x": base["x"] + float(delta["deltaX"]),
+                    "y": base["y"] + float(delta.get("deltaY", 0.0)),
+                    "z": _NOMINAL_Z + float(delta["deltaZ"]),
+                    "angle": base["angle"],
+                }
+            )
+        return {"labwareName": state.name, "tiltDegrees": float(parameters["tiltDegrees"]), "wells": wells}
 
     def _occupied_tracks(self) -> list[int]:
         tracks: set[int] = set()
@@ -725,7 +769,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _import_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(
             parameters.get("labwareDefinition")
-            or parameters.get("labwareName")
+            or PureWindowsPath(str(parameters.get("labwarePath", ""))).stem
             or "ImportedLabware"
         )
         definition = self._synthetic_definition(name, "plate", 8, 12)

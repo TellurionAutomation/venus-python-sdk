@@ -637,6 +637,69 @@ def test_canned_reply_must_match_known_response_contract() -> None:
         star.get_status()
 
 
+def test_strict_mode_shift_labware_returns_the_coordinates_after_the_shift() -> None:
+    with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        star.add_plate("Nun_96_Fl", "Carrier", "1", plate_id="Plate")
+
+        shifted = star.shift_labware("Plate", relative_x=1.5, relative_y=-2.0, relative_z=3.0, relative_angle=0.5)
+
+    assert shifted.return_parameters.x == 1.5
+    assert shifted.return_parameters.y == -2.0
+    assert shifted.return_parameters.z == 203.0
+    assert shifted.return_parameters.angle == 0.5
+
+
+def test_strict_mode_shift_and_tilt_of_unknown_labware_fail() -> None:
+    with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        with pytest.raises(VenusCommandFailedError, match="shiftLabware"):
+            star.shift_labware("Missing", relative_x=1.0)
+        with pytest.raises(VenusCommandFailedError) as tilt_error:
+            star.tilt_labware("Missing", 5.0)
+    assert tilt_error.value.response.return_code == 6101
+
+
+def test_strict_mode_tilt_labware_returns_the_tilted_well_coordinates() -> None:
+    with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        star.add_plate("Nun_96_Fl", "Carrier", "1", plate_id="Plate")
+
+        response = star.send_command(
+            "Deck Layout",
+            "labware.tiltLabware",
+            {
+                "labwareName": "Plate",
+                "tiltDegrees": 5.0,
+                "wells": [
+                    {"well": "A1", "deltaX": 1.0, "deltaY": 0.5, "deltaZ": 2.0},
+                    {"well": "B2", "deltaX": -1.0, "deltaY": 1.5, "deltaZ": 3.0},
+                ],
+            },
+        )
+
+    returned = response.return_parameters
+    assert returned["labwareName"] == "plate"
+    assert returned["tiltDegrees"] == 5.0
+    assert returned["wells"] == [
+        {"well": "A1", "x": 10.0, "y": 9.5, "z": 202.0, "angle": 0.0},
+        {"well": "B2", "x": 17.0, "y": 19.5, "z": 203.0, "angle": 0.0},
+    ]
+
+
+def test_strict_mode_autoload_by_track_and_labware_definition_calls_succeed() -> None:
+    with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        star.add_carrier("PlateCarrier", left_track=20, labware_id="Carrier")
+        star.add_plate("Nun_96_Fl", "Carrier", "1", plate_id="Plate")
+
+        star.autoload_load_carrier_by_track(20)
+        star.autoload_unload_carrier_by_track(20)
+        on_carrier = star.get_labware_on_carrier("Carrier")
+        star.labware_get_definitions()
+        star.labware_definition_get_definitions()
+        imported = star.labware_definition_import_definition("C:\\labware\\MyPlate.rck")
+
+    assert [item.labware_name for item in on_carrier.return_parameters.labware] == ["plate"]
+    assert imported.return_parameters.labware_name == "MyPlate"
+
+
 def test_strict_mode_rejects_unmodeled_actions() -> None:
     with (
         OfflineVenus(strict=True) as _offline,

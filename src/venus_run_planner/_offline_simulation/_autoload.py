@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from venus_run_planner._offline_simulation._common import SimulationSupportMixin
+from venus_run_planner._offline_simulation._requests import sent_value
 
 
 class AutoloadSimulationMixin(SimulationSupportMixin):
@@ -59,7 +60,7 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
         return {}
 
     def _carrier_for_autoload(self, parameters: Mapping[str, Any]) -> str:
-        carrier = parameters.get("carrierId")
+        carrier = sent_value(parameters, "carrierId")
         if isinstance(carrier, str):
             return carrier
         track = int(parameters.get("trackId", 0))

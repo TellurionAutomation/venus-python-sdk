@@ -29,7 +29,6 @@ from venus_run_planner._offline_simulation._contracts import _ACTION_RESPONSE_MO
 from venus_run_planner._offline_simulation._requests import (
     _ACTION_REQUEST_MODELS,
     _UNTYPED_REQUESTS,
-    OfflineRequestError,
 )
 from venus_run_planner._offline_simulation._seam import OfflineNotSupportedError
 
@@ -108,13 +107,11 @@ SILENT_METHODS: dict[str, dict[str, str]] = {
 
 _NEEDS_TIPS = "the SDK refuses the call: the synthesized tip pool holds no tips"
 _NEEDS_STATE = "needs state the synthesized arguments do not set up"
-_STRICT_HANDLER_BUG = "KNOWN SIMULATOR BUG: strict mode rejects the handler's read of a parameter alias the model lacks"
 
 _NO_TIP_REPLY = "the simulated instrument holds no tip, so the command fails instead of replying"
 
 # ACK_ONLY_ACTIONS entries whose recorded calls get no reply to check.
 ACK_ONLY_UNCHECKABLE: dict[str, str] = {
-    "autoload.unloadCarrierByTrack": _STRICT_HANDLER_BUG,
     "channels.1mL.dispenseOnTheFly": _NO_TIP_REPLY,
     "channels.5mL.dispenseOnTheFly": _NO_TIP_REPLY,
     "channels.MagPip.dispenseOnTheFly": _NO_TIP_REPLY,
@@ -188,17 +185,6 @@ FAILING_METHODS: dict[str, tuple[type[Exception], str]] = {
     "get_deck_position": (DeckPositionError, _NEEDS_STATE),
     "set_deck_position_name": (DeckPositionError, _NEEDS_STATE),
     "teach_well": (TeachingError, "the SDK refuses the call: no teaching needle is picked up"),
-    **dict.fromkeys(
-        [
-            "autoload_load_carrier_by_track",
-            "autoload_unload_carrier_by_track",
-            "get_labware_on_carrier",
-            "labware_definition_get_definitions",
-            "labware_get_definitions",
-            "labware_definition_import_definition",
-        ],
-        (OfflineRequestError, _STRICT_HANDLER_BUG),
-    ),
 }
 
 # Arguments the type hints alone cannot make valid.
@@ -309,8 +295,17 @@ def _prepare_split_wells(client: Any) -> None:
     client.labware_get_params_from_id = lambda *args, **kwargs: response
 
 
+def _prepare_plate_x(client: Any) -> None:
+    client.add_carrier("PLT_CAR_L5MD_A00", left_track=1, labware_id="carrier_x")
+    client.add_plate("Cos_96_Rd", "carrier_x", "1", plate_id="x")
+
+
 # Per-method client preparation for calls whose commands depend on state the offline deck does not provide.
-PREPARE_CLIENT: dict[str, Callable[[Any], None]] = {"split_wells": _prepare_split_wells}
+PREPARE_CLIENT: dict[str, Callable[[Any], None]] = {
+    "split_wells": _prepare_split_wells,
+    "shift_labware": _prepare_plate_x,
+    "tilt_labware": _prepare_plate_x,
+}
 
 
 def _record(client_name: str) -> Recording:
