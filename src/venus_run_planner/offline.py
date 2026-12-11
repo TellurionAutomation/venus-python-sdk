@@ -76,8 +76,10 @@ class OfflineVenus(
     that catches broad exceptions can swallow the error.
 
     Strict mode is the default: actions the simulator does not model and request parameters that do not match
-    the recorded command shape are rejected. Pass ``strict=False`` to run scripts that use actions the
-    simulator does not model yet; they are then answered leniently.
+    the recorded command shape are rejected, as is an empty handler response for an action not in
+    ``ACK_ONLY_ACTIONS``. Pass ``strict=False`` to run scripts that use actions the simulator does not model
+    yet: they are answered leniently, and unknown actions or mismatched parameters emit
+    :class:`OfflineFidelityWarning` instead of raising.
     """
 
     def __init__(
