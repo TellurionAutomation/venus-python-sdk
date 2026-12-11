@@ -15,6 +15,9 @@ from the repo root, that reproduces only that failure:
   eslint     the files it reported
   anything else, or when no files can be found: the step's own command
 
+At most MAX_TARGETS ids or files are named; the rest are counted in a
+trailing shell comment (`# +N more`), so the line stays runnable and short.
+
 Usage:
   <output> | python3 scripts/rerun.py <root> <dir> <command...>
 """
@@ -32,6 +35,10 @@ BLACK_FILE = re.compile(r"^would reformat (.+)$")
 LOCATED = re.compile(r"^(?:--> )?([^\s:()][^:()]*\.\w+)[:(]\d+")
 PRETTIER_FILE = re.compile(r"^\[warn\] (.+\.\w+)$")
 
+# Most test ids or files a RERUN line names. A run with hundreds of failures
+# would otherwise print a line of tens of kilobytes.
+MAX_TARGETS = 20
+
 
 def unique(items: list[str]) -> list[str]:
     """Returns items without duplicates, keeping the first occurrence order."""
@@ -47,6 +54,11 @@ def found(pattern: re.Pattern[str], output: str) -> list[str]:
             if (m := pattern.match(line))
         ]
     )
+
+
+def capped(items: list[str]) -> tuple[list[str], int]:
+    """Returns the first MAX_TARGETS items and how many were left out."""
+    return items[:MAX_TARGETS], max(0, len(items) - MAX_TARGETS)
 
 
 # verify.sh shell functions that wrap a tool's command; not runnable on their own.
@@ -95,50 +107,62 @@ def without_targets(argv: list[str], directory: str) -> list[str]:
     return out
 
 
-def scoped(argv: list[str], output: str, root: str, directory: str) -> list[str]:
-    """Returns the rerun command for the step, scoped where possible."""
+def scoped(
+    argv: list[str], output: str, root: str, directory: str
+) -> tuple[list[str], int]:
+    """Returns the rerun command for the step, scoped where possible.
+
+    The second value is how many failing ids or files were left out of it.
+    """
     tool = tool_of(argv)
     if argv and argv[0] in WRAPPERS:
         argv = argv[1:]
     if tool == "pytest":
-        ids = found(PYTEST_FAILED, output)
+        ids, more = capped(found(PYTEST_FAILED, output))
         base = drop_option(drop_option(argv, "-m"), "--ignore") if ids else argv
         base = [a for a in base if not a.startswith(("--tb", "-r"))]
-        return base + ["--tb=short"] + ids
+        return base + ["--tb=short"] + ids, more
     if tool == "vitest":
-        files = found(VITEST_FAILED, output)
+        files, more = capped(found(VITEST_FAILED, output))
         base = [a for a in argv if not a.startswith("--reporter")]
         if base and base[-1] == "--":
             base = base[:-1]
-        return base + (["--", *files] if files else [])
+        return base + (["--", *files] if files else []), more
     if tool == "black":
-        files = found(BLACK_FILE, output)
+        files, more = capped(found(BLACK_FILE, output))
         if files:
             base = without_targets([a for a in argv if a != "-q"], directory)
-            return drop_option(base, "--force-exclude") + ["--diff", *files]
+            return drop_option(base, "--force-exclude") + ["--diff", *files], more
     if tool == "ruff":
-        files = found(LOCATED, output)
+        files, more = capped(found(LOCATED, output))
         if files:
             base = drop_option(without_targets(argv, directory), "--output-format")
             base = drop_option(base, "--extend-exclude")
-            return [a for a in base if a != "-q"] + files
+            return [a for a in base if a != "-q"] + files, more
     if tool == "mypy":
-        files = [f for f in found(LOCATED, output) if f.endswith((".py", ".pyi"))]
+        files, more = capped(
+            [f for f in found(LOCATED, output) if f.endswith((".py", ".pyi"))]
+        )
         if files:
-            return without_targets(drop_option(argv, "--exclude"), directory) + files
+            base = without_targets(drop_option(argv, "--exclude"), directory)
+            return base + files, more
     if tool == "prettier":
-        files = found(PRETTIER_FILE, output)
+        files, more = capped(found(PRETTIER_FILE, output))
         if files:
-            return without_targets(argv, directory) + files
+            return without_targets(argv, directory) + files, more
     if tool == "eslint":
-        files = [
-            line.strip()
-            for line in output.splitlines()
-            if line.startswith(("/", root)) and os.path.isfile(line.strip())
-        ]
+        files, more = capped(
+            unique(
+                [
+                    line.strip()
+                    for line in output.splitlines()
+                    if line.startswith(("/", root)) and os.path.isfile(line.strip())
+                ]
+            )
+        )
         if files:
-            return without_targets(argv, directory) + unique(files)
-    return argv
+            return without_targets(argv, directory) + files, more
+    return argv, 0
 
 
 def relative(arg: str, directory: str) -> str:
@@ -150,12 +174,12 @@ def relative(arg: str, directory: str) -> str:
 
 def build(root: str, directory: str, argv: list[str], output: str) -> str:
     """Returns the full rerun command line, to run from the repo root."""
-    command = [
-        relative(arg, directory) for arg in scoped(argv, output, root, directory)
-    ]
-    line = shlex.join(command)
+    argv, more = scoped(argv, output, root, directory)
+    line = shlex.join(relative(arg, directory) for arg in argv)
     where = os.path.relpath(directory, root)
-    return line if where == "." else f"cd {shlex.quote(where)} && {line}"
+    if where != ".":
+        line = f"cd {shlex.quote(where)} && {line}"
+    return f"{line}  # +{more} more" if more else line
 
 
 def main(argv: list[str]) -> int:

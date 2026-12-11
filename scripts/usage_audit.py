@@ -543,13 +543,37 @@ def section_expensive(transcripts: list[Transcript], limit: int) -> list[str]:
     return lines
 
 
-def default_project_dir() -> pathlib.Path:
-    """Returns the Claude Code log directory for the repo this script lives in.
+def log_dir_for(repo: str) -> pathlib.Path:
+    """Returns the Claude Code log directory for a repo's absolute path.
 
-    Claude Code names it after the repo's absolute path, with every character
-    that isn't a letter or digit replaced by "-".
+    Claude Code names it after that path, with every character that isn't a
+    letter or digit replaced by "-".
     """
-    return DEFAULT_LOGS / re.sub(r"[^A-Za-z0-9]", "-", REPO_ROOT)
+    return DEFAULT_LOGS / re.sub(r"[^A-Za-z0-9]", "-", repo)
+
+
+def default_project_dir() -> pathlib.Path:
+    """Returns the Claude Code log directory for the repo this script lives in."""
+    return log_dir_for(REPO_ROOT)
+
+
+def resolve_project_dir(path: pathlib.Path) -> pathlib.Path:
+    """Maps a repo path given as --project-dir to that repo's log directory.
+
+    A path under ~/.claude/projects/ is a log directory already and is
+    returned as is.
+    """
+    path = path.expanduser()
+    logs = DEFAULT_LOGS.resolve()
+    full = path.resolve()
+    if full == logs or logs in full.parents:
+        return path
+    # The path as given first: through a symlink, Claude Code may have named
+    # the directory after either form.
+    for repo in (str(path.absolute()), str(full)):
+        if log_dir_for(repo).is_dir():
+            return log_dir_for(repo)
+    return log_dir_for(str(full))
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -563,7 +587,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--project-dir",
         type=pathlib.Path,
         default=default_project_dir(),
-        help="directory holding the session logs",
+        help="directory holding the session logs, or a repo path to map to it",
     )
     return parser.parse_args(argv)
 
@@ -571,7 +595,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Runs the audit and prints the report."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    args.project_dir = args.project_dir.expanduser()
+    args.project_dir = resolve_project_dir(args.project_dir)
     if not args.project_dir.is_dir():
         print(f"No such log directory: {args.project_dir}", file=sys.stderr)
         repo_name = re.sub(r"[^A-Za-z0-9]", "-", pathlib.Path(REPO_ROOT).name)

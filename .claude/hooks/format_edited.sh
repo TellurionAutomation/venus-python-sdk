@@ -7,8 +7,9 @@
 #
 # Tools are found per file, so this works for a single-root repo and for one
 # with several components (backend/, frontend/, ...):
-#   Python   black and ruff from the nearest .venv (the file's project, then
-#            the repo root), else from PATH.
+#   Python   ruff, and black if the project configures it (see uses_black),
+#            from the nearest .venv (the file's project, then the repo
+#            root), else from PATH.
 #   JS/TS    prettier and eslint from the nearest node_modules/.bin. CSS,
 #   and co.  JSON, Markdown, HTML and YAML get prettier only. Files with no
 #            node_modules above them are left alone.
@@ -61,6 +62,20 @@ py_tool() {
   command -v "$1"
 }
 
+# uses_black <dir>...: whether any of the dirs configures black: a [tool.black]
+# section, or black named as a dependency in pyproject.toml, setup.cfg or a
+# requirements file. A project formatted some other way (ruff format, or
+# nothing) would otherwise see every file it touches reformatted.
+uses_black() {
+  local dir
+  for dir in "$@"; do
+    grep -q '^\[tool\.black\]' "$dir/pyproject.toml" 2>/dev/null && return 0
+    grep -qE "[\"']black[][<>=~!; \"']" "$dir/pyproject.toml" "$dir/setup.cfg" 2>/dev/null && return 0
+    grep -qE '^[[:space:]]*black([][<>=~!; ]|$)' "$dir/setup.cfg" "$dir"/requirements*.txt 2>/dev/null && return 0
+  done
+  return 1
+}
+
 problems=""
 status=0
 case "$file" in
@@ -74,7 +89,7 @@ case "$file" in
     if ruff=$(py_tool ruff); then
       problems=$("$ruff" check -q --fix --unfixable F401,F841 --ignore F401,F841 "$file" 2>&1) || status=1
     fi
-    if black=$(py_tool black); then
+    if uses_black "$project" "$ROOT" && black=$(py_tool black); then
       "$black" -q "$file" 2>/dev/null
     fi
     ;;

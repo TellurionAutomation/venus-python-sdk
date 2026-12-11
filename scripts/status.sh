@@ -4,10 +4,10 @@
 # Usage:
 #   scripts/status.sh [--no-verify]
 #
-# Prints the filled-in sections of docs/handoff.md (or its first lines if it
+# Warns first if HEAD is detached. Then prints the filled-in sections of docs/handoff.md (or its first lines if it
 # wasn't written by scripts/handoff.sh), the commits since the commit it
 # records, `git status --short`, the review queue (QUEUE line), and verify.sh's
-# RERUN lines and VERIFY line. Each list is capped; --no-verify skips the checks.
+# NOTE, RERUN and VERIFY lines. Each list is capped; --no-verify skips the checks.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,6 +17,7 @@ MAX_NOTES=8
 MAX_COMMITS=5
 MAX_STATUS=5
 MAX_RERUN=5
+MAX_VERIFY_NOTES=3
 
 verify=1
 for arg in "$@"; do
@@ -39,6 +40,11 @@ capped() {
   ((count > max)) && echo "... $((count - max)) more $what"
   return 0
 }
+
+# gate.sh --commit on a detached HEAD commits to no branch.
+if git rev-parse --git-dir >/dev/null 2>&1 && ! git symbolic-ref -q HEAD >/dev/null; then
+  echo "WARNING: detached HEAD at $(git rev-parse --short HEAD); commits go to no branch. Check out a branch first (git switch -c <name>)."
+fi
 
 recorded=""
 if [[ -f "$FILE" ]]; then
@@ -79,6 +85,7 @@ printf '%s' "$changed" | capped "$MAX_STATUS" files
 python3 "$ROOT/scripts/review.py" queue list 2>/dev/null | tail -n 1
 if ((verify)); then
   out=$("$ROOT/scripts/verify.sh" 2>&1)
+  printf '%s\n' "$out" | grep -E '^NOTE ' | capped "$MAX_VERIFY_NOTES" "NOTE lines"
   printf '%s\n' "$out" | grep -E '^RERUN:' | capped "$MAX_RERUN" "RERUN lines"
   verdict=$(printf '%s\n' "$out" | grep -E '^VERIFY:' | tail -n 1)
   # No VERIFY line means verify.sh itself broke: show its last line instead.

@@ -82,7 +82,49 @@ with tempfile.TemporaryDirectory() as tmp:
         ugly = root / "ugly.py"
         ugly.write_text("x=[1,2 ,3]\n")
         code, _ = run(root, ugly)
-        check("FORMAT with black", ugly.read_text() == "x = [1, 2, 3]\n", code)
+        check(
+            "SKIP black when not configured", ugly.read_text() == "x=[1,2 ,3]\n", code
+        )
+
+        # Each way a project can say it uses black, in its own scratch repo.
+        configs = {
+            "[tool.black] section": (
+                "pyproject.toml",
+                "[tool.black]\nline-length = 88\n",
+            ),
+            "inline dependency list": (
+                "pyproject.toml",
+                (
+                    '[project]\nname = "x"\n'
+                    '[project.optional-dependencies]\ndev = ["black>=24", "ruff"]\n'
+                ),
+            ),
+            "requirements file": ("requirements-dev.txt", "pytest\nblack==24.1.0\n"),
+        }
+        for label, (name, text) in configs.items():
+            with tempfile.TemporaryDirectory() as sub:
+                (Path(sub) / name).write_text(text)
+                ugly = Path(sub) / "ugly.py"
+                ugly.write_text("x=[1,2 ,3]\n")
+                code, _ = run(Path(sub), ugly)
+                check(
+                    f"FORMAT with black: {label}",
+                    ugly.read_text() == "x = [1, 2, 3]\n",
+                    code,
+                )
+
+        # Names that only contain "black" don't count.
+        with tempfile.TemporaryDirectory() as sub:
+            (Path(sub) / "pyproject.toml").write_text(
+                '[project]\nname = "x"\ndependencies = ["blackbox>=1", "flake8-black"]\n'
+            )
+            (Path(sub) / "requirements.txt").write_text("blacken-docs\n")
+            ugly = Path(sub) / "ugly.py"
+            ugly.write_text("x=[1,2 ,3]\n")
+            code, _ = run(Path(sub), ugly)
+            check(
+                "SKIP black: lookalike names", ugly.read_text() == "x=[1,2 ,3]\n", code
+            )
 
     with tempfile.TemporaryDirectory() as other:
         outside = Path(other) / "out.py"
