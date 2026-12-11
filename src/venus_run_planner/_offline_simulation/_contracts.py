@@ -248,6 +248,12 @@ for _prefix in ("channels.1mL", "channels.5mL", "channels.MagPip"):
         }
     )
 
+_UNMODELED_RESPONSES: Final[dict[str, str]] = {
+    "labware.addSplitWellSite": "response model not yet modelled offline (A2 follow-up)",
+    "mph384.aspirate": "response model not yet modelled offline (A2 follow-up)",
+    "mph96.aspirate": "response model not yet modelled offline (A2 follow-up)",
+}
+
 CONTRACTED_ACTIONS: Final[frozenset[str]] = frozenset(_ACTION_RESPONSE_MODELS)
 
 

@@ -2,68 +2,19 @@
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
 from hamilton_venus import StarClient, VantageClient, VenusCommandFailedError
 from hamilton_venus.models import Axis, CoordinateMode, MPH96Pattern, MphPickupMode
+from tests.unit._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
-
-
-def _client_command_actions() -> set[str]:
-    source_root = Path(__file__).parents[2] / "src" / "hamilton_venus"
-    actions: set[str] = set()
-    for path in [
-        *(source_root / "mixins").glob("*.py"),
-        *(source_root / "devices").glob("*_commands.py"),
-    ]:
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.keyword)
-                and node.arg == "action_name"
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)
-            ):
-                actions.add(node.value.value)
-    actions.update(
-        f"channels.{family}.{operation}"
-        for family in ("1mL", "5mL", "MagPip")
-        for operation in (
-            "tipPickup",
-            "tipEject",
-            "aspirate",
-            "dispense",
-            "moveAxis",
-            "getStatus",
-            "detectLiquidLevel",
-            "tipCheck",
-            "dispenseOnTheFly",
-        )
-    )
-    actions.update(
-        f"teaching.1mL.{operation}"
-        for operation in (
-            "setTeachingChannel",
-            "getTeachingChannel",
-            "pickupTeachingNeedle",
-            "ejectTeachingNeedle",
-            "isNeedlePickedUp",
-            "getLabwareDimensions",
-            "moveChannelToPosition",
-            "measureZHeight",
-            "measureXY",
-        )
-    )
-    return actions
 
 
 def test_every_client_action_has_an_explicit_simulator_handler() -> None:
     offline = OfflineVenus(strict=True)
     unhandled = []
-    for action in sorted(_client_command_actions()):
+    for action in sorted(client_command_actions()):
         try:
             offline._simulate({"category": "Test", "action": action, "parameters": {}})
         except NotImplementedError:
