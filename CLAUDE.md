@@ -1,6 +1,6 @@
 # Hamilton VENUS Python SDK
 
-A Python SDK (`src/hamilton_venus`) for programming Hamilton liquid-handling instruments (STAR, Vantage, standalone devices) through the VENUS WebAPI. Users are lab automation scientists writing protocol scripts. It runs on Windows machines that have VENUS installed. The SDK supports Python 3.11+; the desktop apps in `tools/` and the installer need 3.12. Development also happens on macOS, where the unit tests run without VENUS. `src/venus_run_planner` is the offline run planner and simulator.
+A Python SDK (`src/hamilton_venus`) for programming Hamilton liquid-handling instruments (STAR, Vantage, standalone devices) through the VENUS WebAPI. Users are lab automation scientists writing protocol scripts. It runs on Windows machines that have VENUS installed. The SDK supports Python 3.11+; the desktop apps in `tools/` and the installer need 3.12. Development also happens on macOS, where the unit tests run without VENUS. `packages/venus_run_planner` (its own package) is the offline run planner and simulator.
 
 ## Commands
 
@@ -9,8 +9,9 @@ Use these instead of running tools by hand. They are quiet when things pass.
 | Need | Run |
 |---|---|
 | Check everything | `scripts/verify.sh`: pytest, `ruff check src/ tests/` and `mypy src/` (about a minute). Ends with `VERIFY: PASS` or `VERIFY: FAIL`; run its `RERUN:` lines to dig into a failure |
-| Set up tools on macOS | `python3 -m venv .venv-mac && .venv-mac/bin/pip install -e '.[dev]'`. The shared `.venv` is a Windows venv; don't touch it |
-| One test file | `.venv-mac/bin/pytest -q -o addopts= <path>` (`addopts=` drops the coverage report) |
+| One component | `scripts/verify.sh sdk` or `scripts/verify.sh planner` (the planner also runs its coverage gate) |
+| Set up tools on macOS | `python3 -m venv .venv-mac && .venv-mac/bin/pip install -e '.[dev]' -e 'packages/venus_run_planner[dev]'`. The shared `.venv` is a Windows venv; don't touch it |
+| One test file | `.venv-mac/bin/pytest -q -o addopts= <path>` (`addopts=` drops the coverage report). Planner tests: run from `packages/venus_run_planner` |
 | After changing a hook in `.claude/hooks/` | `python3 -I .claude/hooks/tests/<test>.py` for each test file there |
 
 ## Read only when your task needs it
@@ -18,7 +19,7 @@ Use these instead of running tools by hand. They are quiet when things pass.
 | Working on | Read |
 |---|---|
 | Where the last session left off | `docs/handoff.md` |
-| Offline simulator / run planner | `docs/offline_simulator_spec.md`, `docs/offline_simulator_review.md` |
+| Offline simulator / run planner | `packages/venus_run_planner/README.md`, `docs/offline_simulator_spec.md`, `docs/offline_simulator_review.md` |
 | Instrument commands | `docs/star_commands.md`, `docs/vantage_commands.md` |
 | Auth, config, errors | `docs/authentication.md`, `docs/configuration.md`, `docs/error_handling.md` |
 

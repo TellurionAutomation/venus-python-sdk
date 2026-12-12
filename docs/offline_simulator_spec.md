@@ -1,7 +1,7 @@
 # Offline Simulator: Fidelity Gap Closure Spec and Parity Test Suite
 
 Status: Draft for review
-Scope: `src/venus_run_planner/` (the `OfflineVenus` companion package)
+Scope: `packages/venus_run_planner/src/venus_run_planner/` (the `OfflineVenus` companion package)
 Supersedes: the "Known Fidelity Limits" and "Recommended Live/Instrument Testing" sections of
 `docs/offline_simulator_review.md` (that document stays as the original design notes)
 
