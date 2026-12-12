@@ -33,4 +33,5 @@ Written by scripts/handoff.sh. Fill in the last three sections with Edit.
 ## Next step
 
 - Start M2 (spec §8): A3 deck model (§3.3, spec lines 143-176) and A4 tip model (§3.4, lines 177-201). Exit: T1-DECK/TIP green; T3 TIPS/UNIQUE/QUERY/ATOMIC green; G-01, G-05..G-08 and G-18 closed. Policies may stay provisional until captures exist.
+- **CI is parked until the end of the project (Luke's decision).** Milestones close on local `scripts/verify.sh` and the gate. Don't wait on, fix or extend CI. The workflow stays in place and runs on push, but its results don't block anything.
 - Foundation first: the Senior Dev designs the deck model interface (it will likely match `.claude/contracts.txt`, so review is always required) and one reference implementation, then fans out A4 and the T1/T3 tests.
