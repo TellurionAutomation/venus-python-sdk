@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, NoReturn, TypedDict, TypeVar
@@ -11,7 +11,7 @@ from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
 
 from venus_run_planner._offline_simulation._deck_model import DeckModel, DeckRuleError, LabwareItem, labware_key
-from venus_run_planner._offline_simulation._tip_model import TipModel
+from venus_run_planner._offline_simulation._tip_model import TipErrorKind, TipModel, TipPosition, TipRuleError
 
 CHANNEL_PREFIXES = ("channels.1mL", "channels.5mL", "channels.MagPip")
 CHANNEL_CAPACITY_UL = {
@@ -57,7 +57,7 @@ class OfflineChannelState:
     tip_volume_ul: float = 0.0
     liquid_class: str | None = None
     tip_pool: str | None = None
-    pickup_position: tuple[str, str] | None = None
+    pickup_position: TipPosition | None = None
 
 
 @dataclass
@@ -71,6 +71,7 @@ class OfflineMPH96State:
     tip_volumes_ul: dict[str, float] = field(default_factory=dict)
     liquid_class: str | None = None
     tip_pool: str | None = None
+    tip_origins: dict[str, TipPosition] = field(default_factory=dict)
     parked: str | None = None
 
     @property
@@ -322,6 +323,56 @@ class SimulationSupportMixin:
             held = self.deck.held_by(tool)
             state.held_labware = None if held is None else held.name
             state.origin = None
+
+    def _apply_tip_returns(
+        self,
+        prefix: str,
+        operation: str,
+        pool_full_code: int,
+        rejected_code: int,
+        action: Callable[[], None],
+    ) -> None:
+        """Run ``action`` on the tip model, restoring the model and failing the command if it breaks a tip rule."""
+        before = self.tips.clone()
+        try:
+            action()
+        except TipRuleError as error:
+            self.tips.restore(before)
+            code = pool_full_code if error.kind is TipErrorKind.POOL_FULL else rejected_code
+            self._simulation_failure(prefix, operation, error.message, code)
+
+    def _return_to_origins(self, tips: Sequence[tuple[str | None, TipPosition | None]]) -> None:
+        """Return each ``(pool, origin)`` tip to its origin rack, or to its pool when the origin isn't registered."""
+        self._return_to_positions([origin for _, origin in tips if origin is not None])
+        self._return_to_pools([(pool, None) for pool, origin in tips if origin is None or not self._tracked(origin)])
+
+    def _return_to_pools(self, tips: Sequence[tuple[str | None, TipPosition | None]]) -> None:
+        """Return each ``(pool, origin)`` tip to its pool, preferring a registered origin. Skips untracked pools."""
+        by_pool: dict[str, list[TipPosition | None]] = {}
+        for pool, origin in tips:
+            if pool is not None and self.tips.has_pool(pool):
+                by_pool.setdefault(pool, []).append(origin if origin is not None and self._tracked(origin) else None)
+        for pool, origins in by_pool.items():
+            self.tips.return_to_pool(pool, origins)
+
+    def _return_to_positions(self, positions: Sequence[TipPosition]) -> None:
+        """Return tips to the given slots. Positions on racks that aren't registered are untracked."""
+        self.tips.return_to_positions([position for position in positions if self._tracked(position)])
+
+    def _tracked(self, position: TipPosition) -> bool:
+        return self.tips.has_rack(position[0])
+
+    def _forget_tip_origins(self, rack: str) -> None:
+        """Clear the origin of every held tip that was picked up from ``rack``."""
+        key = labware_key(rack)
+        for states in self.channels.values():
+            for state in states.values():
+                if state.pickup_position is not None and labware_key(state.pickup_position[0]) == key:
+                    state.pickup_position = None
+        for head in (self.mph96, self.mph384):
+            head.tip_origins = {
+                well: origin for well, origin in head.tip_origins.items() if labware_key(origin[0]) != key
+            }
 
     @staticmethod
     def _simulation_failure(

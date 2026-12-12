@@ -1,7 +1,12 @@
 """MPH384 offline state transitions and responses.
 
-Provisional failure code: 7102 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
-placeholder until VENUS reports the real one.
+Provisional failure codes, placeholders until VENUS reports the real ones:
+
+- 7102: a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``).
+- 7103: a ``tipEject`` back to a slot that is occupied or unknown.
+
+A ``tipEject`` in ``positions`` mode without a registered string ``labwareName`` is untracked. This is provisional and
+deliberately differs from channels, which track registered slots by position.
 """
 
 from __future__ import annotations
@@ -14,7 +19,7 @@ from venus_run_planner._offline_simulation._common import (
     TIP_CAPACITY_UL,
     SimulationSupportMixin,
 )
-from venus_run_planner._offline_simulation._tip_model import TipRuleError
+from venus_run_planner._offline_simulation._tip_model import TipPosition, TipRuleError
 
 
 class MPH384SimulationMixin(SimulationSupportMixin):
@@ -43,9 +48,10 @@ class MPH384SimulationMixin(SimulationSupportMixin):
             self._simulation_failure("mph384", "tipPickup", "MPH384 already has tips loaded", 7001)
         tip_pool_value = parameters.get("tipPool")
         tip_pool = tip_pool_value if isinstance(tip_pool_value, str) else None
+        origins: dict[str, TipPosition] = {}
         if tip_pool is not None and self.tips.has_pool(tip_pool):
             try:
-                self.tips.take_footprint(tip_pool, MPH384_WELLS)
+                origins = dict(zip(MPH384_WELLS, self.tips.take_footprint(tip_pool, MPH384_WELLS), strict=True))
             except TipRuleError:
                 available = self.tips.available_count(tip_pool)
                 self._simulation_failure(
@@ -57,6 +63,7 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         self.mph384.loaded_positions = set(MPH384_WELLS)
         self.mph384.tip_volumes_ul = dict.fromkeys(MPH384_WELLS, 0.0)
         self.mph384.tip_pool = tip_pool
+        self.mph384.tip_origins = origins
         self.mph384.parked = None
         if tip_pool is None or not self.tips.has_pool(tip_pool):
             return {}
@@ -65,22 +72,19 @@ class MPH384SimulationMixin(SimulationSupportMixin):
     def _mph384_tip_eject(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         if not self.mph384.tip_loaded:
             self._simulation_failure("mph384", "tipEject", "MPH384 has no tips to eject", 7101)
-        if (
-            parameters.get("ejectMode") in {"tipPool", "return"}
-            and self.mph384.tip_pool is not None
-            and self.tips.has_pool(self.mph384.tip_pool)
-        ):
-            try:
-                self.tips.return_to_pool(self.mph384.tip_pool, [None] * len(MPH384_WELLS))
-            except TipRuleError:
-                self._simulation_failure(
-                    "mph384",
-                    "tipEject",
-                    f'tip pool "{self.mph384.tip_pool}" has no empty slot for {len(MPH384_WELLS)} returned tips',
-                    7102,
-                )
+        eject_mode = parameters.get("ejectMode")
+        labware_name = parameters.get("labwareName")
+        returns = [(self.mph384.tip_pool, self.mph384.tip_origins.get(well)) for well in MPH384_WELLS]
+        if eject_mode == "return":
+            self._apply_tip_returns("mph384", "tipEject", 7102, 7103, lambda: self._return_to_origins(returns))
+        elif eject_mode == "tipPool":
+            self._apply_tip_returns("mph384", "tipEject", 7102, 7103, lambda: self._return_to_pools(returns))
+        elif eject_mode == "positions" and isinstance(labware_name, str):
+            slots = [(labware_name, well) for well in MPH384_WELLS]
+            self._apply_tip_returns("mph384", "tipEject", 7102, 7103, lambda: self._return_to_positions(slots))
         self.mph384.loaded_positions.clear()
         self.mph384.tip_volumes_ul.clear()
+        self.mph384.tip_origins.clear()
         self.mph384.liquid_class = None
         self.mph384.tip_pool = None
         return {}

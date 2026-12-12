@@ -325,6 +325,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 self._clear_transport(tool)
         for item in removed:
             self.tips.remove_rack(item.name)
+            self._forget_tip_origins(item.name)
             self.barcodes.pop(item.name, None)
             for tracked in (self.tracked_barcodes, self.well_volumes):
                 for key in [key for key in tracked if labware_key(key[0]) == item.key]:

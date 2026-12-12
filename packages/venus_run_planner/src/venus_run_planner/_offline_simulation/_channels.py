@@ -1,12 +1,22 @@
 """Channel, MagPip, and dispense-on-the-fly offline simulation.
 
-Provisional failure code: 2102 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
-placeholder until VENUS reports the real one.
+Provisional failure codes, placeholders until VENUS reports the real ones:
+
+- 2003: a ``tipPickup`` with ``positions`` on registered racks, where a slot is empty, unknown or repeated.
+- 2102: a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``).
+- 2103: a ``tipEject`` back to a slot that is occupied, repeated or unknown.
+- 2104: a ``tipEject`` in ``positions`` mode whose position count differs from the channel count.
+
+A ``tipPickup`` against a tracked ``tipPool`` takes the requested slots on registered racks, and the other channels
+take theirs from the pool in the same command. A shortage fails with 2001 and changes nothing. Each channel keeps the
+slot it got as its ``pickup_position``; removing a rack clears the origins that point at it.
+
+A ``tipEject`` with ``ejectMode="tipPool"`` uses the pool of the request. ``"return"`` uses the pool recorded at pickup.
 """
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,7 +27,7 @@ from venus_run_planner._offline_simulation._common import (
     OfflineChannelState,
     SimulationSupportMixin,
 )
-from venus_run_planner._offline_simulation._tip_model import TipRuleError
+from venus_run_planner._offline_simulation._tip_model import TipPosition, TipRuleError
 
 
 class ChannelSimulationMixin(SimulationSupportMixin):
@@ -55,26 +65,39 @@ class ChannelSimulationMixin(SimulationSupportMixin):
 
         tip_pool = parameters.get("tipPool")
         tip_pool_name = tip_pool if isinstance(tip_pool, str) else None
+        requested = [self._position_key(position) for position in (parameters.get("positions") or [])]
+        origins: list[TipPosition | None] = [
+            requested[index] if index < len(requested) else None for index in range(len(channels))
+        ]
+        before = self.tips.clone()
+        tracked = [position for position in origins if position is not None and self._tracked(position)]
+        if tracked:
+            self._apply_tip_returns(prefix, "tipPickup", 2003, 2003, lambda: self.tips.take_positions(tracked))
         if tip_pool_name is not None and self.tips.has_pool(tip_pool_name):
+            untracked = [
+                index for index, origin in enumerate(origins) if origin is None or not self._tracked(origin)
+            ]
             try:
-                self.tips.take_from_pool(tip_pool_name, len(channels))
+                taken = self.tips.take_from_pool(tip_pool_name, len(untracked))
             except TipRuleError:
                 available = self.tips.available_count(tip_pool_name)
+                self.tips.restore(before)
                 self._simulation_failure(
                     prefix,
                     "tipPickup",
-                    f'tip pool "{tip_pool_name}" has {available} tips, but {len(channels)} were requested',
+                    f'tip pool "{tip_pool_name}" has {available} tips, but {len(untracked)} were requested',
                     2001,
                 )
+            for index, position in zip(untracked, taken, strict=True):
+                origins[index] = position
 
-        positions = parameters.get("positions") or []
-        for index, channel in enumerate(channels):
+        for channel, origin in zip(channels, origins, strict=True):
             state = self.channels[prefix][channel]
             state.tip_loaded = True
             state.tip_volume_ul = 0.0
             state.liquid_class = None
             state.tip_pool = tip_pool_name
-            state.pickup_position = self._position_key(positions[index]) if index < len(positions) else None
+            state.pickup_position = origin
 
         if tip_pool_name is None or not self.tips.has_pool(tip_pool_name):
             return {}
@@ -94,24 +117,25 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                 f"channel(s) {unloaded} do not have tips loaded",
                 2101,
             )
-        if eject_mode in {"tipPool", "return"}:
-            returned: Counter[str] = Counter()
-            for state in states:
-                returned_pool = tip_pool_name if tip_pool_name is not None else state.tip_pool
-                if returned_pool is not None and self.tips.has_pool(returned_pool):
-                    returned[returned_pool] += 1
-            before = self.tips.clone()
-            try:
-                for returned_pool, count in returned.items():
-                    self.tips.return_to_pool(returned_pool, [None] * count)
-            except TipRuleError:
-                self.tips.restore(before)
+        if eject_mode == "return":
+            returns = [(state.tip_pool, state.pickup_position) for state in states]
+            self._apply_tip_returns(prefix, "tipEject", 2102, 2103, lambda: self._return_to_origins(returns))
+        elif eject_mode == "tipPool":
+            returns = [
+                (tip_pool_name if tip_pool_name is not None else state.tip_pool, state.pickup_position)
+                for state in states
+            ]
+            self._apply_tip_returns(prefix, "tipEject", 2102, 2103, lambda: self._return_to_pools(returns))
+        elif eject_mode == "positions":
+            positions = [self._position_key(position) for position in (parameters.get("positions") or [])]
+            if len(positions) != len(channels):
                 self._simulation_failure(
                     prefix,
                     "tipEject",
-                    f'tip pool "{returned_pool}" has no empty slot for {count} returned tips',
-                    2102,
+                    f"{len(positions)} eject positions were given for {len(channels)} channels",
+                    2104,
                 )
+            self._apply_tip_returns(prefix, "tipEject", 2102, 2103, lambda: self._return_to_positions(positions))
         for state in states:
             state.tip_loaded = False
             state.tip_volume_ul = 0.0

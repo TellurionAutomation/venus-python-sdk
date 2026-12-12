@@ -1,7 +1,12 @@
 """MPH96 offline state transitions and responses.
 
-Provisional failure code: 4103 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
-placeholder until VENUS reports the real one.
+Provisional failure codes, placeholders until VENUS reports the real ones:
+
+- 4103: a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``).
+- 4104: a ``tipEject`` back to a slot that is occupied or unknown.
+
+A ``tipEject`` in ``positions`` mode without a registered string ``labwareName`` is untracked. This is provisional and
+deliberately differs from channels, which track registered slots by position.
 """
 
 from __future__ import annotations
@@ -14,7 +19,7 @@ from venus_run_planner._offline_simulation._common import (
     TIP_CAPACITY_UL,
     SimulationSupportMixin,
 )
-from venus_run_planner._offline_simulation._tip_model import TipRuleError
+from venus_run_planner._offline_simulation._tip_model import TipPosition, TipRuleError
 
 
 class MPH96SimulationMixin(SimulationSupportMixin):
@@ -80,9 +85,11 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             self._simulation_failure("mph96", "tipPickup", "MPH96 already has tips loaded", 4003)
         tip_pool_value = parameters.get("tipPool")
         tip_pool = tip_pool_value if isinstance(tip_pool_value, str) else None
+        origins: dict[str, TipPosition] = {}
         if tip_pool is not None and self.tips.has_pool(tip_pool):
+            wells = [well for well in MPH96_WELLS if well in positions]
             try:
-                self.tips.take_footprint(tip_pool, [well for well in MPH96_WELLS if well in positions])
+                origins = dict(zip(wells, self.tips.take_footprint(tip_pool, wells), strict=True))
             except TipRuleError:
                 available = self.tips.available_count(tip_pool)
                 self._simulation_failure(
@@ -95,6 +102,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         self.mph96.tip_volumes_ul = dict.fromkeys(positions, 0.0)
         self.mph96.liquid_class = None
         self.mph96.tip_pool = tip_pool
+        self.mph96.tip_origins = origins
         self.mph96.parked = None
         if tip_pool is None or not self.tips.has_pool(tip_pool):
             return {}
@@ -113,23 +121,20 @@ class MPH96SimulationMixin(SimulationSupportMixin):
                 4102,
             )
         eject_mode = parameters.get("ejectMode", "waste")
-        if (
-            eject_mode in {"tipPool", "return"}
-            and self.mph96.tip_pool is not None
-            and self.tips.has_pool(self.mph96.tip_pool)
-        ):
-            try:
-                self.tips.return_to_pool(self.mph96.tip_pool, [None] * len(positions))
-            except TipRuleError:
-                self._simulation_failure(
-                    "mph96",
-                    "tipEject",
-                    f'tip pool "{self.mph96.tip_pool}" has no empty slot for {len(positions)} returned tips',
-                    4103,
-                )
+        wells = [well for well in MPH96_WELLS if well in positions]
+        returns = [(self.mph96.tip_pool, self.mph96.tip_origins.get(well)) for well in wells]
+        labware_name = parameters.get("labwareName")
+        if eject_mode == "return":
+            self._apply_tip_returns("mph96", "tipEject", 4103, 4104, lambda: self._return_to_origins(returns))
+        elif eject_mode == "tipPool":
+            self._apply_tip_returns("mph96", "tipEject", 4103, 4104, lambda: self._return_to_pools(returns))
+        elif eject_mode == "positions" and isinstance(labware_name, str):
+            slots = [(labware_name, well) for well in wells]
+            self._apply_tip_returns("mph96", "tipEject", 4103, 4104, lambda: self._return_to_positions(slots))
         for position in positions:
             self.mph96.loaded_positions.remove(position)
             self.mph96.tip_volumes_ul.pop(position, None)
+            self.mph96.tip_origins.pop(position, None)
         if not self.mph96.loaded_positions:
             self.mph96.liquid_class = None
             self.mph96.tip_pool = None
