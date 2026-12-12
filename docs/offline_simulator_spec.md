@@ -657,10 +657,10 @@ plus `capture.yaml` (section 6.7) and is placed in `fixtures/venus_runs/<id>/`.
 
 | M | Content | Exit criteria |
 |---|---|---|
-| M1 | A1 seam, A2 request contracts, A9 strict mode, A10 packaging and CI | T0 green; G-02, G-09, G-10, G-11, G-16 and G-17 closed; existing tests still pass |
+| M1 | A1 seam, A2 request contracts, A9 strict mode, A10 packaging and CI | T0 green except T0-DEVICES-SIM (moved to M4); G-02, G-09, G-10, G-11, G-16 and G-17 closed; existing tests still pass |
 | M2 | A3 deck model, A4 tip model | T1-DECK/TIP green; T3 TIPS/UNIQUE/QUERY/ATOMIC green; G-01, G-05..G-08, G-18 closed (policies may be provisional until captures) |
 | M3 | A5 liquid model, A6 data (after V-F) | T1-LIQ green; T3-CONSERVE green; G-03, G-04, G-12, G-14, G-19 closed |
-| M4 | A7 errors, A8 devices | T2 green except awaiting-capture rows; T4-EX-ERRORS green; G-13 and G-15 closed |
+| M4 | A7 errors, A8 devices | T0-DEVICES-SIM green; T2 green except awaiting-capture rows; T4-EX-ERRORS green; G-13 and G-15 closed |
 | M5 | T5 parity on captured runs | All captured V-ids replay clean; scorecard committed as the baseline |
 
 ---
