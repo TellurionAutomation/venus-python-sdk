@@ -6,11 +6,11 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
-
 from hamilton_venus import StarClient, VantageClient, VenusCommandFailedError
 from hamilton_venus.models import Axis, CoordinateMode, MPH96Pattern, MphPickupMode
-from tests.unit._offline_actions import client_command_actions
+from pydantic import ValidationError
+
+from planner_tests._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
 from venus_run_planner.offline import OfflineRequestError
 

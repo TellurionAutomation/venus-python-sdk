@@ -6,8 +6,6 @@ import warnings
 from collections.abc import Iterator, Mapping
 from typing import Any, Final
 
-from pydantic import BaseModel, ValidationError
-
 from hamilton_venus.models import (
     Add1mLCoreGripParameters,
     Add5mLCoreGripParameters,
@@ -108,6 +106,7 @@ from hamilton_venus.models import (
     TransportToWasteParameters,
     UpdateLiquidClassParameters,
 )
+from pydantic import BaseModel, ValidationError
 
 
 class OfflineRequestError(RuntimeError):

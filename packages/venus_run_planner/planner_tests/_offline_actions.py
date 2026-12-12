@@ -7,7 +7,9 @@ from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 
-_SOURCE_ROOT = Path(__file__).parents[2] / "src" / "hamilton_venus"
+import hamilton_venus
+
+_SOURCE_ROOT = Path(hamilton_venus.__file__).parent
 
 # Floors well under the current counts: they only catch a path or layout change that makes the scan find (almost)
 # nothing, which would otherwise pass every coverage test vacuously.

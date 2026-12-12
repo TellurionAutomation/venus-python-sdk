@@ -16,16 +16,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from hamilton_venus import LiquidClassMismatchError, StarClient, VenusCommandFailedError, VenusError
 from hamilton_venus._internal._async_instrument_client import _AsyncInstrumentClient
 from hamilton_venus._internal._base_instrument_client import _InstrumentSyncClientBase
 from hamilton_venus._internal._run_message_command_dispatcher import _RunMessageCommandDispatcher
+
 from venus_run_planner import OfflineNotSupportedError, OfflineSeamError, OfflineVenus
 from venus_run_planner._offline_simulation import _seam
 from venus_run_planner._offline_simulation._seam import SEAM_TARGETS, OfflineSeam, SeamTarget, signature_shape
 
-# Captured at import, before tests/unit/conftest.py stubs it for every test.
+# Captured at import, before planner_tests/conftest.py stubs it for every test.
 _REAL_LOAD_INSTRUMENT_CONFIG = _InstrumentSyncClientBase._load_instrument_config
 
 TUBE_RACK = {"containerGrids": {"tubes": {"containerDefinition": {"totalDepth": 98.9}}}}

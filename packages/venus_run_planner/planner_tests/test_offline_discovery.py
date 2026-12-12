@@ -6,23 +6,24 @@ import copy
 import enum
 import inspect
 import json
-import subprocess
 import types
 import typing
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+import hamilton_venus
 import pytest
-from pydantic import BaseModel
-from pydantic_core import PydanticUndefined
-
 from hamilton_venus import StarClient, VantageClient, error_simulator, taught_locations
 from hamilton_venus.error_handling import profile
 from hamilton_venus.exceptions import DeckPositionError, VenusCommandFailedError, VenusError
 from hamilton_venus.models import LabwareDefinitionSingleResponse, compound_results, liquid_handling_settings
 from hamilton_venus.teaching import TeachingError
-from tests.unit._offline_actions import client_command_actions
+from pydantic import BaseModel
+from pydantic_core import PydanticUndefined
+
+from planner_tests._isolation import isolate_run_log, isolate_shared_py32_runtime
+from planner_tests._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
 from venus_run_planner._offline_simulation._ack_only import ACK_ONLY_ACTIONS
 from venus_run_planner._offline_simulation._contracts import _ACTION_RESPONSE_MODELS
@@ -32,7 +33,9 @@ from venus_run_planner._offline_simulation._requests import (
 )
 from venus_run_planner._offline_simulation._seam import OfflineNotSupportedError
 
-_REPO_ROOT = Path(__file__).parents[2]
+_PACKAGE_ROOT = Path(__file__).parents[1]
+_SDK_ROOT = Path(hamilton_venus.__file__).parent
+_IGNORED_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 _LABWARE_FIXTURES = Path(__file__).parent / "fixtures" / "labware"
 
 # Public methods that no recording run can cover, with the reason. A method that sends nothing and is not listed
@@ -283,8 +286,8 @@ class SimulatedCommand(typing.NamedTuple):
 class Run(typing.NamedTuple):
     recordings: dict[str, Recording]
     simulated: list[SimulatedCommand]
-    status_before: str
-    status_after: str
+    files_before: list[tuple[str, str, int, int]]
+    files_after: list[tuple[str, str, int, int]]
 
 
 def _prepare_split_wells(client: Any) -> None:
@@ -355,24 +358,32 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
         results.append(SimulatedCommand(command["action"], copy.deepcopy(command["parameters"]), dict(result)))
         return result
 
-    status_before = _repo_status()
+    cwd = tmp_path_factory.mktemp("recording_cwd")
+    files_before = _file_snapshot(cwd)
     with pytest.MonkeyPatch.context() as patch:
+        isolate_run_log(patch, cwd)
+        isolate_shared_py32_runtime(patch, cwd)
+        patch.chdir(cwd)
         # The teaching register=True path writes TaughtLocations.json to the SDK's Active Layout folder.
         patch.setattr(taught_locations, "get_sdk_active_layout_path", lambda: layout)
         patch.setattr(OfflineVenus, "_simulate", capture)
         patch.setitem(ARGUMENT_OVERRIDES, "hit_picking", {"transfer_csv": str(worklist)})
         recordings = {client_name: _record(client_name) for client_name in _CLIENT_FACTORIES}
-    return Run(recordings, results, status_before, _repo_status())
+        files_after = _file_snapshot(cwd)
+    return Run(recordings, results, files_before, files_after)
 
 
-def _repo_status() -> str:
-    return subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=all"],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+def _file_snapshot(cwd: Path) -> list[tuple[str, str, int, int]]:
+    """(tree, relative path, size, mtime) of every file under the cwd, the planner package and the SDK package."""
+    return sorted(
+        (str(root), str(path.relative_to(root)), stat.st_size, stat.st_mtime_ns)
+        for root in (cwd, _PACKAGE_ROOT, _SDK_ROOT)
+        for path in root.rglob("*")
+        if path.is_file()
+        and not _IGNORED_DIRS.intersection(path.parts)
+        and ".coverage" not in path.name
+        and (stat := path.stat())
+    )
 
 
 def _recorded_actions(recordings: dict[str, Recording]) -> set[str]:
@@ -389,9 +400,9 @@ def _senders(recordings: dict[str, Recording], action: str) -> str:
     return ", ".join(methods) or "no recorded method"
 
 
-def test_t0_discovery_the_run_writes_nothing_into_the_repository(run: Run) -> None:
-    """Compares `git status` before and after, so only new or newly changed paths are seen."""
-    assert run.status_after == run.status_before
+def test_t0_discovery_the_run_writes_no_files(run: Run) -> None:
+    """The recording run's cwd, the planner package and the SDK package are unchanged afterwards."""
+    assert run.files_after == run.files_before
 
 
 def test_t0_discovery_the_simulator_refuses_no_recorded_call(run: Run) -> None:

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tests.unit._offline_actions import client_command_actions
+from planner_tests._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
 from venus_run_planner._offline_simulation._ack_only import ACK_ONLY_ACTIONS
 

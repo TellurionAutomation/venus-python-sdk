@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import os
 import runpy
 import sys
 import time
@@ -13,21 +14,38 @@ from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import hamilton_venus
 import pytest
-
 from hamilton_venus import StarClient, VantageClient
 from hamilton_venus.catalog import LABWARE
 from hamilton_venus.dialogs import Deck_Loading_Checklist, Reagent_Addition_Setup
+
 from venus_run_planner import OfflineVenus
 
-ROOT = Path(__file__).parents[2]
-EXAMPLE_ROOT = ROOT / "example_scripts"
+EXAMPLES_ENV_VAR = "VENUS_SDK_EXAMPLES"
+# Floor at the current count: a layout change that makes the glob find fewer scripts must not pass silently.
+MIN_EXAMPLE_SCRIPTS = 61
+
+EXAMPLE_ROOT = Path(
+    os.environ.get(EXAMPLES_ENV_VAR) or Path(hamilton_venus.__file__).parents[2] / "example_scripts"
+)
+if not EXAMPLE_ROOT.is_dir():
+    pytest.skip(
+        f"SDK example scripts not found at {EXAMPLE_ROOT}; set {EXAMPLES_ENV_VAR} to the SDK's example_scripts "
+        "directory, or run against an SDK source checkout",
+        allow_module_level=True,
+    )
 EXAMPLE_SCRIPTS = sorted(
     [
         *sorted((EXAMPLE_ROOT / "star").glob("*.py")),
         *sorted((EXAMPLE_ROOT / "vantage").glob("*.py")),
     ]
 )
+if len(EXAMPLE_SCRIPTS) < MIN_EXAMPLE_SCRIPTS:
+    raise AssertionError(
+        f"found {len(EXAMPLE_SCRIPTS)} example scripts under {EXAMPLE_ROOT}, expected {MIN_EXAMPLE_SCRIPTS}+; "
+        f"check {EXAMPLES_ENV_VAR} or the star/ and vantage/ layout"
+    )
 
 
 def _run_example(

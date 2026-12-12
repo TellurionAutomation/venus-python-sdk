@@ -72,6 +72,7 @@ local_scheme = "no-local-version"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["venus_run_planner*"]
 
 [tool.setuptools.package-data]
 hamilton_venus = [

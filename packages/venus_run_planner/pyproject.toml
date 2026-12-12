@@ -1,0 +1,56 @@
+[project]
+name = "venus-run-planner"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Offline run planner and simulator for Hamilton VENUS SDK protocol scripts"
+license = "MIT"
+authors = [
+    { name = "Hamilton Company" },
+]
+dependencies = [
+    "hamilton-venus-sdk",
+    "pydantic>=2.0,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+venus_run_planner = ["py.typed"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["src", "."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM", "RUF"]
+ignore = ["UP040", "UP047"]
+
+[tool.mypy]
+python_version = "3.11"
+platform = "win32"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["planner_tests"]
+addopts = "--cov=venus_run_planner --cov-branch --cov-report=term-missing"

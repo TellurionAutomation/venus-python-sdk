@@ -27,6 +27,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAIL_LINES="${VERIFY_TAIL_LINES:-25}"
 AUTO_DETECT=0
+EXPLICIT_COMPONENTS=(sdk planner)
 # Python scripts that ship with the agent template. The root component's
 # checks skip them; a project's own scripts/*.py are still checked.
 TEMPLATE_SCRIPTS="brief changes rerun review review_tier usage_audit"
@@ -301,6 +302,18 @@ project_checks() {
   step "sdk mypy" "$ROOT" "$mypy" src/
 }
 
+planner_checks() {
+  wants planner || return 0
+  local pytest ruff mypy dir="$ROOT/packages/venus_run_planner"
+  if ! pytest=$(py_bin pytest) || ! ruff=$(py_bin ruff) || ! mypy=$(py_bin mypy); then
+    missing planner "no pytest, ruff and mypy in .venv/bin or .venv-mac/bin; run: python3 -m venv .venv-mac && .venv-mac/bin/pip install -e '.[dev]' -e 'packages/venus_run_planner[dev]'"
+    return 0
+  fi
+  step "planner pytest" "$dir" "$pytest" -q -p no:cacheprovider --tb=short -o addopts=
+  step "planner ruff" "$dir" "$ruff" check --no-cache -q src/ planner_tests/
+  step "planner mypy" "$dir" "$mypy" src/
+}
+
 # ---------------------------------------------------------------------------
 
 components=""
@@ -308,6 +321,7 @@ components=""
 
 if ((list)); then
   [[ -n "$components" ]] && printf '%s\n' "$components" | cut -d'|' -f1,2 | tr '|' ' '
+  printf '%s\n' "${EXPLICIT_COMPONENTS[@]}"
   exit 0
 fi
 
@@ -318,9 +332,10 @@ while IFS='|' read -r name kind dir; do
 done <<<"$components"
 
 project_checks
+planner_checks
 
 if ((selected == 0)) && [[ -n "$only" ]]; then
-  echo "no component named '$only'. Components: $(printf '%s\n' "$components" | cut -d'|' -f1 | sort -u | tr '\n' ' ')" >&2
+  echo "no component named '$only'. Components: $(printf '%s\n' "$components" | cut -d'|' -f1 | sort -u | tr '\n' ' ')${EXPLICIT_COMPONENTS[*]}" >&2
   exit 64
 fi
 if ((ran == 0)); then

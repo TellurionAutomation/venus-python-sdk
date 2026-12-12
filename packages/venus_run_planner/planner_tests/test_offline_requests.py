@@ -5,9 +5,9 @@ from __future__ import annotations
 import ast
 
 import pytest
-
 from hamilton_venus import StarClient
-from tests.unit._offline_actions import (
+
+from planner_tests._offline_actions import (
     _SOURCE_ROOT,
     client_command_actions,
     response_parsed_actions,
