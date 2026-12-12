@@ -1,8 +1,12 @@
-"""Channel, MagPip, and dispense-on-the-fly offline simulation."""
+"""Channel, MagPip, and dispense-on-the-fly offline simulation.
+
+Provisional failure code: 2102 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
+placeholder until VENUS reports the real one.
+"""
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,6 +17,7 @@ from venus_run_planner._offline_simulation._common import (
     OfflineChannelState,
     SimulationSupportMixin,
 )
+from venus_run_planner._offline_simulation._tip_model import TipRuleError
 
 
 class ChannelSimulationMixin(SimulationSupportMixin):
@@ -50,16 +55,17 @@ class ChannelSimulationMixin(SimulationSupportMixin):
 
         tip_pool = parameters.get("tipPool")
         tip_pool_name = tip_pool if isinstance(tip_pool, str) else None
-        if tip_pool_name is not None and tip_pool_name in self.tip_pool_counts:
-            available = self.tip_pool_counts[tip_pool_name]
-            if available < len(channels):
+        if tip_pool_name is not None and self.tips.has_pool(tip_pool_name):
+            try:
+                self.tips.take_from_pool(tip_pool_name, len(channels))
+            except TipRuleError:
+                available = self.tips.available_count(tip_pool_name)
                 self._simulation_failure(
                     prefix,
                     "tipPickup",
                     f'tip pool "{tip_pool_name}" has {available} tips, but {len(channels)} were requested',
                     2001,
                 )
-            self.tip_pool_counts[tip_pool_name] = available - len(channels)
 
         positions = parameters.get("positions") or []
         for index, channel in enumerate(channels):
@@ -70,8 +76,9 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             state.tip_pool = tip_pool_name
             state.pickup_position = self._position_key(positions[index]) if index < len(positions) else None
 
-        remaining = self.tip_pool_counts.get(tip_pool_name) if tip_pool_name is not None else None
-        return {} if remaining is None else {"remainingTips": remaining}
+        if tip_pool_name is None or not self.tips.has_pool(tip_pool_name):
+            return {}
+        return {"remainingTips": self.tips.available_count(tip_pool_name)}
 
     def _tip_eject(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         channels = self._selected_channels(prefix, parameters)
@@ -87,10 +94,25 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                 f"channel(s) {unloaded} do not have tips loaded",
                 2101,
             )
+        if eject_mode in {"tipPool", "return"}:
+            returned: Counter[str] = Counter()
+            for state in states:
+                returned_pool = tip_pool_name if tip_pool_name is not None else state.tip_pool
+                if returned_pool is not None and self.tips.has_pool(returned_pool):
+                    returned[returned_pool] += 1
+            before = self.tips.clone()
+            try:
+                for returned_pool, count in returned.items():
+                    self.tips.return_to_pool(returned_pool, [None] * count)
+            except TipRuleError:
+                self.tips.restore(before)
+                self._simulation_failure(
+                    prefix,
+                    "tipEject",
+                    f'tip pool "{returned_pool}" has no empty slot for {count} returned tips',
+                    2102,
+                )
         for state in states:
-            returned_pool = tip_pool_name if tip_pool_name is not None else state.tip_pool
-            if eject_mode in {"tipPool", "return"} and returned_pool in self.tip_pool_counts:
-                self.tip_pool_counts[returned_pool] += 1
             state.tip_loaded = False
             state.tip_volume_ul = 0.0
             state.liquid_class = None
@@ -122,7 +144,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                 )
             new_tip_volume = state.tip_volume_ul + volume
             default_tip_type = 3 if prefix == "channels.5mL" else 0
-            tip_type = self.tip_pool_tip_types.get(state.tip_pool or "", default_tip_type)
+            tip_type = self._channel_tip_type(state, default_tip_type)
             capacity = TIP_CAPACITY_UL.get(tip_type, CHANNEL_CAPACITY_UL[prefix])
             if new_tip_volume > capacity:
                 self._simulation_failure(
@@ -222,13 +244,18 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             "activeChannels": [
                 {
                     "channel": channel,
-                    "tipType": self.tip_pool_tip_types.get(state.tip_pool or "", 0),
-                    "tipName": TIP_TYPE_NAMES[self.tip_pool_tip_types.get(state.tip_pool or "", 0)],
+                    "tipType": self._channel_tip_type(state, 0),
+                    "tipName": TIP_TYPE_NAMES[self._channel_tip_type(state, 0)],
                 }
                 for channel, state in self.channels[prefix].items()
                 if state.tip_loaded
             ]
         }
+
+    def _channel_tip_type(self, state: OfflineChannelState, default: int) -> int:
+        if state.tip_pool is not None and self.tips.has_pool(state.tip_pool):
+            return self.tips.tip_type(state.tip_pool)
+        return default
 
     def _move_axis(self, prefix: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         selected = self._selected_channels(prefix, parameters)

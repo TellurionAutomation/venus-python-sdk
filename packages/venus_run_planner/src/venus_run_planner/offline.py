@@ -24,7 +24,6 @@ from venus_run_planner._offline_simulation._common import (
     OfflineHHSState,
     OfflineMPH96State,
     OfflineMPH384State,
-    OfflineTipRack,
     OfflineTransportState,
     OfflineWXSState,
     RecordedCommand,
@@ -47,6 +46,7 @@ from venus_run_planner._offline_simulation._requests import (
 from venus_run_planner._offline_simulation._sdk_version import warn_if_sdk_outdated
 from venus_run_planner._offline_simulation._seam import OfflineSeam
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
+from venus_run_planner._offline_simulation._tip_model import TipModel
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
 from venus_run_planner._offline_simulation._transport import TransportSimulationMixin
 
@@ -111,19 +111,18 @@ class OfflineVenus(
         self.channel_count = channel_count
         self._strict = strict
         self.well_volumes: LabwareKeyedMap[tuple[str, str], float] = LabwareKeyedMap()
-        self.tip_pool_counts = dict(tip_pool_counts or {})
         self.barcodes: LabwareKeyedMap[str, str] = LabwareKeyedMap(barcodes)
         self.deck = DeckModel(strict=strict)
-        self.tip_racks: dict[str, OfflineTipRack] = {}
+        self.tips = TipModel()
+        for pool, count in (tip_pool_counts or {}).items():
+            self.tips.ensure_pool(pool, count, 0)
         self.labware_definitions = {}
         self.saved_decks = {}
-        self.saved_tip_racks = {}
+        self.saved_tips = {}
         self.saved_layouts: dict[str, dict[str, Any]] = {}
         self.liquid_definitions: dict[str, dict[str, Any]] = {}
         self.layout_transport_tools: dict[int, dict[str, Any]] = {}
         self.labware_name_counter = 0
-        self.tip_pool_tip_types: dict[str, int] = {}
-        self.tip_pool_capacities: dict[str, int] = {}
         self.tracked_barcodes: LabwareKeyedMap[tuple[str, str], str] = LabwareKeyedMap()
         self.teaching_channel = 1
         self.teaching_needle_loaded = False

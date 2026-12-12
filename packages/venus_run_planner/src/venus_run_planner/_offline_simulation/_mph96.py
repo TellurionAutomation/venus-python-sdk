@@ -1,4 +1,8 @@
-"""MPH96 offline state transitions and responses."""
+"""MPH96 offline state transitions and responses.
+
+Provisional failure code: 4103 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
+placeholder until VENUS reports the real one.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from venus_run_planner._offline_simulation._common import (
     TIP_CAPACITY_UL,
     SimulationSupportMixin,
 )
+from venus_run_planner._offline_simulation._tip_model import TipRuleError
 
 
 class MPH96SimulationMixin(SimulationSupportMixin):
@@ -75,23 +80,25 @@ class MPH96SimulationMixin(SimulationSupportMixin):
             self._simulation_failure("mph96", "tipPickup", "MPH96 already has tips loaded", 4003)
         tip_pool_value = parameters.get("tipPool")
         tip_pool = tip_pool_value if isinstance(tip_pool_value, str) else None
-        if tip_pool is not None and tip_pool in self.tip_pool_counts:
-            available = self.tip_pool_counts[tip_pool]
-            if available < len(positions):
+        if tip_pool is not None and self.tips.has_pool(tip_pool):
+            try:
+                self.tips.take_footprint(tip_pool, [well for well in MPH96_WELLS if well in positions])
+            except TipRuleError:
+                available = self.tips.available_count(tip_pool)
                 self._simulation_failure(
                     "mph96",
                     "tipPickup",
                     f'tip pool "{tip_pool}" has {available} tips, but {len(positions)} were requested',
                     4004,
                 )
-            self.tip_pool_counts[tip_pool] = available - len(positions)
         self.mph96.loaded_positions = positions
         self.mph96.tip_volumes_ul = dict.fromkeys(positions, 0.0)
         self.mph96.liquid_class = None
         self.mph96.tip_pool = tip_pool
         self.mph96.parked = None
-        remaining = self.tip_pool_counts.get(tip_pool) if tip_pool is not None else None
-        return {} if remaining is None else {"remainingTips": remaining}
+        if tip_pool is None or not self.tips.has_pool(tip_pool):
+            return {}
+        return {"remainingTips": self.tips.available_count(tip_pool)}
 
     def _mph96_tip_eject(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
@@ -109,9 +116,17 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         if (
             eject_mode in {"tipPool", "return"}
             and self.mph96.tip_pool is not None
-            and self.mph96.tip_pool in self.tip_pool_counts
+            and self.tips.has_pool(self.mph96.tip_pool)
         ):
-            self.tip_pool_counts[self.mph96.tip_pool] += len(positions)
+            try:
+                self.tips.return_to_pool(self.mph96.tip_pool, [None] * len(positions))
+            except TipRuleError:
+                self._simulation_failure(
+                    "mph96",
+                    "tipEject",
+                    f'tip pool "{self.mph96.tip_pool}" has no empty slot for {len(positions)} returned tips',
+                    4103,
+                )
         for position in positions:
             self.mph96.loaded_positions.remove(position)
             self.mph96.tip_volumes_ul.pop(position, None)
@@ -125,7 +140,8 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph96", "aspirate", "volume")
         self._require_mph96_tips(positions, "aspirate")
-        tip_type = self.tip_pool_tip_types.get(self.mph96.tip_pool or "", 0)
+        pool = self.mph96.tip_pool
+        tip_type = self.tips.tip_type(pool) if pool is not None and self.tips.has_pool(pool) else 0
         capacity = TIP_CAPACITY_UL.get(tip_type, 300.0)
         for position in positions:
             if self.mph96.tip_volumes_ul[position] + volume > capacity:
@@ -237,7 +253,7 @@ class MPH96SimulationMixin(SimulationSupportMixin):
 
     def _mph96_clear_tip_support(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         tip_pool = str(parameters.get("tipPool", ""))
-        return {"remainingTips": self.tip_pool_counts.get(tip_pool, 0)}
+        return {"remainingTips": self.tips.available_count(tip_pool) if self.tips.has_pool(tip_pool) else 0}
 
     def _mph96_selection(self, parameters: Mapping[str, Any]) -> set[str]:
         selection = parameters.get("mphSelection")

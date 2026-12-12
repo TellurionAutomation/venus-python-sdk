@@ -1,4 +1,8 @@
-"""MPH384 offline state transitions and responses."""
+"""MPH384 offline state transitions and responses.
+
+Provisional failure code: 7102 for a ``tipEject`` back to a tip pool with no empty slot (``POOL_FULL``). It is a
+placeholder until VENUS reports the real one.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from venus_run_planner._offline_simulation._common import (
     TIP_CAPACITY_UL,
     SimulationSupportMixin,
 )
+from venus_run_planner._offline_simulation._tip_model import TipRuleError
 
 
 class MPH384SimulationMixin(SimulationSupportMixin):
@@ -38,22 +43,24 @@ class MPH384SimulationMixin(SimulationSupportMixin):
             self._simulation_failure("mph384", "tipPickup", "MPH384 already has tips loaded", 7001)
         tip_pool_value = parameters.get("tipPool")
         tip_pool = tip_pool_value if isinstance(tip_pool_value, str) else None
-        if tip_pool is not None and tip_pool in self.tip_pool_counts:
-            available = self.tip_pool_counts[tip_pool]
-            if available < len(MPH384_WELLS):
+        if tip_pool is not None and self.tips.has_pool(tip_pool):
+            try:
+                self.tips.take_footprint(tip_pool, MPH384_WELLS)
+            except TipRuleError:
+                available = self.tips.available_count(tip_pool)
                 self._simulation_failure(
                     "mph384",
                     "tipPickup",
                     f'tip pool "{tip_pool}" has {available} tips, but 384 were requested',
                     7002,
                 )
-            self.tip_pool_counts[tip_pool] = available - len(MPH384_WELLS)
         self.mph384.loaded_positions = set(MPH384_WELLS)
         self.mph384.tip_volumes_ul = dict.fromkeys(MPH384_WELLS, 0.0)
         self.mph384.tip_pool = tip_pool
         self.mph384.parked = None
-        remaining = self.tip_pool_counts.get(tip_pool) if tip_pool is not None else None
-        return {} if remaining is None else {"remainingTips": remaining}
+        if tip_pool is None or not self.tips.has_pool(tip_pool):
+            return {}
+        return {"remainingTips": self.tips.available_count(tip_pool)}
 
     def _mph384_tip_eject(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         if not self.mph384.tip_loaded:
@@ -61,9 +68,17 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         if (
             parameters.get("ejectMode") in {"tipPool", "return"}
             and self.mph384.tip_pool is not None
-            and self.mph384.tip_pool in self.tip_pool_counts
+            and self.tips.has_pool(self.mph384.tip_pool)
         ):
-            self.tip_pool_counts[self.mph384.tip_pool] += len(MPH384_WELLS)
+            try:
+                self.tips.return_to_pool(self.mph384.tip_pool, [None] * len(MPH384_WELLS))
+            except TipRuleError:
+                self._simulation_failure(
+                    "mph384",
+                    "tipEject",
+                    f'tip pool "{self.mph384.tip_pool}" has no empty slot for {len(MPH384_WELLS)} returned tips',
+                    7102,
+                )
         self.mph384.loaded_positions.clear()
         self.mph384.tip_volumes_ul.clear()
         self.mph384.liquid_class = None
@@ -74,7 +89,8 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         self._require_mph384_tips("aspirate")
         volume = float(parameters.get("volume", 0.0))
         self._require_positive_value(volume, "mph384", "aspirate", "volume")
-        tip_type = self.tip_pool_tip_types.get(self.mph384.tip_pool or "", 4)
+        pool = self.mph384.tip_pool
+        tip_type = self.tips.tip_type(pool) if pool is not None and self.tips.has_pool(pool) else 4
         capacity = TIP_CAPACITY_UL.get(tip_type, 50.0)
         if volume > capacity:
             self._simulation_failure(

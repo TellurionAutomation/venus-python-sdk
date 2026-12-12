@@ -352,9 +352,9 @@ def test_a_failed_ntr_leaves_the_deck_and_tip_pools_unchanged() -> None:
             star.add_ntr("TIP_50ul_L", "Source", "1", 2, tip_pool="Pool", labware_id="Ntr")
 
         assert [item.name for item in offline.deck.items()] == before
-        assert offline.tip_racks == {}
-        assert "Pool" not in offline.tip_pool_counts
-        assert "Pool" not in offline.tip_pool_capacities
+        assert not offline.tips.has_rack("Ntr_0001")
+        assert not offline.tips.has_pool("Pool")
+        assert offline.tips.pool_names() == []
 
 
 def test_loading_a_deck_restores_tip_rack_pool_membership() -> None:
@@ -363,11 +363,11 @@ def test_loading_a_deck_restores_tip_rack_pool_membership() -> None:
         star.add_tip_rack("TIP_50ul_L", "Tips", "1", tip_pool="Pool", labware_id="Rack")
         star.deck_save("Saved")
         star.remove_labware("Rack")
-        assert offline.tip_racks == {}
+        assert not offline.tips.has_rack("Rack")
 
         star.deck_load("Saved")
 
-        assert [rack.tip_pool for rack in offline.tip_racks.values()] == ["Pool"]
+        assert offline.tips.rack("Rack").pool == "Pool"
 
 
 def test_removing_labware_drops_its_barcode_and_volume_in_any_case() -> None:

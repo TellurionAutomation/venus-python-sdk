@@ -581,6 +581,10 @@ plus `capture.yaml` (section 6.7) and is placed in `fixtures/venus_runs/<id>/`.
   carrier; a missing carrier id; a duplicate plate id; a lid on a plate; a plate on a lid; a plate
   on an adapter/pedestal. *Question:* which placements does VENUS refuse, with what code?
 - **V-A3** Aspirate with `labwareId` not on the deck; aspirate from well `Z99` of a real 96 plate.
+- **V-A4** On a STAR and on a Vantage, call `instrument_get_deck_tracks()` and
+  `instrument_get_deck_dimensions()`, then `add_carrier` at the highest reported track and one past it.
+  *Question:* how many tracks does each deck have, and how does VENUS reject a carrier past the
+  last one? (The simulator uses STAR 54 and a provisional Vantage 60, `VANTAGE_TRACK_COUNT`.)
 
 **B. Transport**
 - **V-B1** For each of `iswap_transport`, `core_transport`, and `iswap_get_labware` +
@@ -588,6 +592,16 @@ plus `capture.yaml` (section 6.7) and is placed in `fixtures/venus_runs/<id>/`.
   `get_occupied_carrier_sites` and `get_labware_on_carrier` afterwards.
 - **V-B2** Move onto an occupied site; `iswap_park` while holding; `transport_return_labware` with
   no origin; `transport.*.holdLid` then a query of the plate's top labware.
+- **V-B3** Transport destination resolution. In VENUS a transport takes a source and a destination
+  labware sequence; the SDK sends only `labwareName` plus a destination `carrier`/`site`, so the
+  WebAPI builds the destination itself. With `iswap_transport` and with `iswap_get_labware` +
+  `iswap_put_labware`, move a plate and, separately, a lid onto (a) an empty site, (b) a site
+  holding a plate, (c) a site holding a lidded plate. Also put a held lid (from `core_hold_lid`)
+  back to the carrier/site of its own plate. Record each response and return code, then
+  `get_top_labware`, `get_labware_location` and `get_occupied_carrier_sites`. *Question:* does
+  the WebAPI aim at the site itself, at the top of the stack on it, or refuse; and does that
+  depend on the labware pair? Run in VENUS simulation mode first: case (b) can collide on
+  hardware. Repeat on hardware only with empty labware and someone watching.
 
 **C. Tips**
 - **V-C1** A 96-tip pool. Pickups of 1 channel, then 8, then channels [1,3,5], with
@@ -647,7 +661,7 @@ plus `capture.yaml` (section 6.7) and is placed in `fixtures/venus_runs/<id>/`.
 ### 7.3 Priority order
 
 1. **V-F1, V-F2, V-F3** (reference data). These unblock A6 and most T1 assertions.
-2. **V-A1, V-A2, V-B1, V-C1, V-C3, V-D1** (decide the core state-model policies).
+2. **V-A1, V-A2, V-A4, V-B1, V-B3, V-C1, V-C3, V-D1** (decide the core state-model policies).
 3. **V-G1, V-G2** (error parity).
 4. The rest.
 
@@ -677,6 +691,8 @@ plus `capture.yaml` (section 6.7) and is placed in `fixtures/venus_runs/<id>/`.
 | Q6 | Height ↔ volume accuracy of VENUS's container model | V-D3 |
 | Q7 | MPH96 quadrant handling on 384-well plates | V-E2 |
 | Q8 | Exact error response shapes and recovery sequences | V-G1, V-G2 |
+| Q9 | How many deck tracks do STAR and Vantage have (Vantage: 59 or 60)? | V-A4 |
+| Q10 | Where does the WebAPI put labware transported to an occupied site: on the site, on top of the stack, or nowhere (refused)? Does it depend on the labware pair? | V-B3 |
 
 ---
 

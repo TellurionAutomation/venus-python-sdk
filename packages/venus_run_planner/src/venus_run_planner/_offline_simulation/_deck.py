@@ -1,4 +1,12 @@
-"""Deck layout, labware, and tip-pool offline simulation."""
+"""Deck layout, labware, and tip-pool offline simulation.
+
+Provisional policies, pending a VENUS capture:
+
+- ``setTipCounter`` failures (a tip rule broken, or a malformed ``availableTips``) return code 6120, a placeholder.
+  The tip model is unchanged.
+- ``setTipCounter`` listing a rack that is not in the pool: a pool with no real racks gets its virtual rack rebuilt
+  with the listed tip count; a pool with real racks fills that many slots from the front.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +17,6 @@ from pathlib import PureWindowsPath
 from typing import Any
 
 from venus_run_planner._offline_simulation._common import (
-    OfflineTipRack,
     SimulationSupportMixin,
     labware_grid,
     labware_wells,
@@ -25,6 +32,7 @@ from venus_run_planner._offline_simulation._deck_model import (
     labware_key,
 )
 from venus_run_planner._offline_simulation._requests import sent_value
+from venus_run_planner._offline_simulation._tip_model import TipRuleError, virtual_rack_name
 
 _LABWARE_ADD_KINDS = {
     "addCarrier": "carrier",
@@ -41,6 +49,7 @@ _LABWARE_ADD_KINDS = {
     "addLiquidWaste": "waste",
 }
 _NOMINAL_Z = 200.0
+_ERR_TIP_COUNTER = 6120
 _TRANSPORT_TOOL_ACTIONS = {"add1mLCoreGrip", "add5mLCoreGrip", "addQCG", "removeTransportTool"}
 
 
@@ -187,14 +196,13 @@ class DeckSimulationMixin(SimulationSupportMixin):
             name = str(parameters.get("deck", ""))
             if name in self.saved_decks:
                 self.deck.restore(self.saved_decks[name])
-                self.tip_racks.clear()
-                self.tip_racks.update(self.saved_tip_racks[name])
+                self.tips.restore(self.saved_tips[name])
                 self._reconcile_held_state()
             return {}
         if operation == "deleteSavedDeck":
             name = str(parameters.get("name", ""))
             self.saved_decks.pop(name, None)
-            self.saved_tip_racks.pop(name, None)
+            self.saved_tips.pop(name, None)
             return {}
         if operation == "importDeck":
             self.labware_name_counter += 1
@@ -228,7 +236,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _snapshot_deck(self, name: str) -> None:
         self.saved_decks[name] = self.deck.clone()
-        self.saved_tip_racks[name] = dict(self.tip_racks)
+        self.saved_tips[name] = self.tips.clone()
 
     def _add_labware(self, operation: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         kind = _LABWARE_ADD_KINDS[operation]
@@ -243,6 +251,13 @@ class DeckSimulationMixin(SimulationSupportMixin):
             else:
                 site = Site(carrier, str(sent_value(parameters, "site", ""))) if carrier else None
                 self.deck.add(item, site)
+                if kind == "tip_rack":
+                    self.tips.add_rack(
+                        str(sent_value(parameters, "tipPool") or f"{name}_tips"),
+                        item.name,
+                        self._tip_type_for_definition(definition),
+                        labware_wells(item),
+                    )
                 if operation == "addLiddedPlate":
                     lid = self._new_item(
                         str(sent_value(parameters, "lidName") or f"{name}_lid"),
@@ -255,12 +270,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
         if kind == "tip_rack":
             tip_pool = str(sent_value(parameters, "tipPool") or f"{name}_tips")
             tip_type = self._tip_type_for_definition(definition)
-            self.tip_racks[item.key] = OfflineTipRack(tip_pool, tip_type)
             rows, columns = labware_grid(item)
             total = rows * columns
-            self.tip_pool_tip_types[tip_pool] = tip_type
-            self.tip_pool_capacities[tip_pool] = self.tip_pool_capacities.get(tip_pool, 0) + total
-            self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
             return {
                 "totalTips": total,
                 "tipPoolName": tip_pool,
@@ -282,14 +293,9 @@ class DeckSimulationMixin(SimulationSupportMixin):
             for name in names:
                 item = self._new_item(name, "tip_rack", definition)
                 self.deck.add(item, site)
-                self.tip_racks[item.key] = OfflineTipRack(tip_pool, tip_type)
+                self.tips.add_rack(tip_pool, item.name, tip_type, labware_wells(item))
         rows, columns = self._grid_size("tip_rack", definition)
-        self.tip_pool_tip_types[tip_pool] = tip_type
         tips_per_rack = rows * columns
-        self.tip_pool_capacities[tip_pool] = (
-            self.tip_pool_capacities.get(tip_pool, 0) + tips_per_rack * count
-        )
-        self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
         return {
             "totalTips": tips_per_rack * count,
             "tipPoolName": tip_pool,
@@ -318,7 +324,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             if state.held_labware is not None and labware_key(state.held_labware) in removed_keys:
                 self._clear_transport(tool)
         for item in removed:
-            self.tip_racks.pop(item.key, None)
+            self.tips.remove_rack(item.name)
             self.barcodes.pop(item.name, None)
             for tracked in (self.tracked_barcodes, self.well_volumes):
                 for key in [key for key in tracked if labware_key(key[0]) == item.key]:
@@ -357,43 +363,36 @@ class DeckSimulationMixin(SimulationSupportMixin):
     ) -> Mapping[str, Any] | None:
         tip_pool = str(parameters["tipPool"]) if "tipPool" in parameters else ""
         if operation in {"initializeTipCounter", "resetTipCounter"}:
-            if tip_pool in self.tip_pool_capacities:
-                self.tip_pool_counts[tip_pool] = self.tip_pool_capacities[tip_pool]
-            else:
-                self.tip_pool_counts.setdefault(tip_pool, 96)
-                self.tip_pool_capacities.setdefault(tip_pool, self.tip_pool_counts[tip_pool])
-                self.tip_pool_tip_types.setdefault(tip_pool, 0)
+            self.tips.ensure_pool(tip_pool, 96, 0)
+            self.tips.reset(tip_pool)
             return {}
         if operation == "setTipCounter":
-            available = parameters.get("availableTips") or []
-            count = sum(len(rack.get("positions") or []) for rack in available)
-            self.tip_pool_counts[tip_pool] = count
-            self.tip_pool_capacities[tip_pool] = max(count, self.tip_pool_capacities.get(tip_pool, count))
+            self._set_tip_counter(tip_pool, parameters.get("availableTips") or [])
             return {}
         if operation == "getTipCounter":
             return self._tip_counter(tip_pool)
         if operation == "getTipCounters":
-            return {"tipCounterNames": sorted(set(self.tip_pool_tip_types) | set(self.tip_pool_counts))}
+            return {"tipCounterNames": sorted(self.tips.pool_names())}
         if operation == "getAvailableTips":
             return {
-                "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
-                "availableTips": self._available_tips(tip_pool),
+                "totalAvailableTips": self._available_count(tip_pool),
+                "availableTips": self._tip_racks_payload(self._available_tips(tip_pool)),
             }
         if operation == "getEmptyTips":
-            return {"totalEmptyTips": 0, "emptyTips": []}
+            return {
+                "totalEmptyTips": self._empty_count(tip_pool),
+                "emptyTips": self._tip_racks_payload(self._empty_tips(tip_pool)),
+            }
         if operation == "getMissingRacks":
             return {"missingRacks": []}
         if operation == "showTipCounters":
             requested = parameters.get("tipPools")
-            names = requested if isinstance(requested, list) else sorted(self.tip_pool_counts)
+            names = requested if isinstance(requested, list) else sorted(self.tips.pool_names())
             return {"tipCounters": [self._tip_counter_summary(name) for name in names]}
         if operation == "showTipCounter":
             return {
-                "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
-                "availableTips": {
-                    next(iter(rack)): next(iter(rack.values()))
-                    for rack in self._available_tips(tip_pool)
-                },
+                "totalAvailableTips": self._available_count(tip_pool),
+                "availableTips": self._tip_racks_summary(tip_pool),
                 "missingRacks": [],
                 "cancelSelected": False,
             }
@@ -403,15 +402,14 @@ class DeckSimulationMixin(SimulationSupportMixin):
         return None
 
     def _tip_counter(self, tip_pool: str) -> Mapping[str, Any]:
-        available = self.tip_pool_counts.get(tip_pool, 0)
-        consumed = max(0, self.tip_pool_capacities.get(tip_pool, available) - available)
-        tip_type = self.tip_pool_tip_types.get(tip_pool, 0)
+        known = self.tips.has_pool(tip_pool)
+        tip_type = self.tips.tip_type(tip_pool) if known else 0
         return {
-            "totalAvailableTips": available,
-            "totalEmptyTips": 0,
-            "totalConsumedTips": consumed,
-            "availableTips": self._available_tips(tip_pool),
-            "emptyTips": [],
+            "totalAvailableTips": self._available_count(tip_pool),
+            "totalEmptyTips": self._empty_count(tip_pool),
+            "totalConsumedTips": self.tips.consumed_count(tip_pool) if known else 0,
+            "availableTips": self._tip_racks_payload(self._available_tips(tip_pool)),
+            "emptyTips": self._tip_racks_payload(self._empty_tips(tip_pool)),
             "missingRacks": [],
             "tipType": tip_type,
             "tipTypeId": str(tip_type),
@@ -420,35 +418,80 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _tip_counter_summary(self, tip_pool: str) -> Mapping[str, Any]:
         return {
             "tipCounter": tip_pool,
-            "totalAvailableTips": self.tip_pool_counts.get(tip_pool, 0),
-            "availableTips": {
-                next(iter(rack)): next(iter(rack.values()))
-                for rack in self._available_tips(tip_pool)
-            },
+            "totalAvailableTips": self._available_count(tip_pool),
+            "availableTips": self._tip_racks_summary(tip_pool),
             "missingRacks": [],
         }
 
-    def _available_tips(self, tip_pool: str) -> list[dict[str, dict[str, Any]]]:
-        remaining = self.tip_pool_counts.get(tip_pool, 0)
-        racks = []
-        for item in self.deck.of_kind("tip_rack"):
-            rack = self.tip_racks.get(item.key)
-            if rack is None or rack.tip_pool != tip_pool:
-                continue
-            positions = list(labware_wells(item)[:remaining])
-            if positions:
-                racks.append(
-                    {
-                        item.name: {
-                            "count": len(positions),
-                            "positions": positions,
-                        }
-                    }
+    def _set_tip_counter(self, tip_pool: str, available_tips: object) -> None:
+        listed = self._parse_available_tips(available_tips)
+        if not listed and not self.tips.has_pool(tip_pool):
+            return
+        before = self.tips.clone()
+        try:
+            self._apply_tip_counter(tip_pool, listed)
+        except TipRuleError as err:
+            self.tips.restore(before)
+            self._simulation_failure("tipPool", "setTipCounter", err.message, _ERR_TIP_COUNTER)
+
+    def _parse_available_tips(self, available_tips: object) -> dict[str, list[str]]:
+        if not isinstance(available_tips, list):
+            self._simulation_failure("tipPool", "setTipCounter", "availableTips must be a list", _ERR_TIP_COUNTER)
+        listed: dict[str, list[str]] = {}
+        for entry in available_tips:
+            if not isinstance(entry, Mapping):
+                self._simulation_failure(
+                    "tipPool", "setTipCounter", "availableTips entries must be objects", _ERR_TIP_COUNTER
                 )
-                remaining -= len(positions)
-            if remaining <= 0:
-                break
-        return racks
+            for name, state in entry.items():
+                positions = (state.get("positions") or []) if isinstance(state, Mapping) else None
+                if not isinstance(positions, list) or not all(isinstance(well, str) for well in positions):
+                    self._simulation_failure(
+                        "tipPool",
+                        "setTipCounter",
+                        f"tip rack {name!r} needs a list of position strings",
+                        _ERR_TIP_COUNTER,
+                    )
+                merged = listed.setdefault(str(name), [])
+                merged.extend(well for well in dict.fromkeys(positions) if well not in merged)
+        return listed
+
+    def _apply_tip_counter(self, tip_pool: str, listed: dict[str, list[str]]) -> None:
+        known = self.tips.has_pool(tip_pool)
+        if known and all(self.tips.has_rack(name) and self.tips.rack(name).pool == tip_pool for name in listed):
+            self.tips.set_available(tip_pool, listed)
+            return
+        total = sum(len(wells) for wells in listed.values())
+        if known and any(not rack.virtual for rack in self.tips.racks_in(tip_pool)):
+            self.tips.set_count(tip_pool, total)
+            return
+        capacity = max(self.tips.capacity(tip_pool) if known else 0, total)
+        tip_type = self.tips.tip_type(tip_pool) if known else 0
+        self.tips.remove_rack(virtual_rack_name(tip_pool))
+        self.tips.ensure_pool(tip_pool, capacity, tip_type, total)
+
+    def _available_count(self, tip_pool: str) -> int:
+        return self.tips.available_count(tip_pool) if self.tips.has_pool(tip_pool) else 0
+
+    def _empty_count(self, tip_pool: str) -> int:
+        return sum(len(wells) for wells in self._empty_tips(tip_pool).values())
+
+    def _available_tips(self, tip_pool: str) -> dict[str, list[str]]:
+        return self.tips.available(tip_pool) if self.tips.has_pool(tip_pool) else {}
+
+    def _empty_tips(self, tip_pool: str) -> dict[str, list[str]]:
+        return self.tips.empty(tip_pool) if self.tips.has_pool(tip_pool) else {}
+
+    def _tip_racks_payload(self, racks: Mapping[str, list[str]]) -> list[dict[str, dict[str, Any]]]:
+        return [
+            {name: {"count": len(wells), "positions": wells}}
+            for name, wells in racks.items()
+            if wells and not self.tips.rack(name).virtual
+        ]
+
+    def _tip_racks_summary(self, tip_pool: str) -> dict[str, dict[str, Any]]:
+        payload = self._tip_racks_payload(self._available_tips(tip_pool))
+        return {name: state for entry in payload for name, state in entry.items()}
 
     def _get_labware_params(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         item = self._require_labware("getLabwareParamsFromID", str(parameters.get("labwareName", "")))
@@ -727,8 +770,8 @@ class DeckSimulationMixin(SimulationSupportMixin):
             "LayoutTracking": {},
             "CarrierTracking": carrier_tracking,
             "TipCounterTracking": {
-                pool: {"available": self.tip_pool_counts.get(pool, 0)}
-                for pool in self.tip_pool_counts
+                pool: {"available": self.tips.available_count(pool)}
+                for pool in self.tips.pool_names()
             },
             "ToolTracking": dict(self.layout_transport_tools),
             "TipSupportTracking": {},

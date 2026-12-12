@@ -11,6 +11,7 @@ from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
 
 from venus_run_planner._offline_simulation._deck_model import DeckModel, DeckRuleError, LabwareItem, labware_key
+from venus_run_planner._offline_simulation._tip_model import TipModel
 
 CHANNEL_PREFIXES = ("channels.1mL", "channels.5mL", "channels.MagPip")
 CHANNEL_CAPACITY_UL = {
@@ -100,14 +101,6 @@ class OfflineTransportState:
 
 class OfflineMPH384State(OfflineMPH96State):
     """Current state of the simulated 384-channel head."""
-
-
-@dataclass
-class OfflineTipRack:
-    """Tip-pool membership of one tip rack. Provisional until the tip-slot model (A4) replaces it."""
-
-    tip_pool: str
-    tip_type: int
 
 
 _K = TypeVar("_K", str, tuple[str, str])
@@ -215,21 +208,18 @@ class SimulationSupportMixin:
 
     channel_count: int
     well_volumes: LabwareKeyedMap[tuple[str, str], float]
-    tip_pool_counts: dict[str, int]
     barcodes: LabwareKeyedMap[str, str]
     channels: dict[str, dict[int, OfflineChannelState]]
     mph96: OfflineMPH96State
     mph384: OfflineMPH384State
     transport_tools: dict[str, OfflineTransportState]
     deck: DeckModel
-    tip_racks: dict[str, OfflineTipRack]
+    tips: TipModel
     labware_name_counter: int
-    tip_pool_tip_types: dict[str, int]
-    tip_pool_capacities: dict[str, int]
     tracked_barcodes: LabwareKeyedMap[tuple[str, str], str]
     labware_definitions: dict[str, tuple[dict[str, Any], bool]]
     saved_decks: dict[str, DeckModel]
-    saved_tip_racks: dict[str, dict[str, OfflineTipRack]]
+    saved_tips: dict[str, TipModel]
     saved_layouts: dict[str, dict[str, Any]]
     liquid_definitions: dict[str, dict[str, Any]]
     layout_transport_tools: dict[int, dict[str, Any]]
@@ -308,25 +298,15 @@ class SimulationSupportMixin:
     def _deck_rules(self, prefix: str, operation: str) -> Iterator[None]:
         """Turn a :class:`DeckRuleError` raised inside the block into a VENUS failure.
 
-        The deck and the tip-pool side maps are restored first, so a failed command changes nothing.
+        The deck and the tip model are restored first, so a failed command changes nothing.
         """
         deck = self.deck.clone()
-        tip_racks = dict(self.tip_racks)
-        tip_types = dict(self.tip_pool_tip_types)
-        capacities = dict(self.tip_pool_capacities)
-        counts = dict(self.tip_pool_counts)
+        tips = self.tips.clone()
         try:
             yield
         except DeckRuleError as err:
             self.deck.restore(deck)
-            self.tip_racks.clear()
-            self.tip_racks.update(tip_racks)
-            self.tip_pool_tip_types.clear()
-            self.tip_pool_tip_types.update(tip_types)
-            self.tip_pool_capacities.clear()
-            self.tip_pool_capacities.update(capacities)
-            self.tip_pool_counts.clear()
-            self.tip_pool_counts.update(counts)
+            self.tips.restore(tips)
             self._simulation_failure(prefix, operation, err.message, err.code)
 
     def _clear_transport(self, tool: str) -> None:
