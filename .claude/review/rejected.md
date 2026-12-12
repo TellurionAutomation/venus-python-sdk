@@ -18,3 +18,19 @@ Review packets list these so the reviewer doesn't raise them again.
 - Commit: 357af7a
 - Content: 9c612089b54075404f2d3202bbd355b696b43b4d
 - Lines: 12-14 (code 318d42f43321)
+
+## .github/workflows/ci.yml
+- Finding: sdk and planner jobs share a pip cache key
+- Reason: harmless; both jobs install the same dependency set
+- Date: 2026-12-12
+- Commit: 8792860
+- Content: 4ba63f0a10cca13eb78b060b0956129c175051b4
+- Lines: 36-38 (code 241e8a717c6b)
+
+## packages/venus_run_planner/planner_tests/test_offline_examples.py
+- Finding: module-level tkinter import fails collection on runners without libtk
+- Reason: setup-python builds ship tk; the first CI run settles it, no speculative change
+- Date: 2026-12-12
+- Commit: 8792860
+- Content: e1df88f04c078a1ce06c8648bf7039a9b587fbc9
+- Lines: 10-11 (code efbf646dc1a7)

@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  # Push only: a pull_request trigger would run every branch twice.
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Keep a result for every commit on main.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  sdk:
+    name: SDK (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            packages/venus_run_planner/pyproject.toml
+
+      - name: Install the SDK with dev tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]'
+
+      - name: Lint with ruff
+        run: ruff check src/ tests/
+
+      - name: Type-check with mypy
+        run: mypy src/
+
+      - name: Run the SDK tests
+        run: pytest -q -p no:cacheprovider --tb=short -o addopts=
+
+  planner:
+    name: Planner (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            packages/venus_run_planner/pyproject.toml
+
+      - name: Install the SDK (non-editable)
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: Install the planner with dev tools
+        run: pip install -e 'packages/venus_run_planner[dev]'
+
+      - name: Lint with ruff
+        working-directory: packages/venus_run_planner
+        run: ruff check src/ planner_tests/ tools/
+
+      - name: Type-check with mypy
+        working-directory: packages/venus_run_planner
+        run: mypy src/ tools/
+
+      - name: Run the planner tests
+        working-directory: packages/venus_run_planner
+        env:
+          HAMILTON_VENUS_ROOT: ${{ github.workspace }}
+          VENUS_SDK_EXAMPLES: ${{ github.workspace }}/example_scripts
+        run: pytest -q --tb=short
+
+      - name: Check the coverage gate
+        working-directory: packages/venus_run_planner
+        run: python tools/coverage_gate.py
