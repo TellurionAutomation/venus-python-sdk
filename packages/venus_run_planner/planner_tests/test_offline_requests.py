@@ -3,9 +3,29 @@
 from __future__ import annotations
 
 import ast
+from typing import Any
 
 import pytest
 from hamilton_venus import StarClient
+from hamilton_venus.models import (
+    AutoloadLoadCarrierByIdParameters,
+    AutoloadLoadCarrierByTrackParameters,
+    ChannelDispenseOnTheFlyParameters,
+    LabwareDefinitionParameters,
+    LayoutAddSplitWellSiteParameters,
+    LiquidClassDefinition,
+    LiquidClassImportParameters,
+    MagPipDispenseOnTheFlyParameters,
+    ScanPositions,
+    SplitWellSlotInput,
+    TeachingDirection,
+    TeachingMeasureXYParameters,
+    TeachingMoveParameters,
+    UpdateLiquidClassParameters,
+)
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from pydantic import BaseModel
 
 from planner_tests._offline_actions import (
     _SOURCE_ROOT,
@@ -20,6 +40,7 @@ from venus_run_planner._offline_simulation._requests import (
     CHANNEL_ACTION_PREFIXES,
     OfflineFidelityWarning,
     OfflineRequestError,
+    _model_input,
     prepare_request,
     sent_value,
 )
@@ -83,6 +104,134 @@ def test_t0_resp_coverage_no_action_is_both_modeled_and_exempt() -> None:
 def test_t0_resp_coverage_no_exemption_is_stale() -> None:
     stale = set(_UNMODELED_RESPONSES) - response_parsed_actions()
     assert not stale, f"stale exemptions: {sorted(stale)}"
+
+
+_JSON_SCALAR = st.none() | st.booleans() | st.integers(-(2**31), 2**31 - 1) | st.text(max_size=8)
+_JSON_OBJECT = st.dictionaries(st.text(min_size=1, max_size=8), _JSON_SCALAR, max_size=3)
+_SCAN_POSITIONS = st.none() | st.from_type(ScanPositions) | st.lists(st.integers(1, 99), min_size=1, max_size=5)
+_EXCLUDED_POSITIONS = st.lists(st.text(max_size=4), max_size=3)
+
+
+def _from_wire(model: type[BaseModel], **fields: st.SearchStrategy[Any]) -> st.SearchStrategy[BaseModel]:
+    """Builds a model from strategies keyed by wire alias (the models reject their Python field names)."""
+    return st.fixed_dictionaries(fields).map(model.model_validate)
+
+
+def _strategy_overrides() -> dict[type[BaseModel], st.SearchStrategy[BaseModel]]:
+    """Explicit strategies for the request models that ``st.from_type`` cannot build on its own."""
+    return {
+        # Hypothesis cannot resolve typing.Any (dict[str, Any] fields) or default_factory fields.
+        LabwareDefinitionParameters: _from_wire(
+            LabwareDefinitionParameters, labwareDefinition=st.text(), definition=_JSON_OBJECT
+        ),
+        LayoutAddSplitWellSiteParameters: _from_wire(
+            LayoutAddSplitWellSiteParameters,
+            splitLabwareName=st.text(),
+            parentLabwareName=st.text(),
+            parentWell=st.text(),
+            definition=_JSON_OBJECT,
+            slots=st.lists(st.builds(SplitWellSlotInput, well=st.text()), max_size=3),
+        ),
+        LiquidClassImportParameters: _from_wire(
+            LiquidClassImportParameters, definitions=st.lists(_JSON_OBJECT, max_size=3)
+        ),
+        UpdateLiquidClassParameters: _from_wire(
+            UpdateLiquidClassParameters, definition=st.builds(LiquidClassDefinition)
+        ),
+        ChannelDispenseOnTheFlyParameters: _from_wire(
+            ChannelDispenseOnTheFlyParameters,
+            channels=st.lists(st.integers(1, 16), min_size=1, max_size=4),
+            labwareName=st.text(),
+            volumes=st.floats(0, 1000),
+            labwareSurfaceDistance=st.floats(0, 100),
+            excludedPositions=_EXCLUDED_POSITIONS,
+        ),
+        MagPipDispenseOnTheFlyParameters: st.builds(
+            MagPipDispenseOnTheFlyParameters, excluded_positions=_EXCLUDED_POSITIONS
+        ),
+        # Optional constrained floats trip hypothesis's constraint handling.
+        TeachingMeasureXYParameters: _from_wire(
+            TeachingMeasureXYParameters,
+            safeHeight=st.floats(100, 334),
+            minSearchZ=st.floats(100, 334),
+            wellWidth=st.floats(2, 100),
+            direction=st.from_type(TeachingDirection),
+            stepDistance=st.floats(0.3, 2.4),
+        ),
+        TeachingMoveParameters: _from_wire(
+            TeachingMoveParameters,
+            x=st.floats(0, 500),
+            y=st.floats(0, 500),
+            z=st.floats(105, 245),
+            zTraverse=st.floats(105, 245),
+        ),
+        # scanPositions is None, a ScanPositions, or a list of 1-based positions (the SDK sends a "1,2,3" string).
+        AutoloadLoadCarrierByIdParameters: _from_wire(
+            AutoloadLoadCarrierByIdParameters, carrierId=st.text(), scanPositions=_SCAN_POSITIONS
+        ),
+        AutoloadLoadCarrierByTrackParameters: _from_wire(
+            AutoloadLoadCarrierByTrackParameters, trackId=st.integers(1, 54), scanPositions=_SCAN_POSITIONS
+        ),
+    }
+
+
+_OVERRIDES = _strategy_overrides()
+
+_MPH96_TIP_EJECT = "mph96.tipEject"
+_ROUNDTRIP_ACTIONS = sorted(a for a, m in _ACTION_REQUEST_MODELS.items() if isinstance(m, type))
+_EXPECTED_ROUNDTRIP_ACTION_COUNT = 136
+_ROUNDTRIP_SETTINGS = settings(
+    max_examples=15,
+    deadline=None,
+    derandomize=True,
+    # parametrize runs the one @given body once per action, which hypothesis flags as differing executors.
+    suppress_health_check=[HealthCheck.differing_executors],
+)
+
+
+def test_t0_req_roundtrip_the_action_filter_has_not_shrunk() -> None:
+    assert len(_ROUNDTRIP_ACTIONS) == len(_ACTION_REQUEST_MODELS) == _EXPECTED_ROUNDTRIP_ACTION_COUNT
+    assert _MPH96_TIP_EJECT in _ROUNDTRIP_ACTIONS
+
+
+# Stale-override guard: strict xfail would not notice an override whose model no action uses any more.
+def test_t0_req_roundtrip_no_strategy_override_is_stale() -> None:
+    assert set(_OVERRIDES) <= set(_ACTION_REQUEST_MODELS.values())
+
+
+def _request_strategy(action: str) -> st.SearchStrategy[Any]:
+    model = _ACTION_REQUEST_MODELS[action]
+    override = _OVERRIDES.get(model)
+    return st.from_type(model) if override is None else override
+
+
+@pytest.mark.parametrize("action", [a for a in _ROUNDTRIP_ACTIONS if a != _MPH96_TIP_EJECT])
+@_ROUNDTRIP_SETTINGS
+@given(data=st.data())
+def test_t0_req_roundtrip_sdk_request_is_read_back_by_the_simulator(action: str, data: st.DataObject) -> None:
+    request = data.draw(_request_strategy(action))
+    payload = request.model_dump(by_alias=True, exclude_none=True)
+
+    view = prepare_request(action, payload, strict=True)
+
+    assert dict(view) == payload
+    assert type(request).model_validate(_model_input(action, payload)) == request
+
+
+# A strict xfail would pass on any OfflineRequestError; this pins the one known cause. Once the SDK bug is fixed it
+# fails with "DID NOT RAISE", and mph96.tipEject should move back into the parametrized test above.
+@_ROUNDTRIP_SETTINGS
+@given(data=st.data())
+def test_t0_req_roundtrip_known_bug_mph96_tip_eject_rejects_its_own_mph_pattern(data: st.DataObject) -> None:
+    """SDK bug: mphPattern is dumped as the pattern int, but mph_selection also validates from that alias."""
+    # mphSelection, when sent, is read first and hides the bug, so only requests with just mphPattern hit it.
+    request = data.draw(
+        _request_strategy(_MPH96_TIP_EJECT).filter(lambda r: r.mph_pattern is not None and r.mph_selection is None)
+    )
+    payload = request.model_dump(by_alias=True, exclude_none=True)
+
+    with pytest.raises(OfflineRequestError, match=r"mphPattern\.list"):
+        prepare_request(_MPH96_TIP_EJECT, payload, strict=True)
 
 
 VALID_TIP_POOL = {"tipPool": "Tips"}

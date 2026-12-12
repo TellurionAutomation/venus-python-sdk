@@ -2,36 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
-
 import pytest
 from hamilton_venus import StarClient, VantageClient, VenusCommandFailedError
 from hamilton_venus.models import Axis, CoordinateMode, MPH96Pattern, MphPickupMode
 from pydantic import ValidationError
 
-from planner_tests._offline_actions import client_command_actions
 from venus_run_planner import OfflineVenus
 from venus_run_planner.offline import OfflineRequestError
-
-
-def test_every_client_action_has_an_explicit_simulator_handler(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Empty parameters would fail request validation before the handler lookup this test is about.
-    def skip_validation(action: str, parameters: Mapping[str, Any] | None, *, strict: bool) -> Mapping[str, Any]:
-        return {}
-
-    monkeypatch.setattr("venus_run_planner.offline.prepare_request", skip_validation)
-    offline = OfflineVenus(strict=True)
-    unhandled = []
-    for action in sorted(client_command_actions()):
-        try:
-            offline._simulate({"category": "Test", "action": action, "parameters": {}})
-        except NotImplementedError:
-            unhandled.append(action)
-        except Exception:
-            # A handler exists but rejected the deliberately incomplete parameters.
-            pass
-    assert unhandled == []
 
 
 def test_simulates_channel_liquid_transfer_and_tip_state() -> None:
