@@ -17,8 +17,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
 
 from hamilton_venus.exceptions import VenusError
-from hamilton_venus.models import CommandResponse, ConnectionState
+from hamilton_venus.models import CommandResponse, ConnectionState, InstrumentType
 
+from venus_run_planner._offline_simulation._deck_model import TRACK_COUNT
+from venus_run_planner._offline_simulation._instrument import VANTAGE_TRACK_COUNT
 from venus_run_planner._offline_simulation._sdk_version import describe_sdk_versions
 
 if TYPE_CHECKING:
@@ -129,6 +131,8 @@ def _wait_for_response(offline: OfflineVenus) -> object:
 def _start(offline: OfflineVenus) -> object:
     async def start(instrument: Any, *, auto_connect: bool = True, deck_name: str | None = None) -> None:
         venus = instrument._venus
+        is_vantage = instrument._instrument_type == InstrumentType.Vantage
+        offline.deck.track_count = VANTAGE_TRACK_COUNT if is_vantage else TRACK_COUNT
         venus.set_before_command(instrument._before_command)
         venus.reset_command_state()
         offline.instrument_connected = False

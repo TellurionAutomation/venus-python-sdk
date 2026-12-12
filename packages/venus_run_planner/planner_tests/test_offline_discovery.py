@@ -16,7 +16,7 @@ import hamilton_venus
 import pytest
 from hamilton_venus import StarClient, VantageClient, error_simulator, taught_locations
 from hamilton_venus.error_handling import profile
-from hamilton_venus.exceptions import DeckPositionError, VenusCommandFailedError, VenusError
+from hamilton_venus.exceptions import VenusCommandFailedError, VenusError
 from hamilton_venus.models import LabwareDefinitionSingleResponse, compound_results, liquid_handling_settings
 from hamilton_venus.teaching import TeachingError
 from pydantic import BaseModel
@@ -109,7 +109,6 @@ SILENT_METHODS: dict[str, dict[str, str]] = {
 }
 
 _NEEDS_TIPS = "the SDK refuses the call: the synthesized tip pool holds no tips"
-_NEEDS_STATE = "needs state the synthesized arguments do not set up"
 
 _NO_TIP_REPLY = "the simulated instrument holds no tip, so the command fails instead of replying"
 
@@ -185,13 +184,17 @@ FAILING_METHODS: dict[str, tuple[type[Exception], str]] = {
     "labware_definition_update_definition": (VenusCommandFailedError, "the synthesized definition is system-defined"),
     "labware_update_definition": (VenusCommandFailedError, "the synthesized definition is system-defined"),
     "delete_liquid_class": (VenusError, "VENUS reports no class deleted for an unknown name"),
-    "get_deck_position": (DeckPositionError, _NEEDS_STATE),
-    "set_deck_position_name": (DeckPositionError, _NEEDS_STATE),
     "teach_well": (TeachingError, "the SDK refuses the call: no teaching needle is picked up"),
 }
 
+# The default deck: carrier "carrier_x" far from track 1, with plate "x" at site 2 and sites 1 and 3-5 empty.
+_CARRIER_TRACK = 30
+
 # Arguments the type hints alone cannot make valid.
 ARGUMENT_OVERRIDES: dict[str, dict[str, Any]] = {
+    "move_carrier": {"labware_name": "carrier_x", "left_track": 40},
+    "autoload_load_carrier_by_track": {"track_id": _CARRIER_TRACK},
+    "autoload_unload_carrier_by_track": {"track_id": _CARRIER_TRACK},
     "add_tubes_to_carrier": {"positions": [{"position": "1", "tube": "Tub_17x75_FlipTop_A00"}]},
     "check_tip_reach": {"tip_pool": "Tips"},
     "deck_set_saved_layout": {"layout": {"Layout": {"Carrier": "C"}}},
@@ -217,6 +220,10 @@ _TYPE_NAMESPACE: dict[str, Any] = {
 }
 
 
+# Dummy strings for parameters that name something other than the default plate "x".
+_STRING_ARGUMENTS = {"carrier": "carrier_x", "carrier_id": "carrier_x", "site": "1"}
+
+
 def _minimal(annotation: Any, name: str) -> Any:
     origin = typing.get_origin(annotation)
     arguments = typing.get_args(annotation)
@@ -234,7 +241,7 @@ def _minimal(annotation: Any, name: str) -> Any:
     if annotation is float:
         return 1.0
     if annotation is str or annotation is typing.Any:
-        return "x"
+        return _STRING_ARGUMENTS.get(name, "x")
     if inspect.isclass(annotation) and issubclass(annotation, enum.Enum):
         return next(iter(annotation))
     if inspect.isclass(annotation) and issubclass(annotation, BaseModel):
@@ -299,15 +306,13 @@ def _prepare_split_wells(client: Any) -> None:
 
 
 def _prepare_plate_x(client: Any) -> None:
-    client.add_carrier("PLT_CAR_L5MD_A00", left_track=1, labware_id="carrier_x")
-    client.add_plate("Cos_96_Rd", "carrier_x", "1", plate_id="x")
+    client.add_carrier("PLT_CAR_L5MD_A00", left_track=_CARRIER_TRACK, labware_id="carrier_x")
+    client.add_plate("Cos_96_Rd", "carrier_x", "2", plate_id="x")
 
 
 # Per-method client preparation for calls whose commands depend on state the offline deck does not provide.
 PREPARE_CLIENT: dict[str, Callable[[Any], None]] = {
     "split_wells": _prepare_split_wells,
-    "shift_labware": _prepare_plate_x,
-    "tilt_labware": _prepare_plate_x,
 }
 
 
@@ -323,7 +328,9 @@ def _record(client_name: str) -> Recording:
         offline = OfflineVenus(strict=True)
         outcome = "returned"
         with offline, _CLIENT_FACTORIES[client_name]() as client:
+            _prepare_plate_x(client)
             PREPARE_CLIENT.get(name, lambda _client: None)(client)
+            prepared = len(offline.commands)
             try:
                 getattr(client, name)(**_call_arguments(client_class, name))
             except OfflineNotSupportedError as error:
@@ -336,7 +343,7 @@ def _record(client_name: str) -> Recording:
                 outcome = f"{type(error).__name__}: {error}"
                 recording.raised[name] = error
         # The commands list is written before the simulator dispatches, so a simulator error cannot hide an action.
-        actions = [command["action"] for command in offline.commands]
+        actions = [command["action"] for command in offline.commands[prepared:]]
         assert None not in actions, f"{client_name}.{name} sent a command without an action"
         if actions:
             recording.sent[name] = actions

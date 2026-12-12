@@ -11,6 +11,12 @@ from venus_run_planner import OfflineVenus
 from venus_run_planner.offline import OfflineRequestError
 
 
+def _add_plates(client: StarClient | VantageClient, *names: str) -> None:
+    client.add_carrier("PlateCarrier", 30, labware_id="DeckCarrier")
+    for site, name in enumerate(names, start=1):
+        client.add_plate("Nun_96_Fl", "DeckCarrier", str(site), plate_id=name)
+
+
 def test_simulates_channel_liquid_transfer_and_tip_state() -> None:
     offline = OfflineVenus(
         well_volumes={"Source@A1": 100.0},
@@ -18,6 +24,7 @@ def test_simulates_channel_liquid_transfer_and_tip_state() -> None:
     )
 
     with offline, StarClient(auto_connect=False) as star:
+        _add_plates(star, "Source", "Destination")
         pickup = star.tip_pickup(channels=[1], tip_pool="Tips")
         aspirate = star.aspirate(
             channels=[1],
@@ -48,6 +55,7 @@ def test_channel_responses_match_documented_json_shapes() -> None:
     ) as star:
         star.add_carrier("TipCarrier", 1, labware_id="Carrier")
         star.add_tip_rack("Tip_Rack_300uL", "Carrier", "1", "Tips")
+        _add_plates(star, "Source", "Dest")
         star.tip_pickup(channels=[1], tip_pool="Tips")
         tip_check = star.tip_check()
         aspirate = star.aspirate(
@@ -98,6 +106,7 @@ def test_channel_responses_match_documented_json_shapes() -> None:
 
 def test_rejects_underfilled_well_without_changing_tip_volume() -> None:
     with OfflineVenus(well_volumes={"Source@A1": 10.0}) as offline, StarClient(auto_connect=False) as star:
+        _add_plates(star, "Source")
         star.tip_pickup(channels=[1], tip_pool="Tips")
 
         with pytest.raises(VenusCommandFailedError, match="contains 10 uL"):
@@ -126,6 +135,7 @@ def test_injected_failures_raise_like_real_venus() -> None:
 
 def test_preserves_values_for_noncontiguous_channel_slots() -> None:
     with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+        _add_plates(star, "Source")
         star.tip_pickup(channels=[2, 4], tip_pool="Tips")
         star.aspirate(
             channels=[2, 4],
@@ -147,6 +157,7 @@ def test_simulates_five_milliliter_channel_capacity() -> None:
     with OfflineVenus(well_volumes={"Reservoir@A1": 3000.0}) as offline, StarClient(
         auto_connect=False
     ) as star:
+        _add_plates(star, "Reservoir")
         star.tip_pickup_5ml(channels=[1], tip_pool="Tips")
         star.aspirate_5ml(
             channels=[1],
@@ -163,6 +174,7 @@ def test_simulates_magpip_transfer_and_on_the_fly_dispense() -> None:
     with OfflineVenus(well_volumes={"Source@A1": 100.0}) as offline, VantageClient(
         auto_connect=False
     ) as vantage:
+        _add_plates(vantage, "Source", "Destination")
         vantage.tip_pickup_magpip(channels=[2], tip_pool="MagTips")
         vantage.aspirate_magpip(
             channels=[2],
@@ -368,16 +380,16 @@ def test_simulates_expanded_deck_status_and_layout_state() -> None:
         )
         star.tip_pool_stop_logging()
 
-    assert saved["CarrierTracking"][carrier]["1"]["labware"][0]["ID"] == "plate"
+    assert saved["CarrierTracking"][carrier]["1"]["labware"][0]["ID"] == "Plate"
     assert 20 in occupied_tracks.return_parameters.tracks_occupied
     assert 20 not in available_tracks.return_parameters.tracks_available
     assert occupied_sites.return_parameters.used_sites[0].site == "1"
     assert "2" in available_sites.return_parameters.available_sites
-    assert positions.return_parameters.model_extra["plate"]["count"] == 96
-    assert top.return_parameters.labware_id == "plate"
+    assert positions.return_parameters.model_extra["Plate"]["count"] == 96
+    assert top.return_parameters.labware_id == "Plate"
     assert tool_result.return_parameters.transport_tool_id == tool.return_parameters.transport_id
     assert tool_ids.return_parameters.transport_tools
-    assert "plate" in racks.return_parameters.racks_found
+    assert "Plate" in racks.return_parameters.racks_found
     assert imported_site.return_parameters.site_added == "PlateSealer"
     assert offline.tip_pool_logging is False
 
@@ -445,6 +457,8 @@ def test_simulates_core_and_iswap_transport_state() -> None:
         labware_locations={"Plate": ("SourceCarrier", "1")},
         barcodes={"Plate": "ABC123"},
     ) as offline, StarClient(auto_connect=False) as star:
+        star.add_carrier("PlateCarrier", left_track=10, labware_id="Stage")
+        star.add_carrier("PlateCarrier", left_track=20, labware_id="Destination")
         star.core_transport(
             labware_name="Plate",
             carrier="Stage",
@@ -515,7 +529,7 @@ def test_simulates_deck_tip_pool_and_tracking_state() -> None:
     assert location.selector.lower() == "plate@a1"
     assert details.wells[0].barcode == "BC1"
     assert details.wells[0].volume == 50.0
-    assert offline.labware["plate"].definition["containerGrids"]
+    assert offline.deck.require("Plate").definition["containerGrids"]
 
 
 def test_simulates_labware_definition_crud_and_liquid_class_discovery() -> None:
@@ -616,6 +630,7 @@ def test_canned_reply_must_match_known_response_contract() -> None:
 
 def test_strict_mode_shift_labware_returns_the_coordinates_after_the_shift() -> None:
     with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        star.add_carrier("PlateCarrier", left_track=1, labware_id="Carrier")
         star.add_plate("Nun_96_Fl", "Carrier", "1", plate_id="Plate")
 
         shifted = star.shift_labware("Plate", relative_x=1.5, relative_y=-2.0, relative_z=3.0, relative_angle=0.5)
@@ -637,6 +652,7 @@ def test_strict_mode_shift_and_tilt_of_unknown_labware_fail() -> None:
 
 def test_strict_mode_tilt_labware_returns_the_tilted_well_coordinates() -> None:
     with OfflineVenus(strict=True), StarClient(auto_connect=False) as star:
+        star.add_carrier("PlateCarrier", left_track=1, labware_id="Carrier")
         star.add_plate("Nun_96_Fl", "Carrier", "1", plate_id="Plate")
 
         response = star.send_command(
@@ -653,7 +669,7 @@ def test_strict_mode_tilt_labware_returns_the_tilted_well_coordinates() -> None:
         )
 
     returned = response.return_parameters
-    assert returned["labwareName"] == "plate"
+    assert returned["labwareName"] == "Plate"
     assert returned["tiltDegrees"] == 5.0
     assert returned["wells"] == [
         {"well": "A1", "x": 10.0, "y": 9.5, "z": 202.0, "angle": 0.0},
@@ -673,7 +689,7 @@ def test_strict_mode_autoload_by_track_and_labware_definition_calls_succeed() ->
         star.labware_definition_get_definitions()
         imported = star.labware_definition_import_definition("C:\\labware\\MyPlate.rck")
 
-    assert [item.labware_name for item in on_carrier.return_parameters.labware] == ["plate"]
+    assert [item.labware_name for item in on_carrier.return_parameters.labware] == ["Plate"]
     assert imported.return_parameters.labware_name == "MyPlate"
 
 

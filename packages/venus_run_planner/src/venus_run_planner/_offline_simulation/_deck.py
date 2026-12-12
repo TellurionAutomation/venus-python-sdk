@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
 from venus_run_planner._offline_simulation._common import (
-    OfflineLabwareState,
+    OfflineTipRack,
     SimulationSupportMixin,
+    labware_grid,
+    labware_wells,
+)
+from venus_run_planner._offline_simulation._deck_model import (
+    CARRIER_KINDS,
+    ERR_INVALID_PLACEMENT,
+    ERR_LABWARE_NOT_FOUND,
+    DeckRuleError,
+    LabwareItem,
+    Site,
+    Track,
+    labware_key,
 )
 from venus_run_planner._offline_simulation._requests import sent_value
 
@@ -56,7 +69,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
         if action == "labware.importLabwareDefinition":
             return self._import_labware_definition(parameters)
         if action in {"labware.getLabwareTypes"}:
-            return {"labwareTypes": sorted({state.kind for state in self.labware.values()})}
+            return {"labwareTypes": sorted({item.kind for item in self.deck.items()})}
         if action.startswith("labware."):
             operation = action.removeprefix("labware.")
             if operation in _LABWARE_ADD_KINDS:
@@ -94,12 +107,14 @@ class DeckSimulationMixin(SimulationSupportMixin):
         if action == "status.getLabwareCoordinates":
             return self._get_labware_coordinates(parameters)
         if action == "status.getAvailableTracks":
-            occupied = self._occupied_tracks()
-            return {"tracksAvailable": [track for track in range(1, 55) if track not in occupied]}
+            occupied = self.deck.occupied_tracks()
+            return {
+                "tracksAvailable": [track for track in range(1, self.deck.track_count + 1) if track not in occupied]
+            }
         if action == "status.getOccupiedTracks":
-            return {"tracksOccupied": self._occupied_tracks()}
+            return {"tracksOccupied": self.deck.occupied_tracks()}
         if action == "status.isTrackOccupied":
-            return {"isOccupied": int(parameters.get("trackId", 0)) in self._occupied_tracks()}
+            return {"isOccupied": int(parameters.get("trackId", 0)) in self.deck.occupied_tracks()}
         if action == "status.getAvailableCarrierSites":
             return self._carrier_sites(parameters, available=True)
         if action == "status.getOccupiedCarrierSites":
@@ -161,47 +176,46 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 if key not in {"LayoutName", "overwrite"}
             }
             self.saved_layouts[name] = copy.deepcopy(layout)
-            self.saved_decks[name] = copy.deepcopy(self.labware)
+            self._snapshot_deck(name)
             return {}
         if operation == "saveDeck":
             name = str(parameters.get("name", ""))
-            self.saved_decks[name] = copy.deepcopy(self.labware)
+            self._snapshot_deck(name)
             self.saved_layouts[name] = self._current_layout()
             return {}
         if operation == "loadDeck":
             name = str(parameters.get("deck", ""))
             if name in self.saved_decks:
-                self.labware = copy.deepcopy(self.saved_decks[name])
+                self.deck.restore(self.saved_decks[name])
+                self.tip_racks.clear()
+                self.tip_racks.update(self.saved_tip_racks[name])
+                self._reconcile_held_state()
             return {}
         if operation == "deleteSavedDeck":
-            self.saved_decks.pop(str(parameters.get("name", "")), None)
+            name = str(parameters.get("name", ""))
+            self.saved_decks.pop(name, None)
+            self.saved_tip_racks.pop(name, None)
             return {}
         if operation == "importDeck":
             self.labware_name_counter += 1
             name = f"imported_carrier_{self.labware_name_counter}"
-            state = OfflineLabwareState(
-                name=name,
-                definition=self._synthetic_definition(name, "carrier", 1, 1),
-                kind="carrier",
-                rows=1,
-                columns=1,
-            )
-            self.labware[name] = state
+            with self._deck_rules("deck", "importDeck"):
+                self.deck.add(self._new_item(name, "carrier"))
             return {"carriersAdded": [{"labwareName": name, "leftTrack": 1}]}
         if operation == "getRackIdsFromDeck":
-            carrier_filter = set(parameters.get("carrierFilter") or [])
+            carrier_filter = {labware_key(str(carrier)) for carrier in parameters.get("carrierFilter") or []}
             return {
                 "racksFound": {
-                    state.name: {
-                        "file": f"offline://{state.name}.rck",
+                    item.name: {
+                        "file": f"offline://{item.name}.rck",
                         "x": 0.0,
                         "y": 0.0,
                         "z": 0.0,
                         "angle": 0.0,
                     }
-                    for state in self.labware.values()
-                    if state.kind not in {"carrier", "tube_carrier"}
-                    and (not carrier_filter or state.carrier in carrier_filter)
+                    for item in self.deck.items()
+                    if item.kind not in CARRIER_KINDS
+                    and (not carrier_filter or self._carrier_key_of(item) in carrier_filter)
                 }
             }
         if operation == "importRackAsSite":
@@ -212,27 +226,37 @@ class DeckSimulationMixin(SimulationSupportMixin):
             }
         return None
 
+    def _snapshot_deck(self, name: str) -> None:
+        self.saved_decks[name] = self.deck.clone()
+        self.saved_tip_racks[name] = dict(self.tip_racks)
+
     def _add_labware(self, operation: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         kind = _LABWARE_ADD_KINDS[operation]
         name = self._new_labware_name(operation, parameters)
         definition = str(sent_value(parameters, "labwareDefinition", ""))
-        rows, columns = self._grid_size(kind, definition)
-        state = OfflineLabwareState(
-            name=name,
-            definition=self._synthetic_definition(name, kind, rows, columns),
-            kind=kind,
-            rows=rows,
-            columns=columns,
-            carrier=str(sent_value(parameters, "carrier", "")),
-            site=str(sent_value(parameters, "site", "")),
-        )
-        self.labware[name.casefold()] = state
+        item = self._new_item(name, kind, definition)
+        carrier = str(sent_value(parameters, "carrier", ""))
+        with self._deck_rules("labware", operation):
+            if kind in CARRIER_KINDS:
+                left_track = sent_value(parameters, "leftTrack")
+                self.deck.add(item, None if left_track is None else Track(int(left_track)))
+            else:
+                site = Site(carrier, str(sent_value(parameters, "site", ""))) if carrier else None
+                self.deck.add(item, site)
+                if operation == "addLiddedPlate":
+                    lid = self._new_item(
+                        str(sent_value(parameters, "lidName") or f"{name}_lid"),
+                        "lid",
+                        str(sent_value(parameters, "lidDefinition", "Nunc_Lid")),
+                    )
+                    self.deck.add(lid, site)
+                    return {"labwareName": name, "lidName": lid.name}
 
         if kind == "tip_rack":
             tip_pool = str(sent_value(parameters, "tipPool") or f"{name}_tips")
             tip_type = self._tip_type_for_definition(definition)
-            state.tip_pool = tip_pool
-            state.tip_type = tip_type
+            self.tip_racks[item.key] = OfflineTipRack(tip_pool, tip_type)
+            rows, columns = labware_grid(item)
             total = rows * columns
             self.tip_pool_tip_types[tip_pool] = tip_type
             self.tip_pool_capacities[tip_pool] = self.tip_pool_capacities.get(tip_pool, 0) + total
@@ -243,40 +267,23 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 "labwareName": name,
                 "tipType": tip_type,
             }
-        if operation == "addLiddedPlate":
-            return {
-                "labwareName": name,
-                "lidName": str(sent_value(parameters, "lidDefinition", "Nunc_Lid")).lower(),
-            }
-        if kind in {"carrier", "tube_carrier"}:
-            left_track = sent_value(parameters, "leftTrack")
-            if left_track is not None:
-                self.labware_locations[name] = (f"track-{left_track}", "")
         return {"labwareName": name}
 
     def _add_ntr(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         count = int(parameters.get("stack", 1))
         base = self._new_labware_name("addNTR", parameters)
-        rows, columns = self._grid_size(
-            "tip_rack",
-            str(parameters.get("labwareDefinition", "")),
-        )
+        definition = str(parameters.get("labwareDefinition", ""))
         names = [f"{base}_{index:04d}" for index in range(1, count + 1)]
         tip_pool = str(parameters.get("tipPool") or f"{base}_tips")
-        tip_type = self._tip_type_for_definition(str(parameters.get("labwareDefinition", "")))
-        for name in names:
-            state = OfflineLabwareState(
-                name=name,
-                definition=self._synthetic_definition(name, "tip_rack", rows, columns),
-                kind="tip_rack",
-                rows=rows,
-                columns=columns,
-                carrier=str(parameters.get("carrier", "")),
-                site=str(parameters.get("site", "")),
-                tip_pool=tip_pool,
-                tip_type=tip_type,
-            )
-            self.labware[name.casefold()] = state
+        tip_type = self._tip_type_for_definition(definition)
+        carrier = str(parameters.get("carrier", ""))
+        site = Site(carrier, str(parameters.get("site", ""))) if carrier else None
+        with self._deck_rules("labware", "addNTR"):
+            for name in names:
+                item = self._new_item(name, "tip_rack", definition)
+                self.deck.add(item, site)
+                self.tip_racks[item.key] = OfflineTipRack(tip_pool, tip_type)
+        rows, columns = self._grid_size("tip_rack", definition)
         self.tip_pool_tip_types[tip_pool] = tip_type
         tips_per_rack = rows * columns
         self.tip_pool_capacities[tip_pool] = (
@@ -304,22 +311,25 @@ class DeckSimulationMixin(SimulationSupportMixin):
         }
 
     def _remove_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareName", ""))
-        state = self.labware.pop(name.casefold(), None)
-        removed = [] if state is None else [state.name]
-        self.labware_locations.pop(name, None)
-        for key in [key for key in self.tracked_barcodes if key[0].casefold() == name.casefold()]:
-            self.tracked_barcodes.pop(key)
-        for key in [key for key in self.well_volumes if key[0].casefold() == name.casefold()]:
-            self.well_volumes.pop(key)
-        return {"labwareRemoved": removed}
+        with self._deck_rules("labware", "removeLabware"):
+            removed = self.deck.remove(str(parameters.get("labwareName", "")))
+        removed_keys = {item.key for item in removed}
+        for tool, state in self.transport_tools.items():
+            if state.held_labware is not None and labware_key(state.held_labware) in removed_keys:
+                self._clear_transport(tool)
+        for item in removed:
+            self.tip_racks.pop(item.key, None)
+            self.barcodes.pop(item.name, None)
+            for tracked in (self.tracked_barcodes, self.well_volumes):
+                for key in [key for key in tracked if labware_key(key[0]) == item.key]:
+                    del tracked[key]
+        return {"labwareRemoved": [item.name for item in removed]}
 
     def _move_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareName", ""))
-        state = self._find_labware(name)
-        if state is not None:
-            self.labware_locations[state.name] = (f"track-{parameters.get('leftTrack', '')}", "")
-        return {"message": f"Moved {name}"}
+        with self._deck_rules("labware", "moveCarrier"):
+            item = self.deck.require(str(parameters.get("labwareName", "")))
+            self.deck.place(item.name, Track(int(parameters["leftTrack"])))
+        return {"message": f"Moved {item.name}"}
 
     def _transport_tool_layout(
         self,
@@ -421,14 +431,15 @@ class DeckSimulationMixin(SimulationSupportMixin):
     def _available_tips(self, tip_pool: str) -> list[dict[str, dict[str, Any]]]:
         remaining = self.tip_pool_counts.get(tip_pool, 0)
         racks = []
-        for state in self.labware.values():
-            if state.tip_pool != tip_pool:
+        for item in self.deck.of_kind("tip_rack"):
+            rack = self.tip_racks.get(item.key)
+            if rack is None or rack.tip_pool != tip_pool:
                 continue
-            positions = list(state.wells[:remaining])
+            positions = list(labware_wells(item)[:remaining])
             if positions:
                 racks.append(
                     {
-                        state.name: {
+                        item.name: {
                             "count": len(positions),
                             "positions": positions,
                         }
@@ -440,25 +451,16 @@ class DeckSimulationMixin(SimulationSupportMixin):
         return racks
 
     def _get_labware_params(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareName", ""))
-        state = self._find_labware(name)
-        if state is None:
-            state = OfflineLabwareState(
-                name=name,
-                definition=self._synthetic_definition(name, "plate", 8, 12),
-                kind="plate",
-                rows=8,
-                columns=12,
-            )
-        return {"labwareName": state.name, "definition": state.definition}
+        item = self._require_labware("getLabwareParamsFromID", str(parameters.get("labwareName", "")))
+        return {"labwareName": item.name, "definition": item.definition}
 
     def _get_labware_definition(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         name = str(sent_value(parameters, "labwareDefinition", ""))
         if name:
-            state = self._find_labware(name)
+            item = self.deck.get(name)
             catalog_entry = self.labware_definitions.get(name.casefold())
-            if state is not None:
-                definition = state.definition
+            if item is not None:
+                definition = item.definition
             elif catalog_entry is not None:
                 definition = catalog_entry[0]
             else:
@@ -535,39 +537,47 @@ class DeckSimulationMixin(SimulationSupportMixin):
         return definition
 
     def _added_by_kind(self, kinds: set[str], count_key: str, list_key: str) -> Mapping[str, Any]:
-        names = [state.name for state in self.labware.values() if state.kind in kinds]
+        names = [item.name for item in self.deck.of_kind(*kinds)]
         return {count_key: len(names), list_key: names}
 
     def _get_labware_location(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareName", ""))
-        state = self._find_labware(name)
-        return {
-            "carrier": state.carrier if state is not None else "",
-            "site": state.site if state is not None else "",
-        }
+        item = self._require_labware("getLabwareLocation", str(parameters.get("labwareName", "")), prefix="status")
+        carrier, site = self.deck.location(item.name) or ("", "")
+        return {"carrier": carrier, "site": site}
 
     def _get_labware_on_carrier(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        carrier = str(parameters.get("carrier", ""))
+        carrier = self._require_labware("getLabwareOnCarrier", str(parameters.get("carrier", "")), prefix="status")
+        with self._deck_rules("status", "getLabwareOnCarrier"):
+            sites = self.deck.sites(carrier.name)
         return {
             "labware": [
-                {"labwareName": state.name, "labwareType": state.kind}
-                for state in self.labware.values()
-                if state.carrier == carrier
+                {"labwareName": item.name, "labwareType": item.kind}
+                for site in sites
+                for item in self.deck.stack(carrier.name, site)
             ]
         }
 
+    def _carrier_key_of(self, item: LabwareItem) -> str | None:
+        location = self.deck.location(item.name)
+        return None if location is None else labware_key(location[0])
+
     def _get_labware_coordinates(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        labware_name = str(parameters.get("labwareName", ""))
         well = parameters.get("well")
-        state = self._find_labware(labware_name)
-        coordinates = list(self._nominal_well_coordinates(state).values())
+        state = self._require_labware(
+            "getLabwareCoordinates", str(parameters.get("labwareName", "")), prefix="status"
+        )
+        nominal = self._nominal_well_coordinates(state)
+        coordinates = list(nominal.values())
         if well is not None:
-            match = next(
-                (coordinate for coordinate in coordinates if coordinate["well"] == str(well)),
-                {"well": str(well), "x": 0.0, "y": 0.0, "z": 200.0, "angle": 0.0},
-            )
-            return match
-        if state is not None and state.kind in {"carrier", "tube_carrier"}:
+            if str(well) not in nominal:
+                self._simulation_failure(
+                    "status",
+                    "getLabwareCoordinates",
+                    f"labware {state.name!r} has no well {str(well)!r}",
+                    ERR_LABWARE_NOT_FOUND,
+                )
+            return nominal[str(well)]
+        if state.kind in CARRIER_KINDS:
             return {
                 "x": 0.0,
                 "y": 0.0,
@@ -582,26 +592,23 @@ class DeckSimulationMixin(SimulationSupportMixin):
         }
 
     @staticmethod
-    def _nominal_well_coordinates(state: OfflineLabwareState | None) -> dict[str, dict[str, Any]]:
-        rows = state.rows if state is not None else 8
-        columns = state.columns if state is not None else 12
-        return {
-            f"{chr(ord('A') + row)}{column}": {
-                "well": f"{chr(ord('A') + row)}{column}",
-                "x": 9.0 + (column - 1) * 9.0,
+    def _nominal_well_coordinates(item: LabwareItem) -> dict[str, dict[str, Any]]:
+        rows = labware_grid(item)[0]
+        coordinates: dict[str, dict[str, Any]] = {}
+        for index, well in enumerate(labware_wells(item)):
+            column, row = divmod(index, rows)
+            coordinates[well] = {
+                "well": well,
+                "x": 9.0 + column * 9.0,
                 "y": 9.0 + row * 9.0,
                 "z": _NOMINAL_Z,
                 "angle": 0.0,
             }
-            for column in range(1, columns + 1)
-            for row in range(rows)
-        }
+        return coordinates
 
-    def _require_labware(self, operation: str, name: str) -> OfflineLabwareState:
-        state = self._find_labware(name)
-        if state is None:
-            self._simulation_failure("labware", operation, f"labware {name!r} not found", 6101)
-        return state
+    def _require_labware(self, operation: str, name: str, *, prefix: str = "labware") -> LabwareItem:
+        with self._deck_rules(prefix, operation):
+            return self.deck.require(name)
 
     def _shift_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         """Returns the requested offsets applied to the nominal origin.
@@ -639,65 +646,36 @@ class DeckSimulationMixin(SimulationSupportMixin):
             )
         return {"labwareName": state.name, "tiltDegrees": float(parameters["tiltDegrees"]), "wells": wells}
 
-    def _occupied_tracks(self) -> list[int]:
-        tracks: set[int] = set()
-        for state in self.labware.values():
-            location = self.labware_locations.get(state.name)
-            if location is None or not location[0].startswith("track-"):
-                continue
-            suffix = location[0].removeprefix("track-")
-            if suffix.lstrip("-").isdigit():
-                tracks.add(int(suffix))
-        return sorted(tracks)
-
     def _carrier_sites(
         self,
         parameters: Mapping[str, Any],
         *,
         available: bool,
     ) -> Mapping[str, Any]:
-        carrier = str(parameters.get("carrier", ""))
-        state = self._find_labware(carrier)
-        if state is None or state.kind == "tube_carrier":
-            return {"availableSites": []} if available else {"usedSites": []}
-        child_sites = {
-            item.site
-            for item in self.labware.values()
-            if item.carrier.casefold() == carrier.casefold()
-        }
-        all_sites = [str(site) for site in range(1, 6)]
+        operation = "getAvailableCarrierSites" if available else "getOccupiedCarrierSites"
+        carrier = self._require_labware(operation, str(parameters.get("carrier", "")), prefix="status")
+        with self._deck_rules("status", operation):
+            stacks = {site: self.deck.stack(carrier.name, site) for site in self.deck.sites(carrier.name)}
         if available:
-            return {"availableSites": [site for site in all_sites if site not in child_sites]}
+            return {"availableSites": [site for site, stack in stacks.items() if not stack]}
         return {
-            "usedSites": [
-                {
-                    "site": site,
-                    "labwareCount": sum(
-                        item.carrier.casefold() == carrier.casefold() and item.site == site
-                        for item in self.labware.values()
-                    ),
-                }
-                for site in sorted(child_sites)
-            ]
+            "usedSites": [{"site": site, "labwareCount": len(stack)} for site, stack in stacks.items() if stack]
         }
 
     def _labware_positions(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        name = str(parameters.get("labwareName", ""))
-        state = self._find_labware(name)
-        positions = list(state.wells) if state is not None else []
-        return {name.lower(): {"count": len(positions), "positions": positions}}
+        item = self._require_labware("getLabwarePositions", str(parameters.get("labwareName", "")), prefix="status")
+        positions = list(labware_wells(item))
+        return {item.name: {"count": len(positions), "positions": positions}}
 
     def _top_labware(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        carrier = str(parameters.get("carrierId", ""))
+        carrier = self._require_labware("getTopLabware", str(parameters.get("carrierId", "")), prefix="status")
         site = str(parameters.get("site", ""))
-        matches = [
-            state
-            for state in self.labware.values()
-            if state.carrier.casefold() == carrier.casefold() and state.site == site
-        ]
-        if not matches:
+        with self._deck_rules("status", "getTopLabware"):
+            if site not in self.deck.sites(carrier.name):
+                raise DeckRuleError(f"carrier {carrier.name!r} has no site {site!r}", ERR_INVALID_PLACEMENT)
+        top = self.deck.top(carrier.name, site)
+        if top is None:
             return {"labwareId": "", "type": ""}
-        top = matches[-1]
         return {"labwareId": top.name, "type": top.kind}
 
     def _get_transport_tool(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -734,24 +712,16 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _current_layout(self) -> dict[str, Any]:
         carrier_tracking: dict[str, dict[str, dict[str, Any]]] = {}
-        for state in self.labware.values():
-            if not state.carrier or not state.site:
-                continue
-            sites = carrier_tracking.setdefault(state.carrier, {})
-            entry = sites.setdefault(state.site, {"labware": []})
-            entry["labware"].append({"ID": state.name})
+        for carrier in self.deck.of_kind(*CARRIER_KINDS):
+            for site in self.deck.sites(carrier.name):
+                if stack := self.deck.stack(carrier.name, site):
+                    carrier_tracking.setdefault(carrier.name, {})[site] = {
+                        "labware": [{"ID": item.name} for item in stack]
+                    }
         return {
             "Layout": {"simulated": True},
-            "Carriers": {
-                state.name: state.definition
-                for state in self.labware.values()
-                if state.kind in {"carrier", "tube_carrier"}
-            },
-            "Racks": {
-                state.name: state.definition
-                for state in self.labware.values()
-                if state.kind not in {"carrier", "tube_carrier"}
-            },
+            "Carriers": {item.name: item.definition for item in self.deck.of_kind(*CARRIER_KINDS)},
+            "Racks": {item.name: item.definition for item in self.deck.items() if item.kind not in CARRIER_KINDS},
             "Lids": {},
             "Containers": {},
             "LayoutTracking": {},
@@ -788,13 +758,37 @@ class DeckSimulationMixin(SimulationSupportMixin):
             },
         }
 
-    def _find_labware(self, name: str) -> OfflineLabwareState | None:
-        return self.labware.get(name.casefold())
+    def _add_initial_labware(self, locations: Mapping[str, tuple[str, str]]) -> None:
+        """Place the labware of the ``labware_locations=`` constructor argument, adding what the deck lacks."""
+        for name, (carrier, site) in locations.items():
+            try:
+                if carrier not in self.deck:
+                    self.deck.add(self._new_item(carrier, "carrier", carrier))
+                if name not in self.deck:
+                    self.deck.add(self._new_item(name, "plate"))
+                self.deck.place(name, Site(carrier, site))
+            except DeckRuleError as err:
+                raise ValueError(f"labware_locations entry {name!r}: {err.message}") from err
+
+    def _new_item(self, name: str, kind: str, definition: str = "") -> LabwareItem:
+        rows, columns = self._grid_size(kind, definition)
+        synthetic = self._synthetic_definition(name, kind, rows, columns)
+        if kind in CARRIER_KINDS:
+            # Provisional (V-F1/A6): the real site count and track width come from the carrier definition.
+            site_count = 0 if kind == "tube_carrier" else self._carrier_site_count(definition)
+            synthetic["sites"] = [str(site) for site in range(1, site_count + 1)]
+            synthetic["trackWidth"] = 1
+        return LabwareItem(name=name, kind=kind, definition=synthetic)
+
+    @staticmethod
+    def _carrier_site_count(definition: str) -> int:
+        match = re.search(r"_[LP](\d+)", definition)
+        return int(match.group(1)) if match else 5
 
     def _new_labware_name(self, operation: str, parameters: Mapping[str, Any]) -> str:
         # addTipSupport has no labwareName field, so read the keys that were sent rather than the model's.
         if labware_name := sent_value(parameters, "labwareName"):
-            return str(labware_name).lower()
+            return str(labware_name)
         self.labware_name_counter += 1
         return f"{operation.removeprefix('add').lower()}_{self.labware_name_counter}"
 

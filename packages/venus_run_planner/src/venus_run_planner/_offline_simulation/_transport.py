@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from venus_run_planner._offline_simulation._common import SimulationSupportMixin
+from venus_run_planner._offline_simulation._deck_model import ERR_TOOL_BUSY, Held, Site, Waste, labware_key
 
 
 class TransportSimulationMixin(SimulationSupportMixin):
@@ -35,14 +36,13 @@ class TransportSimulationMixin(SimulationSupportMixin):
         return handler(tool, parameters) if handler is not None else None
 
     def _transport_move_labware(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        labware_name = self._transport_labware_name(tool, parameters)
+        labware_name = self._transport_item_name(tool, "moveLabware", parameters)
         self._require_not_held_elsewhere(tool, labware_name)
+        self._require_gripper_free_for(tool, "moveLabware", labware_name)
         carrier, site = self._transport_destination(tool, parameters)
-        self.labware_locations[labware_name] = (carrier, site)
-        state = self.transport_tools[tool]
-        state.held_labware = None
-        state.origin = None
-        state.parked = False
+        with self._deck_rules(tool, "moveLabware"):
+            self.deck.place(labware_name, Site(carrier, site))
+        self._clear_transport(tool)
         return {"message": f"Moved {labware_name} to {carrier} [{site}]"}
 
     def _transport_is_holding(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -59,6 +59,10 @@ class TransportSimulationMixin(SimulationSupportMixin):
 
     def _transport_clear_held(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         del parameters
+        held = self.transport_tools[tool].held_labware
+        if held is not None and held in self.deck:
+            with self._deck_rules(tool, "clearHeldLabware"):
+                self.deck.unplace(held)
         self._clear_transport(tool)
         return {"message": "Transport tracking reset"}
 
@@ -85,14 +89,17 @@ class TransportSimulationMixin(SimulationSupportMixin):
                 f"no return location is known for {labware_name!r}",
                 5002,
             )
-        self.labware_locations[labware_name] = destination
+        with self._deck_rules(tool, "returnLabware"):
+            self.deck.place(labware_name, Site(*destination))
         self._clear_transport(tool)
         return {"message": f"Returned {labware_name} to {destination[0]} [{destination[1]}]"}
 
     def _transport_to_waste(self, tool: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        labware_name = self._transport_labware_name(tool, parameters)
+        labware_name = self._transport_item_name(tool, "moveToWaste", parameters)
         self._require_not_held_elsewhere(tool, labware_name)
-        self.labware_locations[labware_name] = ("waste", "")
+        self._require_gripper_free_for(tool, "moveToWaste", labware_name)
+        with self._deck_rules(tool, "moveToWaste"):
+            self.deck.place(labware_name, Waste())
         self._clear_transport(tool)
         return {"message": f"Moved {labware_name} to waste"}
 
@@ -113,7 +120,8 @@ class TransportSimulationMixin(SimulationSupportMixin):
             self._simulation_failure(tool, "putLabware", f"{tool} is not holding labware", 5101)
         labware_name = state.held_labware
         carrier, site = self._transport_destination(tool, parameters)
-        self.labware_locations[labware_name] = (carrier, site)
+        with self._deck_rules(tool, "putLabware"):
+            self.deck.place(labware_name, Site(carrier, site))
         self._clear_transport(tool)
         return {"message": f"Successfully placed {labware_name} at {carrier} [{site}]."}
 
@@ -131,7 +139,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
         return {}
 
     def _transport_hold(self, tool: str, parameters: Mapping[str, Any]) -> str:
-        labware_name = self._transport_labware_name(tool, parameters)
+        labware_name = self._transport_item_name(tool, "getLabware", parameters)
         self._require_not_held_elsewhere(tool, labware_name)
         state = self.transport_tools[tool]
         if state.held_labware is not None:
@@ -141,10 +149,9 @@ class TransportSimulationMixin(SimulationSupportMixin):
                 f"{tool} is already holding {state.held_labware!r}",
                 5301,
             )
-        source = self.labware_locations.get(labware_name)
-        if source is None and "carrier" in parameters and "site" in parameters:
-            source = (str(parameters["carrier"]), str(parameters["site"]))
-            self.labware_locations[labware_name] = source
+        source = self.deck.location(labware_name)
+        with self._deck_rules(tool, "getLabware"):
+            self.deck.place(labware_name, Held(tool))
         state.held_labware = labware_name
         state.origin = source
         state.offset_grip = float(parameters["offsetGrip"] or 0.0) if "offsetGrip" in parameters else 0.0
@@ -157,6 +164,12 @@ class TransportSimulationMixin(SimulationSupportMixin):
             self._simulation_failure(tool, "transport", "labwareName is required", 5302)
         return value
 
+    def _transport_item_name(self, tool: str, operation: str, parameters: Mapping[str, Any]) -> str:
+        """Return the stored name of the labware a request names, failing if the deck does not have it."""
+        requested = self._transport_labware_name(tool, parameters)
+        with self._deck_rules(tool, operation):
+            return self.deck.require(requested).name
+
     def _transport_destination(self, tool: str, parameters: Mapping[str, Any]) -> tuple[str, str]:
         carrier = parameters.get("carrier")
         site = parameters.get("site")
@@ -166,7 +179,9 @@ class TransportSimulationMixin(SimulationSupportMixin):
 
     def _require_not_held_elsewhere(self, tool: str, labware_name: str) -> None:
         for other_tool, state in self.transport_tools.items():
-            if other_tool != tool and state.held_labware == labware_name:
+            if other_tool != tool and state.held_labware is not None and labware_key(state.held_labware) == labware_key(
+                labware_name
+            ):
                 self._simulation_failure(
                     tool,
                     "transport",
@@ -174,9 +189,7 @@ class TransportSimulationMixin(SimulationSupportMixin):
                     5304,
                 )
 
-    def _clear_transport(self, tool: str) -> None:
-        state = self.transport_tools[tool]
-        state.held_labware = None
-        state.origin = None
-        state.offset_grip = 0.0
-        state.parked = False
+    def _require_gripper_free_for(self, tool: str, operation: str, labware_name: str) -> None:
+        held = self.transport_tools[tool].held_labware
+        if held is not None and labware_key(held) != labware_key(labware_name):
+            self._simulation_failure(tool, operation, f"{tool} is already holding {held!r}", ERR_TOOL_BUSY)

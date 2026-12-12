@@ -19,10 +19,12 @@ from venus_run_planner._offline_simulation._common import (
     CHANNEL_PREFIXES,
     TRANSPORT_TOOLS,
     InjectedFailure,
+    LabwareKeyedMap,
     OfflineChannelState,
     OfflineHHSState,
     OfflineMPH96State,
     OfflineMPH384State,
+    OfflineTipRack,
     OfflineTransportState,
     OfflineWXSState,
     RecordedCommand,
@@ -31,6 +33,7 @@ from venus_run_planner._offline_simulation._common import (
 )
 from venus_run_planner._offline_simulation._contracts import validate_response_contract
 from venus_run_planner._offline_simulation._deck import DeckSimulationMixin
+from venus_run_planner._offline_simulation._deck_model import DeckModel
 from venus_run_planner._offline_simulation._devices import DeviceSimulationMixin
 from venus_run_planner._offline_simulation._instrument import InstrumentSimulationMixin
 from venus_run_planner._offline_simulation._liquid import LiquidSimulationMixin
@@ -77,6 +80,11 @@ class OfflineVenus(
     raise :class:`OfflineNotSupportedError` and are also listed in ``unsupported_calls``, because SDK code
     that catches broad exceptions can swallow the error.
 
+    Labware existence and placement live in ``deck``, a :class:`DeckModel`; labware names keep the case they
+    were sent with and match case-insensitively. *labware_locations* maps a labware name to ``(carrier, site)``
+    as a convenience: for each entry, an unknown carrier is added (unplaced, with provisional sites), an unknown
+    labware is added as a plate, and the labware is placed on that site.
+
     Strict mode is the default: actions the simulator does not model and request parameters that do not match
     the recorded command shape are rejected, as is an empty handler response for an action not in
     ``ACK_ONLY_ACTIONS``. Pass ``strict=False`` to run scripts that use actions the simulator does not model
@@ -102,21 +110,21 @@ class OfflineVenus(
         self.commands: list[RecordedCommand] = []
         self.channel_count = channel_count
         self._strict = strict
-        self.well_volumes: dict[tuple[str, str], float] = {}
+        self.well_volumes: LabwareKeyedMap[tuple[str, str], float] = LabwareKeyedMap()
         self.tip_pool_counts = dict(tip_pool_counts or {})
-        self.labware_locations = dict(labware_locations or {})
-        self.barcodes = dict(barcodes or {})
-        self.labware = {}
+        self.barcodes: LabwareKeyedMap[str, str] = LabwareKeyedMap(barcodes)
+        self.deck = DeckModel(strict=strict)
+        self.tip_racks: dict[str, OfflineTipRack] = {}
         self.labware_definitions = {}
         self.saved_decks = {}
+        self.saved_tip_racks = {}
         self.saved_layouts: dict[str, dict[str, Any]] = {}
         self.liquid_definitions: dict[str, dict[str, Any]] = {}
         self.layout_transport_tools: dict[int, dict[str, Any]] = {}
         self.labware_name_counter = 0
         self.tip_pool_tip_types: dict[str, int] = {}
         self.tip_pool_capacities: dict[str, int] = {}
-        self.tracked_barcodes: dict[tuple[str, str], str] = {}
-        self.autoload_tracks: dict[int, str] = {}
+        self.tracked_barcodes: LabwareKeyedMap[tuple[str, str], str] = LabwareKeyedMap()
         self.teaching_channel = 1
         self.teaching_needle_loaded = False
         self.teaching_x = 0.0
@@ -154,6 +162,7 @@ class OfflineVenus(
         self.transport_tools = {tool: OfflineTransportState() for tool in TRANSPORT_TOOLS}
         for location, volume in (well_volumes or {}).items():
             self._set_initial_well_volume(location, volume)
+        self._add_initial_labware(labware_locations or {})
 
         self.replies: dict[str, Reply] = {}
         self.replies.update(replies or {})
@@ -211,8 +220,8 @@ class OfflineVenus(
             ) from exc
 
     def get_labware_location(self, labware_name: str) -> tuple[str, str] | None:
-        """Return the simulated carrier/site for a labware, if known."""
-        return self.labware_locations.get(labware_name)
+        """Return the simulated carrier/site for a labware, or ``None`` if it is unknown or not on a site."""
+        return self.deck.location(labware_name) if labware_name in self.deck else None
 
     def get_transport(
         self,

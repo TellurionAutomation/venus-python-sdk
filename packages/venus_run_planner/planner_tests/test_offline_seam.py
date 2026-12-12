@@ -87,6 +87,7 @@ ASPIRATE = {
     "positions": [{"labwareId": "Tubes", "wellId": "1"}],
     "volumes": 10.0,
 }
+TUBES_ON_DECK = {"Tubes": ("TubeCarrier", "1")}
 
 
 def _original(target: SeamTarget) -> object:
@@ -149,7 +150,7 @@ def test_missing_target_raises_seam_error_and_patches_nothing(monkeypatch: pytes
 
 
 def test_commands_record_what_reaches_push_command_in_order() -> None:
-    with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+    with OfflineVenus(labware_locations=TUBES_ON_DECK) as offline, StarClient(auto_connect=False) as star:
         star.tip_pickup(channels=[1], tip_pool="Tips")
         star.aspirate(**ASPIRATE, liquid_class="Offline_Water_300uL_JetPart")
 
@@ -168,7 +169,7 @@ def test_injected_failure_raises_through_the_real_dispatcher() -> None:
 
 @pytest.mark.parametrize("definition", [MAGPIP_CLASS, HEAD_96_CLASS], ids=["magpip", "head_96"])
 def test_liquid_class_for_another_device_is_refused_before_sending(definition: dict[str, Any]) -> None:
-    offline = OfflineVenus()
+    offline = OfflineVenus(labware_locations=TUBES_ON_DECK)
     offline.liquid_definitions[definition["id"]] = definition
 
     with offline, StarClient(auto_connect=False) as star, pytest.raises(LiquidClassMismatchError):
@@ -178,7 +179,7 @@ def test_liquid_class_for_another_device_is_refused_before_sending(definition: d
 
 
 def test_aspirate_is_preceded_by_a_liquid_class_push() -> None:
-    with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+    with OfflineVenus(labware_locations=TUBES_ON_DECK) as offline, StarClient(auto_connect=False) as star:
         star.tip_pickup(channels=[1], tip_pool="Tips")
         star.aspirate(**ASPIRATE, liquid_class="Offline_Water_300uL_JetPart")
 

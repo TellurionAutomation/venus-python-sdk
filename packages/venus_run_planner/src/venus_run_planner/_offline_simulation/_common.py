@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, TypedDict
+from typing import Any, NoReturn, TypedDict, TypeVar
 
 from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
+
+from venus_run_planner._offline_simulation._deck_model import DeckModel, DeckRuleError, LabwareItem, labware_key
 
 CHANNEL_PREFIXES = ("channels.1mL", "channels.5mL", "channels.MagPip")
 CHANNEL_CAPACITY_UL = {
@@ -100,33 +103,64 @@ class OfflineMPH384State(OfflineMPH96State):
 
 
 @dataclass
-class OfflineLabwareState:
-    """One labware item on the simulated deck."""
+class OfflineTipRack:
+    """Tip-pool membership of one tip rack. Provisional until the tip-slot model (A4) replaces it."""
 
-    name: str
-    definition: dict[str, Any]
-    kind: str
-    rows: int
-    columns: int
-    carrier: str = ""
-    site: str = ""
-    tip_pool: str | None = None
-    tip_type: int | None = None
+    tip_pool: str
+    tip_type: int
 
-    @property
-    def wells(self) -> tuple[str, ...]:
-        if self.rows == 1 and self.columns > 1 and self.kind in {
-            "reservoir",
-            "tube_carrier",
-            "tip_rack",
-            "carrier",
-        }:
-            return tuple(str(index) for index in range(1, self.columns + 1))
-        return tuple(
-            f"{chr(ord('A') + row)}{column}"
-            for column in range(1, self.columns + 1)
-            for row in range(self.rows)
-        )
+
+_K = TypeVar("_K", str, tuple[str, str])
+_V = TypeVar("_V")
+
+
+class LabwareKeyedMap(MutableMapping[_K, _V]):
+    """A mapping keyed by labware name, or by ``(labware name, well)``, that matches names case-insensitively.
+
+    A key keeps the form it was first stored with.
+    """
+
+    def __init__(self, initial: Mapping[_K, _V] | None = None) -> None:
+        self._entries: dict[Any, tuple[_K, _V]] = {}
+        for key, value in (initial or {}).items():
+            self[key] = value
+
+    @staticmethod
+    def _normalize(key: _K) -> Any:
+        if isinstance(key, tuple):
+            return (labware_key(key[0]), *key[1:])
+        return labware_key(key)
+
+    def __getitem__(self, key: _K) -> _V:
+        return self._entries[self._normalize(key)][1]
+
+    def __setitem__(self, key: _K, value: _V) -> None:
+        normalized = self._normalize(key)
+        stored = self._entries.get(normalized)
+        self._entries[normalized] = (stored[0] if stored is not None else key, value)
+
+    def __delitem__(self, key: _K) -> None:
+        del self._entries[self._normalize(key)]
+
+    def __iter__(self) -> Iterator[_K]:
+        return iter([key for key, _ in self._entries.values()])
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
+def labware_grid(item: LabwareItem) -> tuple[int, int]:
+    """Return ``(rows, columns)`` of a labware item's default container grid."""
+    grid = item.definition.get("containerGrids", {}).get("default", {})
+    return int(grid.get("rows", 1)), int(grid.get("columns", 1))
+
+
+def labware_wells(item: LabwareItem) -> tuple[str, ...]:
+    """Return the well ids of a labware item from its default container grid."""
+    rows, columns = labware_grid(item)
+    if rows == 1 and columns > 1 and item.kind in {"reservoir", "tube_carrier", "tip_rack", "carrier"}:
+        return tuple(str(index) for index in range(1, columns + 1))
+    return tuple(f"{chr(ord('A') + row)}{column}" for column in range(1, columns + 1) for row in range(rows))
 
 
 @dataclass
@@ -180,25 +214,25 @@ class SimulationSupportMixin:
     """Shared data attributes and validation helpers for simulator mixins."""
 
     channel_count: int
-    well_volumes: dict[tuple[str, str], float]
+    well_volumes: LabwareKeyedMap[tuple[str, str], float]
     tip_pool_counts: dict[str, int]
-    labware_locations: dict[str, tuple[str, str]]
-    barcodes: dict[str, str]
+    barcodes: LabwareKeyedMap[str, str]
     channels: dict[str, dict[int, OfflineChannelState]]
     mph96: OfflineMPH96State
     mph384: OfflineMPH384State
     transport_tools: dict[str, OfflineTransportState]
-    labware: dict[str, OfflineLabwareState]
+    deck: DeckModel
+    tip_racks: dict[str, OfflineTipRack]
     labware_name_counter: int
     tip_pool_tip_types: dict[str, int]
     tip_pool_capacities: dict[str, int]
-    tracked_barcodes: dict[tuple[str, str], str]
+    tracked_barcodes: LabwareKeyedMap[tuple[str, str], str]
     labware_definitions: dict[str, tuple[dict[str, Any], bool]]
-    saved_decks: dict[str, dict[str, OfflineLabwareState]]
+    saved_decks: dict[str, DeckModel]
+    saved_tip_racks: dict[str, dict[str, OfflineTipRack]]
     saved_layouts: dict[str, dict[str, Any]]
     liquid_definitions: dict[str, dict[str, Any]]
     layout_transport_tools: dict[int, dict[str, Any]]
-    autoload_tracks: dict[int, str]
     teaching_channel: int
     teaching_needle_loaded: bool
     teaching_x: float
@@ -269,6 +303,45 @@ class SimulationSupportMixin:
                 f"{field_name} cannot be negative ({value:g} uL)",
                 3004,
             )
+
+    @contextmanager
+    def _deck_rules(self, prefix: str, operation: str) -> Iterator[None]:
+        """Turn a :class:`DeckRuleError` raised inside the block into a VENUS failure.
+
+        The deck and the tip-pool side maps are restored first, so a failed command changes nothing.
+        """
+        deck = self.deck.clone()
+        tip_racks = dict(self.tip_racks)
+        tip_types = dict(self.tip_pool_tip_types)
+        capacities = dict(self.tip_pool_capacities)
+        counts = dict(self.tip_pool_counts)
+        try:
+            yield
+        except DeckRuleError as err:
+            self.deck.restore(deck)
+            self.tip_racks.clear()
+            self.tip_racks.update(tip_racks)
+            self.tip_pool_tip_types.clear()
+            self.tip_pool_tip_types.update(tip_types)
+            self.tip_pool_capacities.clear()
+            self.tip_pool_capacities.update(capacities)
+            self.tip_pool_counts.clear()
+            self.tip_pool_counts.update(counts)
+            self._simulation_failure(prefix, operation, err.message, err.code)
+
+    def _clear_transport(self, tool: str) -> None:
+        state = self.transport_tools[tool]
+        state.held_labware = None
+        state.origin = None
+        state.offset_grip = 0.0
+        state.parked = False
+
+    def _reconcile_held_state(self) -> None:
+        """Make every tool's held labware agree with the deck."""
+        for tool, state in self.transport_tools.items():
+            held = self.deck.held_by(tool)
+            state.held_labware = None if held is None else held.name
+            state.origin = None
 
     @staticmethod
     def _simulation_failure(

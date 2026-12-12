@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from venus_run_planner._offline_simulation._common import SimulationSupportMixin
+from venus_run_planner._offline_simulation._common import SimulationSupportMixin, labware_wells
+from venus_run_planner._offline_simulation._deck_model import labware_key
 
 
 class TrackingSimulationMixin(SimulationSupportMixin):
@@ -121,21 +122,21 @@ class TrackingSimulationMixin(SimulationSupportMixin):
         return {"labware": details}
 
     def _tracked_wells(self, labware_id: str) -> tuple[str, ...]:
-        state = self.labware.get(labware_id.casefold())
-        if state is not None:
-            return state.wells
+        item = self.deck.get(labware_id)
+        if item is not None:
+            return labware_wells(item)
         known = sorted(
             {
                 well
                 for labware, well in (*self.well_volumes, *self.tracked_barcodes)
-                if labware == labware_id and well
+                if labware_key(labware) == labware_key(labware_id) and well
             }
         )
         return tuple(known)
 
     def _tracking_type(self, labware_id: str) -> str:
-        state = self.labware.get(labware_id.casefold())
-        if state is None:
+        item = self.deck.get(labware_id)
+        if item is None:
             return "Well"
         return {
             "carrier": "Template",
@@ -143,4 +144,4 @@ class TrackingSimulationMixin(SimulationSupportMixin):
             "tip_rack": "Tip Rack",
             "reservoir": "Reservoir Rack",
             "plate": "Rack",
-        }.get(state.kind, "Rack")
+        }.get(item.kind, "Rack")

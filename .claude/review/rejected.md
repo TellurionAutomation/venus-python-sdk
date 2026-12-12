@@ -34,3 +34,11 @@ Review packets list these so the reviewer doesn't raise them again.
 - Commit: 8792860
 - Content: e1df88f04c078a1ce06c8648bf7039a9b587fbc9
 - Lines: 10-11 (code efbf646dc1a7)
+
+## packages/venus_run_planner/src/venus_run_planner/_offline_simulation/_deck.py
+- Finding: getLabwareDefinition invents an 8x12 plate for an unknown definition name and writes it to labware_definitions
+- Reason: Catalog behavior, not deck placement: replaced by real labware data in A6 (M3, G-12). Deliberately left out of A3.
+- Date: 2026-12-12
+- Commit: 6b3153f
+- Content: 503086fded274643c5391d2c5556a2d279eae6ff
+- Lines: 451-453 (code b6c4ccac82a7)

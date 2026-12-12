@@ -69,8 +69,8 @@ class TeachingSimulationMixin(SimulationSupportMixin):
 
     def _teaching_dimensions(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         labware_name = str(parameters.get("labwareName", ""))
-        state = self.labware.get(labware_name.casefold())
-        definition = state.definition if state is not None else {}
+        item = self.deck.get(labware_name)
+        definition = item.definition if item is not None else {}
         dimensions = definition.get("dimensions", {})
         grid: dict[str, Any] = next(iter(definition.get("containerGrids", {}).values()), {})
         container = grid.get("containerDefinition", {})

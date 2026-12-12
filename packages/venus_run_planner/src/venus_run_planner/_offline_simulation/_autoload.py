@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from venus_run_planner._offline_simulation._common import SimulationSupportMixin
+from venus_run_planner._offline_simulation._common import SimulationSupportMixin, labware_grid
+from venus_run_planner._offline_simulation._deck_model import CARRIER_KINDS, ERR_LABWARE_NOT_FOUND, DeckRuleError, Track
 from venus_run_planner._offline_simulation._requests import sent_value
 
 
@@ -25,63 +26,58 @@ class AutoloadSimulationMixin(SimulationSupportMixin):
         if operation.startswith("unloadCarrier"):
             return self._autoload_unload(parameters)
         if operation == "isTrackOccupied":
-            track = int(parameters.get("trackId", 0))
-            return {"trackOccupied": track in self.autoload_tracks}
+            return {"trackOccupied": int(parameters.get("trackId", 0)) in self.deck.occupied_tracks()}
         if operation == "getCarrierSensorStatus":
             return {
                 "carrierSensorStatus": [
                     {
-                        "carrier": state.name,
-                        "sensorTrack": self._track_for_carrier(state.name),
+                        "carrier": item.name,
+                        "sensorTrack": self.deck.track_of(item.name) or 0,
                         "sensorAvailable": True,
-                        "status": self._track_for_carrier(state.name) in self.autoload_tracks,
+                        "status": self.deck.track_of(item.name) is not None,
                     }
-                    for state in self.labware.values()
-                    if state.kind in {"carrier", "tube_carrier"}
+                    for item in self.deck.of_kind(*CARRIER_KINDS)
                 ]
             }
         return None
 
     def _autoload_load(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        carrier = self._carrier_for_autoload(parameters)
-        track = self._track_for_carrier(carrier)
-        self.autoload_tracks[track] = carrier
+        with self._deck_rules("autoload", "loadCarrier"):
+            carrier = self._carrier_for_autoload(parameters)
+            # Provisional (G-20): an unplaced carrier goes to the first track past the occupied ones.
+            track = self.deck.track_of(carrier) or max(self.deck.occupied_tracks(), default=0) + 1
+            self.deck.place(carrier, Track(track))
+            name = self.deck.require(carrier).name
         return {
             "track": track,
-            "carrierBarcode": self.barcodes.get(carrier, ""),
-            "carrierLabwareID": carrier,
-            "barcodeReturns": self._autoload_barcode_returns(parameters, carrier),
+            "carrierBarcode": self.barcodes.get(name, ""),
+            "carrierLabwareID": name,
+            "barcodeReturns": self._autoload_barcode_returns(parameters, name),
         }
 
     def _autoload_unload(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        carrier = self._carrier_for_autoload(parameters)
-        track = self._track_for_carrier(carrier)
-        self.autoload_tracks.pop(track, None)
+        with self._deck_rules("autoload", "unloadCarrier"):
+            self.deck.unplace(self._carrier_for_autoload(parameters))
         return {}
 
     def _carrier_for_autoload(self, parameters: Mapping[str, Any]) -> str:
+        """Return the stored name of the carrier a request names by id or by track."""
         carrier = sent_value(parameters, "carrierId")
         if isinstance(carrier, str):
-            return carrier
+            return self.deck.require(carrier).name
         track = int(parameters.get("trackId", 0))
-        return self.autoload_tracks.get(track, f"track_{track}")
-
-    def _track_for_carrier(self, carrier: str) -> int:
-        state = self.labware.get(carrier.casefold())
-        location = self.labware_locations.get(state.name if state is not None else carrier)
-        if location and location[0].startswith("track-"):
-            return int(location[0].removeprefix("track-"))
-        if state and state.carrier.isdigit():
-            return int(state.carrier)
-        return max(self.autoload_tracks, default=0) + 1
+        on_track = self.deck.carrier_at_track(track)
+        if on_track is None:
+            raise DeckRuleError(f"no carrier on track {track}", ERR_LABWARE_NOT_FOUND)
+        return on_track.name
 
     def _autoload_barcode_returns(
         self,
         parameters: Mapping[str, Any],
         carrier: str,
     ) -> list[dict[str, str]]:
-        state = self.labware.get(carrier.casefold())
-        count = state.columns if state is not None else 0
+        item = self.deck.get(carrier)
+        count = labware_grid(item)[1] if item is not None else 0
         selected = parameters.get("scanPositions")
         if isinstance(selected, str) and selected not in {"", "*", "?"}:
             requested = {int(value) for value in selected.split(",") if value}

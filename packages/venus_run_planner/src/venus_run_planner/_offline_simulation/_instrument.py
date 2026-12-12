@@ -7,6 +7,10 @@ from typing import Any
 
 from venus_run_planner._offline_simulation._common import SimulationSupportMixin
 
+# Provisional: large enough for the examples that place a carrier at track 59. The real per-instrument
+# Vantage track count is pending a capture from an instrument.
+VANTAGE_TRACK_COUNT = 60
+
 
 class InstrumentSimulationMixin(SimulationSupportMixin):
     """Report a capable offline instrument matching the stateful simulator."""
@@ -24,7 +28,7 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
         if action == "configuration.getSerialNumber":
             return {"serialNumber": "OFFLINE-SIMULATOR"}
         if action == "configuration.getDeckTracks":
-            return {"tracks": list(range(1, 55))}
+            return {"tracks": list(range(1, self.deck.track_count + 1))}
         if action == "configuration.getDeckDimensions":
             return {"x": 1000.0, "y": 500.0, "z": 400.0}
         if action == "configuration.getWasteLocations":
@@ -180,6 +184,6 @@ class InstrumentSimulationMixin(SimulationSupportMixin):
             "RightArm": None,
             "type": "Offline",
             "Autoload": True,
-            "tracks": 54,
-            "MaxAutoloadTrack": 54,
+            "tracks": self.deck.track_count,
+            "MaxAutoloadTrack": self.deck.track_count,
         }
