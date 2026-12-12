@@ -6,6 +6,7 @@ from venus_run_planner._offline_simulation._common import (
     OfflineMPH384State,
     OfflineTransportState,
 )
+from venus_run_planner._offline_simulation._sdk_version import SdkVersionWarning
 from venus_run_planner._offline_simulation._seam import OfflineNotSupportedError, OfflineSeamError
 from venus_run_planner.offline import OfflineVenus
 
@@ -17,4 +18,5 @@ __all__ = [
     "OfflineSeamError",
     "OfflineTransportState",
     "OfflineVenus",
+    "SdkVersionWarning",
 ]

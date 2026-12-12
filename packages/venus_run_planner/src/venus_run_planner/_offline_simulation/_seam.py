@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
 from hamilton_venus.exceptions import VenusError
 from hamilton_venus.models import CommandResponse, ConnectionState
 
+from venus_run_planner._offline_simulation._sdk_version import describe_sdk_versions
+
 if TYPE_CHECKING:
     from venus_run_planner.offline import OfflineVenus
 
@@ -262,12 +264,16 @@ SEAM_TARGETS: tuple[SeamTarget, ...] = (
 )
 
 
+def _seam_error(message: str) -> OfflineSeamError:
+    return OfflineSeamError(f"{message}; {describe_sdk_versions()}")
+
+
 def _resolve(target: SeamTarget) -> tuple[type, object]:
     try:
         owner = getattr(importlib.import_module(target.module), target.owner)
         current = getattr(owner, target.attribute)
     except (ImportError, AttributeError) as exc:
-        raise OfflineSeamError(f"OfflineVenus patch target {target.name} not found ({exc})") from exc
+        raise _seam_error(f"OfflineVenus patch target {target.name} not found ({exc})") from exc
     return owner, current
 
 
@@ -281,16 +287,16 @@ def _verify(target: SeamTarget) -> type:
     owner, current = _resolve(target)
     actual_kind = _kind_of(current)
     if actual_kind != target.kind:
-        raise OfflineSeamError(
+        raise _seam_error(
             f"OfflineVenus patch target {target.name} changed: expected kind {target.kind}, found {actual_kind}"
         )
     function = current.fget if isinstance(current, property) else current
     try:
         actual = signature_shape(function)  # type: ignore[arg-type]
     except (TypeError, ValueError) as exc:
-        raise OfflineSeamError(f"OfflineVenus patch target {target.name} has no readable signature ({exc})") from exc
+        raise _seam_error(f"OfflineVenus patch target {target.name} has no readable signature ({exc})") from exc
     if actual != target.signature:
-        raise OfflineSeamError(
+        raise _seam_error(
             f"OfflineVenus patch target {target.name} changed: expected signature {target.signature}, found {actual}"
         )
     return owner

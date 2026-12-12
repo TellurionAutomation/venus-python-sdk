@@ -41,6 +41,7 @@ from venus_run_planner._offline_simulation._requests import (
     OfflineRequestError,
     prepare_request,
 )
+from venus_run_planner._offline_simulation._sdk_version import warn_if_sdk_outdated
 from venus_run_planner._offline_simulation._seam import OfflineSeam
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
@@ -172,6 +173,7 @@ class OfflineVenus(
     def __enter__(self) -> OfflineVenus:
         if self._entered:
             raise RuntimeError("OfflineVenus cannot be entered more than once at a time")
+        warn_if_sdk_outdated()
         self._seam.install()
         self._entered = True
         return self
