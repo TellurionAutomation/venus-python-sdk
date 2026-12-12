@@ -52,5 +52,13 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
-testpaths = ["planner_tests"]
-addopts = "--cov=venus_run_planner --cov-branch --cov-report=term-missing"
+testpaths = ["planner_tests", "tools"]
+pythonpath = ["tools"]
+addopts = "--cov=venus_run_planner --cov-branch --cov-report=term-missing --cov-report=json"
+
+[tool.coverage.run]
+source = ["venus_run_planner"]
+branch = true
+
+[tool.coverage.json]
+output = ".coverage.json"

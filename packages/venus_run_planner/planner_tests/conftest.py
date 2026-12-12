@@ -5,9 +5,15 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from coverage_gate import default_report
 from hamilton_venus._internal._base_instrument_client import _InstrumentSyncClientBase
 
 from planner_tests._isolation import isolate_run_log, isolate_shared_py32_runtime
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Deletes the previous coverage report so tools/coverage_gate.py cannot pass on a stale one."""
+    default_report().unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)

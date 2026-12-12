@@ -304,14 +304,17 @@ project_checks() {
 
 planner_checks() {
   wants planner || return 0
-  local pytest ruff mypy dir="$ROOT/packages/venus_run_planner"
-  if ! pytest=$(py_bin pytest) || ! ruff=$(py_bin ruff) || ! mypy=$(py_bin mypy); then
+  local pytest ruff mypy python dir="$ROOT/packages/venus_run_planner"
+  if ! python=$(py_bin python) || ! pytest=$(py_bin pytest) || ! ruff=$(py_bin ruff) || ! mypy=$(py_bin mypy); then
     missing planner "no pytest, ruff and mypy in .venv/bin or .venv-mac/bin; run: python3 -m venv .venv-mac && .venv-mac/bin/pip install -e '.[dev]' -e 'packages/venus_run_planner[dev]'"
     return 0
   fi
-  step "planner pytest" "$dir" "$pytest" -q -p no:cacheprovider --tb=short -o addopts=
-  step "planner ruff" "$dir" "$ruff" check --no-cache -q src/ planner_tests/
-  step "planner mypy" "$dir" "$mypy" src/
+  # Coverage runs with no terminal table (it would fill the failure tail); the gate checks the JSON report.
+  step "planner pytest" "$dir" "$pytest" -q -p no:cacheprovider --tb=short -o addopts= \
+    --cov=venus_run_planner --cov-branch --cov-report=json
+  step "planner coverage" "$dir" "$python" tools/coverage_gate.py
+  step "planner ruff" "$dir" "$ruff" check --no-cache -q src/ planner_tests/ tools/
+  step "planner mypy" "$dir" "$mypy" src/ tools/
 }
 
 # ---------------------------------------------------------------------------
