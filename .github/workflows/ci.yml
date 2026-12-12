@@ -4,17 +4,22 @@ on:
   # Push only: a pull_request trigger would run every branch twice.
   push:
   workflow_dispatch:
+  # Runs the vendor canary only; the per-push jobs skip scheduled runs.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Scheduled canary runs get their own group so they never displace a pending push run.
+  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'push' }}
   # Keep a result for every commit on main.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   sdk:
+    if: github.event_name != 'schedule'
     name: SDK (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     # The suite takes 1-3 minutes; a hung test must not hold a runner for GitHub's 6-hour limit.
@@ -58,6 +63,7 @@ jobs:
         run: pytest -v -p no:cacheprovider --tb=short -o addopts= -o faulthandler_timeout=120
 
   planner:
+    if: github.event_name != 'schedule'
     name: Planner (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -109,3 +115,62 @@ jobs:
       - name: Check the coverage gate
         working-directory: packages/venus_run_planner
         run: python tools/coverage_gate.py
+
+  vendor-canary:
+    name: Vendor canary (planner tests against SDK main)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: vendor-canary
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out this branch (planner and tests)
+        uses: actions/checkout@v4
+
+      - name: Check out the vendor SDK (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: vendor-sdk
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            vendor-sdk/pyproject.toml
+            packages/venus_run_planner/pyproject.toml
+
+      - name: Install the vendor SDK (non-editable)
+        run: |
+          python -m pip install --upgrade pip
+          pip install ./vendor-sdk
+
+      - name: Install the planner with dev tools
+        run: pip install -e 'packages/venus_run_planner[dev]'
+
+      - name: Confirm the installed SDK is vendor main
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "Vendor SDK commit: $(git -C "$GITHUB_WORKSPACE/vendor-sdk" rev-parse HEAD)"
+          echo "This branch commit: $GITHUB_SHA"
+          pip show hamilton-venus-sdk
+          python - <<'PY'
+          import pathlib
+          import hamilton_venus
+          location = pathlib.Path(hamilton_venus.__file__).resolve()
+          print("hamilton_venus imported from", location)
+          assert "site-packages" in location.parts, "hamilton_venus is not the installed vendor copy"
+          PY
+
+      - name: Run the planner tests against vendor main
+        working-directory: packages/venus_run_planner
+        env:
+          HAMILTON_VENUS_ROOT: ${{ github.workspace }}/vendor-sdk
+          VENUS_SDK_EXAMPLES: ${{ github.workspace }}/vendor-sdk/example_scripts
+        run: pytest -q --tb=short
