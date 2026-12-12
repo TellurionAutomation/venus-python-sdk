@@ -47,6 +47,22 @@ jobs:
             pyproject.toml
             packages/venus_run_planner/pyproject.toml
 
+      # socket.getfqdn() (used by is_local_venus_url) takes ~35s per call on macOS runners because
+      # reverse DNS for the runner's hostname times out; mapping the hostname locally makes it instant.
+      - name: Map the runner hostname to loopback (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          host=$(hostname)
+          printf '127.0.0.1 %s %s\n::1 %s %s\n' "$host" "${host%%.*}" "$host" "${host%%.*}" | sudo tee -a /etc/hosts >/dev/null
+          python -c "
+          import socket, time
+          t = time.monotonic()
+          name = socket.getfqdn()
+          elapsed = time.monotonic() - t
+          print(f'getfqdn() -> {name} in {elapsed:.2f}s')
+          assert elapsed < 5, 'hostname lookup is still slow; the SDK tests would time out'
+          "
+
       - name: Install the SDK with dev tools
         run: |
           python -m pip install --upgrade pip
