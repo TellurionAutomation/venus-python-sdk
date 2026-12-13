@@ -213,3 +213,77 @@ def test_mph_non_strict_missing_labware_warns_and_proceeds() -> None:
     assert len(ghost_warnings) == 1
     assert offline.mph96.tip_volumes_ul["A1"] == 10.0
     assert offline.mph96.tip_volumes_ul["C1"] == 10.0
+
+
+def test_whole_head_still_rejects_a_bad_well_of_a_multi_well_reservoir() -> None:
+    with OfflineVenus(tip_pool_counts={"MPH96Tips": 96}) as offline, StarClient(auto_connect=False) as star:
+        _mph96_setup(star)
+        star.add_reservoir("Reservoir", "PlateCarrier", "3", labware_id="Trough8")
+        offline.deck.get("Trough8").definition["containerGrids"]["default"].update(rows=1, columns=8)
+
+        with pytest.raises(VenusCommandFailedError, match='position "A1" not found on labware "Trough8"') as error:
+            star.aspirate_mph96(labware_id="Trough8", mph_pattern=["A1"], volume=10.0, liquid_class="Water")
+
+    assert _code(error) == ERR_POSITION_NOT_FOUND
+    assert offline.mph96.tip_volumes_ul["A1"] == 0.0
+
+
+def test_mph96_detect_liquid_level_on_missing_labware_fails() -> None:
+    with OfflineVenus(tip_pool_counts={"MPH96Tips": 96}), StarClient(auto_connect=False) as star:
+        _mph96_setup(star)
+        with pytest.raises(VenusCommandFailedError, match='labware "Ghost" not found') as error:
+            star.send_command("Instrument", "mph96.detectLiquidLevel", {"labwareName": "Ghost"})
+
+    assert _code(error) == ERR_LABWARE_NOT_FOUND
+
+
+def test_mph96_dispense_to_missing_labware_fails_and_changes_nothing() -> None:
+    with OfflineVenus(tip_pool_counts={"MPH96Tips": 96}) as offline, StarClient(auto_connect=False) as star:
+        _mph96_setup(star)
+        star.aspirate_mph96(labware_id="Plate96", mph_pattern=["A1"], volume=10.0, liquid_class="Water")
+        with pytest.raises(VenusCommandFailedError, match='labware "Ghost" not found') as error:
+            star.dispense_mph96(labware_id="Ghost", mph_pattern=["A1"], volume=10.0)
+
+    assert _code(error) == ERR_LABWARE_NOT_FOUND
+    assert offline.mph96.tip_volumes_ul["A1"] == 10.0
+    assert ("Ghost", "A1") not in offline.well_volumes
+
+
+def test_mph384_detect_liquid_level_on_missing_labware_fails() -> None:
+    with OfflineVenus(), StarClient(auto_connect=False) as star:
+        _mph384_setup(star)
+        with pytest.raises(VenusCommandFailedError, match='labware "Ghost" not found') as error:
+            star.send_command("Instrument", "mph384.detectLiquidLevel", {"labwareName": "Ghost"})
+
+    assert _code(error) == ERR_LABWARE_NOT_FOUND
+
+
+def test_mph384_aspirate_and_dispense_on_a_96_well_plate_fail_in_strict_mode() -> None:
+    with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+        _mph384_setup(star)
+        star.add_plate("Nun_96_Fl", "PlateCarrier", "3", plate_id="Plate96")
+        with pytest.raises(VenusCommandFailedError, match='not found on labware "Plate96"') as aspirate_error:
+            star.aspirate_mph384("Plate96", volume=10.0, liquid_class="Water")
+        star.aspirate_mph384("Plate384", volume=10.0, liquid_class="Water")
+        with pytest.raises(VenusCommandFailedError, match='not found on labware "Plate96"') as dispense_error:
+            star.dispense_mph384("Plate96", volume=10.0)
+
+    assert _code(aspirate_error) == ERR_POSITION_NOT_FOUND
+    assert _code(dispense_error) == ERR_POSITION_NOT_FOUND
+    assert not any(labware == "Plate96" for labware, _ in offline.well_volumes)
+
+
+def test_non_strict_missing_labware_with_several_wells_warns_once() -> None:
+    with OfflineVenus(strict=False) as offline, StarClient(auto_connect=False) as star:
+        _setup(star)
+        star.send_command("Instrument", "channels.1mL.tipPickup", {"channels": [2, 3], "tipPool": "Tips"})
+        positions = [{"labwareId": "Ghost", "wellId": well} for well in ("A1", "B1", "C1")]
+        with pytest.warns(OfflineFidelityWarning, match='"Ghost" not found') as caught:
+            star.send_command(
+                "Instrument",
+                "channels.1mL.aspirate",
+                {"channels": [1, 2, 3], "positions": positions, "volumes": 10.0},
+            )
+
+    assert len([w for w in caught if '"Ghost" not found' in str(w.message)]) == 1
+    assert offline.get_channel(3).tip_volume_ul == 10.0
