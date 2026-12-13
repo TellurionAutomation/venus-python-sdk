@@ -103,6 +103,10 @@ class MPH384SimulationMixin(SimulationSupportMixin):
                 f"MPH384 tip volume {volume:g} uL exceeds the {capacity:g} uL capacity",
                 7201,
             )
+        labware_name = str(parameters.get("labwareName", ""))
+        checked: set[tuple[str, str]] = set()
+        for position in MPH384_WELLS:
+            self._require_position("mph384", "aspirate", (labware_name, position), checked, whole_head=True)
         for position in MPH384_WELLS:
             self.mph384.tip_volumes_ul[position] += volume
         self.mph384.liquid_class = str(parameters.get("liquidClass", ""))
@@ -132,6 +136,9 @@ class MPH384SimulationMixin(SimulationSupportMixin):
                     7301,
                 )
         labware_name = str(parameters.get("labwareName", ""))
+        checked: set[tuple[str, str]] = set()
+        for position in MPH384_WELLS:
+            self._require_position("mph384", "dispense", (labware_name, position), checked, whole_head=True)
         for position in MPH384_WELLS:
             self.mph384.tip_volumes_ul[position] -= volume
             well = (labware_name, position)
@@ -166,8 +173,13 @@ class MPH384SimulationMixin(SimulationSupportMixin):
         return {"x": self.mph384.x, "y": self.mph384.y, "z": self.mph384.z}
 
     def _mph384_detect_liquid_level(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-        del parameters
         self._require_mph384_tips("detectLiquidLevel")
+        if "labwareName" in parameters:
+            labware_name = str(parameters["labwareName"])
+            checked: set[tuple[str, str]] = set()
+            for position in MPH384_WELLS:
+                target = (labware_name, position)
+                self._require_position("mph384", "detectLiquidLevel", target, checked, whole_head=True)
         return {"detectedLiquidHeight": 0.0, "detectedLiquidVolume": 0.0}
 
     def _mph384_get_status(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:

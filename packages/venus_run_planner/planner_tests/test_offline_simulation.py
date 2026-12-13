@@ -207,6 +207,9 @@ def test_simulates_mph96_partial_pickup_and_liquid_transfer() -> None:
         well_volumes={"Source@A1": 100.0},
         tip_pool_counts={"MPH96Tips": 96},
     ) as offline, StarClient(auto_connect=False) as star:
+        star.add_carrier("PLT_CAR_L3", 5, labware_id="PlateCarrier")
+        star.add_plate("Nun_96_Fl", "PlateCarrier", "1", plate_id="Source")
+        star.add_plate("Nun_96_Fl", "PlateCarrier", "2", plate_id="Destination")
         pickup = star.tip_pick_up_mph96_partial(
             mode=MphPickupMode.COLUMNS,
             count=1,
@@ -276,6 +279,9 @@ def test_simulates_mph384_pool_search_and_transfer() -> None:
             stack=1,
             tip_pool="Tips384",
         )
+        star.add_carrier("PLT_CAR_L5_DWP", 7, labware_id="PlateCarrier")
+        star.add_reservoir("Nun_300ml_384C_Rgt", "PlateCarrier", "1", labware_id="Buffer")
+        star.add_plate("Cos_384_Sq", "PlateCarrier", "2", plate_id="DestPlate")
         found = star.find_liquid_classes(
             "Water",
             dispense_mode="jet_empty",

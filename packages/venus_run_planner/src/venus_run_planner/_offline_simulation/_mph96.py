@@ -160,6 +160,9 @@ class MPH96SimulationMixin(SimulationSupportMixin):
         labware_name = str(parameters.get("labwareName", ""))
         ordered_positions = sorted(positions)
         requested = [(labware_name, position) for position in ordered_positions]
+        checked: set[tuple[str, str]] = set()
+        for well in requested:
+            self._require_position("mph96", "aspirate", well, checked, whole_head=True)
         for well in requested:
             available = self.well_volumes.get(well)
             if available is not None and volume > available:
@@ -195,6 +198,9 @@ class MPH96SimulationMixin(SimulationSupportMixin):
                     4301,
                 )
         labware_name = str(parameters.get("labwareName", ""))
+        checked: set[tuple[str, str]] = set()
+        for position in sorted(positions):
+            self._require_position("mph96", "dispense", (labware_name, position), checked, whole_head=True)
         for position in positions:
             self.mph96.tip_volumes_ul[position] -= volume
             well = (labware_name, position)
@@ -237,6 +243,10 @@ class MPH96SimulationMixin(SimulationSupportMixin):
     def _mph96_detect_liquid_level(self, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         positions = self._mph96_selection(parameters)
         self._require_mph96_tips(positions, "detectLiquidLevel")
+        labware_name = str(parameters.get("labwareName", ""))
+        checked: set[tuple[str, str]] = set()
+        for position in sorted(positions):
+            self._require_position("mph96", "detectLiquidLevel", (labware_name, position), checked, whole_head=True)
         return {
             "detectedLiquidHeight": 0.0,
             "detectedLiquidVolume": sum(

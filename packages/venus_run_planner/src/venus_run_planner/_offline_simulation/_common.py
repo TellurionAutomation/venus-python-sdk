@@ -312,27 +312,35 @@ class SimulationSupportMixin:
         operation: str,
         position: tuple[str, str],
         checked: set[tuple[str, str]],
+        *,
+        whole_head: bool = False,
     ) -> None:
         """Require a pipetting target to be a well of a labware item that is on the deck.
 
         Strict mode fails the command; non-strict mode warns and lets it proceed. *checked* is shared
-        by one command's calls so each distinct target is checked, and warned about, once.
+        by one command's calls so each distinct target is checked, and warned about, once; a missing labware
+is warned about once however many of its wells the command names.
 
         Provisional pending hardware capture V-A3: the codes, the strict/non-strict policy, that well ids
         are compared case-sensitively (labware names are not, V-A1), and that labware held by a tool or
         not placed on a site still counts as present. A single-well reservoir is also addressed by its
-        position number ("Trough@1"), as the SDK examples do.
+        position number ("Trough@1"), as the SDK examples do. With *whole_head* (the 96- and 384-channel
+        heads) a single-well reservoir accepts any well id, because every channel dips into the one trough.
         """
-        if position in checked:
+        labware_name, well_id = position
+        missing_labware = (labware_name, "")
+        if position in checked or missing_labware in checked:
             return
         checked.add(position)
-        labware_name, well_id = position
         item = self.deck.get(labware_name)
         if item is None:
+            # A missing labware is reported once per command, not once per well of a head selection.
+            checked.add(missing_labware)
             message, code = f'labware "{labware_name}" not found', ERR_LABWARE_NOT_FOUND
         else:
             wells = labware_wells(item)
-            if well_id in wells or (item.kind == "reservoir" and len(wells) == 1 and well_id == "1"):
+            single_well_reservoir = item.kind == "reservoir" and len(wells) == 1
+            if well_id in wells or (single_well_reservoir and (whole_head or well_id == "1")):
                 return
             message = f'position "{well_id}" not found on labware "{labware_name}"'
             code = ERR_POSITION_NOT_FOUND
