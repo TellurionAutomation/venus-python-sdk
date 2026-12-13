@@ -45,6 +45,7 @@ from venus_run_planner._offline_simulation._requests import (
 )
 from venus_run_planner._offline_simulation._sdk_version import warn_if_sdk_outdated
 from venus_run_planner._offline_simulation._seam import OfflineSeam
+from venus_run_planner._offline_simulation._snapshot import SimulatorSnapshot
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tip_model import TipModel
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
@@ -290,6 +291,15 @@ class OfflineVenus(
         )
 
     def _simulate(self, command: RecordedCommand) -> Mapping[str, Any]:
+        """Run one command, rolling the whole simulator state back if it raises."""
+        before = SimulatorSnapshot.capture(self)
+        try:
+            return self._dispatch(command)
+        except BaseException:
+            before.restore(self)
+            raise
+
+    def _dispatch(self, command: RecordedCommand) -> Mapping[str, Any]:
         action = command["action"] or ""
         parameters = prepare_request(action, command["parameters"], strict=self._strict)
         result: Mapping[str, Any] | None

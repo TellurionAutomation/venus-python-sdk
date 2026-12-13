@@ -42,3 +42,11 @@ Review packets list these so the reviewer doesn't raise them again.
 - Commit: 6b3153f
 - Content: 503086fded274643c5391d2c5556a2d279eae6ff
 - Lines: 451-453 (code b6c4ccac82a7)
+
+## packages/venus_run_planner/src/venus_run_planner/_offline_simulation/_snapshot.py
+- Finding: Full deepcopy of saved_layouts/liquid_definitions/layout_transport_tools/tadm_modes on every command, including read-only status calls
+- Reason: Not measured; state does not grow with run length. Revisit only if profiling shows it (first step: skip snapshot for an explicit read-only allowlist)
+- Date: 2026-12-12
+- Commit: 48dfd07
+- Content: 7009a842e71fa8e6569156f7736d85e2e0bbe691
+- Lines: 151-156 (code 8cb3426ca04a)

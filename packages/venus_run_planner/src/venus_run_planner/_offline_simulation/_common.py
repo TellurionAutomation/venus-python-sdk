@@ -299,15 +299,11 @@ class SimulationSupportMixin:
     def _deck_rules(self, prefix: str, operation: str) -> Iterator[None]:
         """Turn a :class:`DeckRuleError` raised inside the block into a VENUS failure.
 
-        The deck and the tip model are restored first, so a failed command changes nothing.
+        It doesn't restore state: ``OfflineVenus._simulate`` rolls the whole command back when it fails.
         """
-        deck = self.deck.clone()
-        tips = self.tips.clone()
         try:
             yield
         except DeckRuleError as err:
-            self.deck.restore(deck)
-            self.tips.restore(tips)
             self._simulation_failure(prefix, operation, err.message, err.code)
 
     def _clear_transport(self, tool: str) -> None:
