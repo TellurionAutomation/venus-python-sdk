@@ -267,6 +267,7 @@ def test_loading_a_deck_reconciles_the_held_state() -> None:
         _two_plates(star)
         star.deck_save("Saved")
         star.iswap_get_labware("Plate", 5.0)
+        origin = offline.get_transport(ISWAP).origin
         star.deck_save("Holding")
 
         star.deck_load("Saved")
@@ -274,7 +275,7 @@ def test_loading_a_deck_reconciles_the_held_state() -> None:
 
         star.deck_load("Holding")
         assert offline.get_transport(ISWAP).held_labware == "Plate"
-        assert offline.get_transport(ISWAP).origin is None
+        assert offline.get_transport(ISWAP).origin == origin
 
 
 def test_clearing_held_labware_after_it_was_removed_succeeds() -> None:

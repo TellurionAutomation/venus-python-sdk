@@ -10,7 +10,7 @@ from hamilton_venus.exceptions import VenusCommandFailedError
 
 from venus_run_planner._offline_simulation._common import OfflineHHSState
 from venus_run_planner._offline_simulation._deck_model import DeckModel
-from venus_run_planner._offline_simulation._snapshot import SimulatorSnapshot, _TipsCopy
+from venus_run_planner._offline_simulation._snapshot import DeckScene, SimulatorSnapshot, _TipsCopy
 from venus_run_planner._offline_simulation._tip_model import TipModel
 from venus_run_planner.offline import OfflineFidelityWarning, OfflineVenus
 
@@ -40,8 +40,7 @@ def _mutate_everything(offline: OfflineVenus) -> None:
     offline.get_transport().held_labware = "Plate"
     offline.hhs_devices[1] = OfflineHHSState(device_id=1, node=1, connect_usb=True)
     offline.wxs.connected = True
-    offline.saved_decks["d"] = offline.deck.clone()
-    offline.saved_tips["d"] = offline.tips.clone()
+    offline.saved_decks["d"] = DeckScene.capture(offline)
     offline.saved_layouts["l"] = {"a": [1]}
     offline.labware_definitions["x"] = ({"id": "x"}, True)
     offline.liquid_definitions["lc"] = {"id": "lc"}
@@ -78,7 +77,6 @@ def test_capture_and_restore_round_trip_every_group() -> None:
         offline.get_transport().held_labware = None
         offline.wxs.connected = False
         offline.saved_decks.clear()
-        offline.saved_tips.clear()
         offline.saved_layouts["l"]["a"].append(2)
         offline.labware_definitions.clear()
         offline.liquid_definitions["lc"]["id"] = "changed"
@@ -130,8 +128,8 @@ def test_restored_state_is_independent_of_the_snapshot() -> None:
         offline.tadm_modes[0]["mode"] = "x"
         offline.mph96.loaded_positions.add("B1")
         offline.hhs_devices[1].temperature = 40.0
-        offline.saved_decks["d"].restore(DeckModel())
-        offline.saved_tips["d"].restore(TipModel())
+        offline.saved_decks["d"].deck.restore(DeckModel())
+        offline.saved_decks["d"].tips.model.restore(TipModel())
         star.remove_labware("Plate")
         _pickup(star, [3])
 

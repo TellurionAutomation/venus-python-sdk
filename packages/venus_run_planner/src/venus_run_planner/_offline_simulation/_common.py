@@ -5,13 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, TypedDict, TypeVar
+from typing import TYPE_CHECKING, Any, NoReturn, TypedDict, TypeVar
 
 from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
 
 from venus_run_planner._offline_simulation._deck_model import DeckModel, DeckRuleError, LabwareItem, labware_key
 from venus_run_planner._offline_simulation._tip_model import TipErrorKind, TipModel, TipPosition, TipRuleError
+
+if TYPE_CHECKING:
+    from venus_run_planner._offline_simulation._snapshot import DeckScene
 
 CHANNEL_PREFIXES = ("channels.1mL", "channels.5mL", "channels.MagPip")
 CHANNEL_CAPACITY_UL = {
@@ -219,8 +222,7 @@ class SimulationSupportMixin:
     labware_name_counter: int
     tracked_barcodes: LabwareKeyedMap[tuple[str, str], str]
     labware_definitions: dict[str, tuple[dict[str, Any], bool]]
-    saved_decks: dict[str, DeckModel]
-    saved_tips: dict[str, TipModel]
+    saved_decks: dict[str, DeckScene]
     saved_layouts: dict[str, dict[str, Any]]
     liquid_definitions: dict[str, dict[str, Any]]
     layout_transport_tools: dict[int, dict[str, Any]]
@@ -318,7 +320,6 @@ class SimulationSupportMixin:
         for tool, state in self.transport_tools.items():
             held = self.deck.held_by(tool)
             state.held_labware = None if held is None else held.name
-            state.origin = None
 
     def _apply_tip_returns(
         self,

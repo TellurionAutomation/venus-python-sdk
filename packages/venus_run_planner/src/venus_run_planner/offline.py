@@ -45,7 +45,7 @@ from venus_run_planner._offline_simulation._requests import (
 )
 from venus_run_planner._offline_simulation._sdk_version import warn_if_sdk_outdated
 from venus_run_planner._offline_simulation._seam import OfflineSeam
-from venus_run_planner._offline_simulation._snapshot import SimulatorSnapshot
+from venus_run_planner._offline_simulation._snapshot import DeckScene, SimulatorSnapshot
 from venus_run_planner._offline_simulation._teaching import TeachingSimulationMixin
 from venus_run_planner._offline_simulation._tip_model import TipModel
 from venus_run_planner._offline_simulation._tracking import TrackingSimulationMixin
@@ -118,8 +118,7 @@ class OfflineVenus(
         for pool, count in (tip_pool_counts or {}).items():
             self.tips.ensure_pool(pool, count, 0)
         self.labware_definitions = {}
-        self.saved_decks = {}
-        self.saved_tips = {}
+        self.saved_decks: dict[str, DeckScene] = {}
         self.saved_layouts: dict[str, dict[str, Any]] = {}
         self.liquid_definitions: dict[str, dict[str, Any]] = {}
         self.layout_transport_tools: dict[int, dict[str, Any]] = {}

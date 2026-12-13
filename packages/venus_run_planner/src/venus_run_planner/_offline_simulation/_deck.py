@@ -4,6 +4,12 @@ Provisional policies, pending a VENUS capture:
 
 - ``setTipCounter`` failures (a tip rule broken, or a malformed ``availableTips``) return code 6120, a placeholder.
   The tip model is unchanged.
+- Saved decks, pending capture V-F4: ``saveDeck`` or ``setSavedDeck`` on an existing name without ``overwrite``
+  fails with the placeholder code 6101; ``getSavedDeck`` of an unknown name fails with 6102. ``loadDeck`` or
+  ``deleteSavedDeck`` of a name the simulator never saved (and ``loadDeck(previous=True)`` with nothing saved)
+  changes nothing, returns an empty reply and warns with ``OfflineFidelityWarning`` in strict and non-strict mode:
+  the name is most likely a VENUS deck file on disk that the simulator cannot see (``StarClient(deck_name=...)``).
+  ``previous`` loads the most recently saved deck; saving again under an existing name makes it the most recent.
 - ``setTipCounter`` listing a rack that is not in the pool: a pool with no real racks gets its virtual rack rebuilt
   with the listed tip count; a pool with real racks fills that many slots from the front.
 """
@@ -12,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import re
+import warnings
 from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from typing import Any
@@ -31,7 +38,8 @@ from venus_run_planner._offline_simulation._deck_model import (
     Track,
     labware_key,
 )
-from venus_run_planner._offline_simulation._requests import sent_value
+from venus_run_planner._offline_simulation._requests import OfflineFidelityWarning, sent_value
+from venus_run_planner._offline_simulation._snapshot import DeckScene
 from venus_run_planner._offline_simulation._tip_model import TipRuleError, virtual_rack_name
 
 _LABWARE_ADD_KINDS = {
@@ -189,20 +197,29 @@ class DeckSimulationMixin(SimulationSupportMixin):
             return {}
         if operation == "saveDeck":
             name = str(parameters.get("name", ""))
+            if name in self.saved_decks and not bool(parameters.get("overwrite", False)):
+                self._simulation_failure("deck", "saveDeck", f'saved deck "{name}" already exists', 6101)
             self._snapshot_deck(name)
             self.saved_layouts[name] = self._current_layout()
             return {}
         if operation == "loadDeck":
-            name = str(parameters.get("deck", ""))
-            if name in self.saved_decks:
-                self.deck.restore(self.saved_decks[name])
-                self.tips.restore(self.saved_tips[name])
-                self._reconcile_held_state()
+            if parameters.get("previous", False):
+                name = next(reversed(self.saved_decks), "")
+            else:
+                name = str(parameters.get("deck") or "")
+            if name not in self.saved_decks:
+                self._warn_unknown_saved_deck(name)
+                return {}
+            self.saved_decks[name].restore(self)
+            self._reconcile_held_state()
             return {}
         if operation == "deleteSavedDeck":
             name = str(parameters.get("name", ""))
-            self.saved_decks.pop(name, None)
-            self.saved_tips.pop(name, None)
+            if name not in self.saved_decks:
+                self._warn_unknown_saved_deck(name)
+                return {}
+            del self.saved_decks[name]
+            self.saved_layouts.pop(name, None)
             return {}
         if operation == "importDeck":
             self.labware_name_counter += 1
@@ -234,9 +251,16 @@ class DeckSimulationMixin(SimulationSupportMixin):
             }
         return None
 
+    def _warn_unknown_saved_deck(self, name: str) -> None:
+        warnings.warn(
+            f'saved deck "{name}" not known to the simulator; deck left unchanged',
+            OfflineFidelityWarning,
+            stacklevel=2,
+        )
+
     def _snapshot_deck(self, name: str) -> None:
-        self.saved_decks[name] = self.deck.clone()
-        self.saved_tips[name] = self.tips.clone()
+        self.saved_decks.pop(name, None)
+        self.saved_decks[name] = DeckScene.capture(self)
 
     def _add_labware(self, operation: str, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         kind = _LABWARE_ADD_KINDS[operation]

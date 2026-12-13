@@ -10,7 +10,7 @@ from hamilton_venus import StarClient
 from hamilton_venus.exceptions import VenusCommandFailedError
 
 from venus_run_planner._offline_simulation._common import MPH384_WELLS
-from venus_run_planner.offline import OfflineVenus
+from venus_run_planner.offline import OfflineFidelityWarning, OfflineVenus
 
 ERR_TIP_COUNTER = 6120
 ERR_CHANNEL_SHORT = 2001
@@ -227,7 +227,8 @@ def test_deleted_saved_deck_is_forgotten() -> None:
         _pickup(star, "Tips", [1])
         star.deck_delete_saved("Saved")
 
-        star.deck_load("Saved")
+        with pytest.warns(OfflineFidelityWarning, match="not known"):
+            star.deck_load("Saved")
 
         assert offline.tips.available_count("Tips") == 95
 
