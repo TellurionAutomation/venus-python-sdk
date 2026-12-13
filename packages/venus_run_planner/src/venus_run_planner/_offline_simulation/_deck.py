@@ -212,6 +212,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
                 return {}
             self.saved_decks[name].restore(self)
             self._reconcile_held_state()
+            self._forget_origins_of_missing_racks()
             return {}
         if operation == "deleteSavedDeck":
             name = str(parameters.get("name", ""))
@@ -392,7 +393,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
             self.tips.reset(tip_pool)
             return {}
         if operation == "setTipCounter":
-            self._set_tip_counter(tip_pool, parameters.get("availableTips") or [])
+            self._set_tip_counter(tip_pool, parameters.get("availableTips", []))
             return {}
         if operation == "getTipCounter":
             return self._tip_counter(tip_pool)
@@ -483,6 +484,7 @@ class DeckSimulationMixin(SimulationSupportMixin):
 
     def _apply_tip_counter(self, tip_pool: str, listed: dict[str, list[str]]) -> None:
         known = self.tips.has_pool(tip_pool)
+        # An empty ``listed`` passes ``all`` on purpose: an empty list empties the pool.
         if known and all(self.tips.has_rack(name) and self.tips.rack(name).pool == tip_pool for name in listed):
             self.tips.set_available(tip_pool, listed)
             return

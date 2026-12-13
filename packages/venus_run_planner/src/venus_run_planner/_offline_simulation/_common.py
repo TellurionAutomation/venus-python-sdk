@@ -424,6 +424,20 @@ is warned about once however many of its wells the command names.
                 well: origin for well, origin in head.tip_origins.items() if labware_key(origin[0]) != key
             }
 
+    def _forget_origins_of_missing_racks(self) -> None:
+        """Clear held-tip origins that name a rack no longer on the deck."""
+        origins = {
+            state.pickup_position[0]
+            for states in self.channels.values()
+            for state in states.values()
+            if state.pickup_position is not None
+        }
+        for head in (self.mph96, self.mph384):
+            origins.update(origin[0] for origin in head.tip_origins.values())
+        for rack in origins:
+            if rack not in self.deck:
+                self._forget_tip_origins(rack)
+
     @staticmethod
     def _simulation_failure(
         prefix: str,

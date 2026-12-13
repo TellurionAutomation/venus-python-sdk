@@ -96,6 +96,9 @@ def test_set_tip_counter_with_an_unknown_well_fails_and_changes_nothing() -> Non
     ("available_tips", "message"),
     [
         ("RackA", "must be a list"),
+        ("", "must be a list"),
+        ({}, "must be a list"),
+        (None, "must be a list"),
         ({"RackA": {"positions": ["A1"]}}, "must be a list"),
         (["RackA"], "entries must be objects"),
         ([{"RackA": "A1"}], "position strings"),

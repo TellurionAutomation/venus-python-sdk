@@ -263,3 +263,25 @@ def test_set_saved_deck_and_save_deck_keep_both_views_consistent() -> None:
         assert _saved_names(star) == ["a", "b"]
         assert set(offline.saved_layouts) == {"a", "b"}
         _deck(star, "getSavedDeck", layoutName="b")
+
+
+def test_load_forgets_tip_origins_on_racks_missing_from_the_restored_deck() -> None:
+    with OfflineVenus() as offline, StarClient(auto_connect=False) as star:
+        star.add_carrier("TipCarrier", 1, labware_id="Carrier")
+        _deck(star, "saveDeck", name="no_rack")
+        star.add_tip_rack(RACK, "Carrier", "1", "Tips", "RackR")
+        position = {"labwareId": "RackR", "wellId": "E5"}
+        star.send_command(
+            "Instrument", "channels.1mL.tipPickup", {"channels": [1], "tipPool": "Tips", "positions": [position]}
+        )
+        assert offline.get_channel(1).pickup_position == ("RackR", "E5")
+
+        _deck(star, "loadDeck", deck="no_rack")
+
+        assert offline.get_channel(1).tip_loaded is True
+        assert offline.get_channel(1).pickup_position is None
+        star.add_tip_rack(RACK, "Carrier", "1", "Tips", "RackR")
+        offline.tips.take_positions([("RackR", "A1")])
+        star.send_command("Instrument", "channels.1mL.tipEject", {"channels": [1], "ejectMode": "return"})
+
+        assert offline.tips.rack("RackR").empty_wells() == []

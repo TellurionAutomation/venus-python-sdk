@@ -50,3 +50,24 @@ Review packets list these so the reviewer doesn't raise them again.
 - Commit: 48dfd07
 - Content: 7009a842e71fa8e6569156f7736d85e2e0bbe691
 - Lines: 151-156 (code 8cb3426ca04a)
+
+## packages/venus_run_planner/planner_tests/test_t1_tips.py
+- Finding: Duplicates test_offline_tips.py coverage with different setup; helpers should be shared in planner_tests/_helpers.py
+- Reason: T1 files are the spec-mapped scenario layer by design; consolidating helpers is an M3 chore (recorded in handoff)
+- Date: 2026-12-12
+- Commit: be7ae30
+- Content: 74fedcdf3b5e81543fa7765a039bd9bb65243f74
+
+## packages/venus_run_planner/planner_tests/test_t1_deck.py
+- Finding: T1 tests assert internals (deck.held_by, held_labware) and use a circular snapshot assert
+- Reason: Deliberate white-box checks alongside the query asserts; snapshot assert pins rollback, independent attribute-coverage check is being added in T3
+- Date: 2026-12-12
+- Commit: be7ae30
+- Content: 0d51bad6cd8788c4a5a7bd51ce88b5319557d69e
+
+## packages/venus_run_planner/src/venus_run_planner/_offline_simulation/_deck.py
+- Finding: Virtual-only pool rebuild in _apply_tip_counter drops USED_RETURNED per-slot history
+- Reason: Provisional setTipCounter policy pending capture; consumed counts survive, which is what the queries report
+- Date: 2026-12-12
+- Commit: be7ae30
+- Content: 12dc8b0fc1dc7c9bba2d12b1a30d3524274b651a
