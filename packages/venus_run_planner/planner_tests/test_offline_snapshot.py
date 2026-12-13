@@ -294,3 +294,55 @@ def test_failing_aspirate_leaves_the_state_unchanged() -> None:
             )
 
         assert SimulatorSnapshot.capture(offline) == before
+
+
+CAPTURED_ATTRIBUTES = {
+    "deck",
+    "tips",
+    "well_volumes",
+    "barcodes",
+    "tracked_barcodes",
+    "transport_tools",
+    "channels",
+    "mph96",
+    "mph384",
+    "hhs_devices",
+    "wxs",
+    "saved_decks",
+    "saved_layouts",
+    "labware_definitions",
+    "liquid_definitions",
+    "layout_transport_tools",
+    "labware_name_counter",
+    "teaching_channel",
+    "teaching_needle_loaded",
+    "teaching_x",
+    "teaching_y",
+    "teaching_z",
+    "front_cover_closed",
+    "front_cover_locked",
+    "pip_arm_positions",
+    "tadm_modes",
+    "cleanup_disabled",
+    "firmware_debug",
+    "terminated",
+    "tip_pool_logging",
+    "instrument_connected",
+}
+EXCLUDED_ATTRIBUTES = {
+    "commands",
+    "replies",
+    "_failures",
+    "unsupported_calls",
+    "_seam",
+    "_strict",
+    "_entered",
+    "channel_count",
+}
+
+
+def test_every_simulator_attribute_is_captured_or_deliberately_excluded() -> None:
+    with OfflineVenus() as offline:
+        attributes = set(vars(offline))
+
+    assert attributes == CAPTURED_ATTRIBUTES | EXCLUDED_ATTRIBUTES
