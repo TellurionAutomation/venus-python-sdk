@@ -155,6 +155,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         result: list[dict[str, Any]] = []
         changes: list[tuple[int, OfflineChannelState, tuple[str, str], float, float, str]] = []
         requested_by_position: defaultdict[tuple[str, str], float] = defaultdict(float)
+        checked: set[tuple[str, str]] = set()
 
         for channel, position, volume in zip(channels, positions, volumes, strict=True):
             self._require_positive_volume(volume, prefix, "aspirate", channel)
@@ -182,6 +183,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                 if isinstance(liquid_classes, list) and channel <= len(liquid_classes)
                 else str(liquid_classes)
             )
+            self._require_position(prefix, "aspirate", position, checked)
             changes.append((channel, state, position, new_tip_volume, volume, liquid_class))
             requested_by_position[position] += volume
 
@@ -220,6 +222,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         ]
         result: list[dict[str, Any]] = []
         changes: list[tuple[OfflineChannelState, tuple[str, str], float, float]] = []
+        checked: set[tuple[str, str]] = set()
 
         for channel, position, volume in zip(channels, positions, volumes, strict=True):
             self._require_positive_volume(volume, prefix, "dispense", channel)
@@ -239,6 +242,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                     f"but {volume:g} uL was requested",
                     3102,
                 )
+            self._require_position(prefix, "dispense", position, checked)
             changes.append((state, position, state.tip_volume_ul - volume, volume))
             result.append({"channel": channel, "dispensedVolume": volume})
 
@@ -303,6 +307,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
         channels = self._selected_channels(prefix, parameters)
         positions = self._positions_for_channels(parameters, len(channels))
         result = []
+        checked: set[tuple[str, str]] = set()
         for channel, position in zip(channels, positions, strict=True):
             if not self.channels[prefix][channel].tip_loaded:
                 self._simulation_failure(
@@ -311,6 +316,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                     f"channel {channel} cannot detect liquid without a loaded tip",
                     3201,
                 )
+            self._require_position(prefix, "detectLiquidLevel", position, checked)
             result.append(
                 {
                     "channel": channel,
@@ -351,6 +357,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
             wells.append(well)
         labware_name = str(parameters.get("labwareName", ""))
         changes: list[tuple[OfflineChannelState, tuple[str, str], float, float]] = []
+        checked: set[tuple[str, str]] = set()
         for channel, well, volume in zip(channels, wells, volumes, strict=True):
             self._require_positive_volume(volume, prefix, "dispenseOnTheFly", channel)
             state = self.channels[prefix][channel]
@@ -369,6 +376,7 @@ class ChannelSimulationMixin(SimulationSupportMixin):
                     f"but {volume:g} uL was requested",
                     3303,
                 )
+            self._require_position(prefix, "dispenseOnTheFly", (labware_name, well), checked)
             changes.append((state, (labware_name, well), state.tip_volume_ul - volume, volume))
 
         for state, position, remaining_tip_volume, volume in changes:

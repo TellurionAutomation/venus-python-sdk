@@ -32,6 +32,7 @@ ERR_SITE_OCCUPIED: Final = 6112
 ERR_STACKING: Final = 6113
 ERR_TRACK_OCCUPIED: Final = 6114
 ERR_TOOL_BUSY: Final = 6115
+ERR_POSITION_NOT_FOUND: Final = 6116
 
 CARRIER_KINDS: Final = frozenset({"carrier", "tube_carrier"})
 TRACK_COUNT: Final = 54

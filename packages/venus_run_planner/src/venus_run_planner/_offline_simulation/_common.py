@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -10,7 +11,15 @@ from typing import TYPE_CHECKING, Any, NoReturn, TypedDict, TypeVar
 from hamilton_venus.exceptions import VenusCommandFailedError
 from hamilton_venus.models import CommandResponse
 
-from venus_run_planner._offline_simulation._deck_model import DeckModel, DeckRuleError, LabwareItem, labware_key
+from venus_run_planner._offline_simulation._deck_model import (
+    ERR_LABWARE_NOT_FOUND,
+    ERR_POSITION_NOT_FOUND,
+    DeckModel,
+    DeckRuleError,
+    LabwareItem,
+    labware_key,
+)
+from venus_run_planner._offline_simulation._requests import OfflineFidelityWarning
 from venus_run_planner._offline_simulation._tip_model import TipErrorKind, TipModel, TipPosition, TipRuleError
 
 if TYPE_CHECKING:
@@ -296,6 +305,42 @@ class SimulationSupportMixin:
                 f"{field_name} cannot be negative ({value:g} uL)",
                 3004,
             )
+
+    def _require_position(
+        self,
+        prefix: str,
+        operation: str,
+        position: tuple[str, str],
+        checked: set[tuple[str, str]],
+    ) -> None:
+        """Require a pipetting target to be a well of a labware item that is on the deck.
+
+        Strict mode fails the command; non-strict mode warns and lets it proceed. *checked* is shared
+        by one command's calls so each distinct target is checked, and warned about, once.
+
+        Provisional pending hardware capture V-A3: the codes, the strict/non-strict policy, that well ids
+        are compared case-sensitively (labware names are not, V-A1), and that labware held by a tool or
+        not placed on a site still counts as present. A single-well reservoir is also addressed by its
+        position number ("Trough@1"), as the SDK examples do.
+        """
+        if position in checked:
+            return
+        checked.add(position)
+        labware_name, well_id = position
+        item = self.deck.get(labware_name)
+        if item is None:
+            message, code = f'labware "{labware_name}" not found', ERR_LABWARE_NOT_FOUND
+        else:
+            wells = labware_wells(item)
+            if well_id in wells or (item.kind == "reservoir" and len(wells) == 1 and well_id == "1"):
+                return
+            message = f'position "{well_id}" not found on labware "{labware_name}"'
+            code = ERR_POSITION_NOT_FOUND
+        if self.deck.strict:
+            self._simulation_failure(prefix, operation, message, code)
+        # Call chain: OfflineVenus._execute -> _simulate -> _dispatch -> _simulate_channels -> handler -> here.
+        # The caller's own frame is on another thread, so the simulator's entry point is the closest.
+        warnings.warn(f"{message}; allowed because strict mode is off", OfflineFidelityWarning, stacklevel=6)
 
     @contextmanager
     def _deck_rules(self, prefix: str, operation: str) -> Iterator[None]:
