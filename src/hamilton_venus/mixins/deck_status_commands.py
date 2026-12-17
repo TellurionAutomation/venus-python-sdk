@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, TypeVar
 
 from hamilton_venus.models import (
@@ -19,6 +20,8 @@ from hamilton_venus.models import (
     LabwareOnCarrierResponse,
     LabwareParamsFromIdParameters,
     LabwarePositionsResponse,
+    LabwarePropertiesParameters,
+    LabwarePropertiesResponse,
     LayoutCarrierParameters,
     LayoutTopLabwareParameters,
     OccupiedTracksResponse,
@@ -37,6 +40,38 @@ if TYPE_CHECKING:
 
 _ResponseT = TypeVar("_ResponseT", bound=CommandResponse)
 
+# VENUS writes a non-ASCII character as ``\0x`` and the two hex digits of its Windows-1252 byte.
+_VENUS_ESCAPE = re.compile(r"\\0x([89a-fA-F][0-9a-fA-F])")
+
+
+def _unescape_venus_text(value: Any) -> Any:
+    """*value* with VENUS's non-ASCII escapes turned back into characters, in nested lists and dicts too."""
+    if isinstance(value, str):
+        # latin-1 covers the few bytes Windows-1252 leaves undefined
+        def character(match: re.Match[str]) -> str:
+            byte = bytes([int(match[1], 16)])
+            try:
+                return byte.decode("cp1252")
+            except UnicodeDecodeError:
+                return byte.decode("latin-1")
+
+        return _VENUS_ESCAPE.sub(character, value)
+    if isinstance(value, list):
+        return [_unescape_venus_text(item) for item in value]
+    if isinstance(value, dict):
+        return {_unescape_venus_text(key): _unescape_venus_text(item) for key, item in value.items()}
+    return value
+
+
+def _layout_labware_properties(layout: dict[str, Any], labware_name: str) -> dict[str, Any]:
+    """The properties the deck layout itself holds for *labware_name* (its ``LwProperties``)."""
+    wanted = labware_name.casefold()
+    for data_def in (layout.get("Layout") or {}).get("dataDefs") or []:
+        for labware in (data_def.get("fields") or {}).get("Labware") or []:
+            if str(labware.get("Id", "")).casefold() == wanted:
+                return {str(item["Property"]): item.get("Value") for item in labware.get("LwProperties") or []}
+    return {}
+
 
 class DeckStatusCommandsMixin:
     """Mixin providing deck layout queries for layout state inspection."""
@@ -47,6 +82,8 @@ class DeckStatusCommandsMixin:
         def _connected_instrument(self) -> _AsyncInstrumentClient: ...
 
         def _run(self, coro: Coroutine[Any, Any, Any]) -> Any: ...
+
+        def deck_get_current_layout(self) -> dict[str, Any]: ...
 
     @staticmethod
     def _parse_response(model_type: type[_ResponseT], response: CommandResponse) -> _ResponseT:
@@ -273,4 +310,42 @@ class DeckStatusCommandsMixin:
         )
         return self._parse_response(LabwareCoordinatesResponse, response)
 
+    def get_labware_properties(self, labware_name: str) -> LabwarePropertiesResponse:
+        """Return every property stored on a carrier or rack of the deck layout.
 
+        ``return_parameters.properties`` maps property name to value and ``property_count``
+        is how many there are (zero when the labware has none). Properties come from the
+        labware definition and from the deck layout (``add_labware_property``); the layout's
+        value wins when both have a name. The layout is read on every call, so this sends two
+        commands.
+
+        Property names are case sensitive. VENUS's own names (``MlStar...``, ``VStar...``), their units
+        (most lengths are 1/10 mm) and their defaults are in ``docs/labware_properties.md``.
+
+        Non-ASCII text in names and values is returned as written. VENUS stores Windows-1252
+        only: any other character (Greek, CJK, emoji) is replaced when the property is set.
+
+        A value may come back typed: VENUS returns a set value that looks like a number or a
+        JSON list or object as one (``"007"`` -> ``7``, ``"1.50"`` -> ``1.5``), so keep such a
+        value from looking numeric (``"ID007"``) if its text matters. ``return_parameters.decoded("name")``
+        also turns a string that holds JSON into a Python value.
+        Raises on an unknown labware or on labware that is neither a carrier nor a rack.
+        """
+        parameters = LabwarePropertiesParameters(labware_name=labware_name)
+        response = self._run(
+            self._connected_instrument.venus.send_command(
+                category="Deck Layout",
+                action_name="labware.getLabwareProperties",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        result = self._parse_response(LabwarePropertiesResponse, response)
+
+        # VENUS answers from the definition file only; properties set on the deck are in the layout.
+        returned = result.return_parameters
+        properties = _unescape_venus_text(returned.properties)
+        placed = _unescape_venus_text(_layout_labware_properties(self.deck_get_current_layout(), labware_name))
+        returned.properties = {**properties, **placed}
+        if placed:
+            returned.property_count = len(returned.properties)
+        return result

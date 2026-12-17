@@ -21,6 +21,7 @@ from hamilton_venus.models import (
     ChannelTipCheckResponse,
     CommandResponse,
     DetectLiquidLevelParameters,
+    DetectLiquidLevelResponse,
     DispenseParameters,
     DispenseSettings,
     PositionInput,
@@ -458,6 +459,7 @@ class _ChannelCommandsBase:
         channel_count = len(channels)
         parameters = DispenseParameters(
             channels=channels,
+            minimize_z_move=resolved_settings.minimize_z_move,
             positions=route_split_wells(
                 self,
                 normalize_positions(
@@ -682,7 +684,7 @@ class _ChannelCommandsBase:
         capacitive_lld: CapacitiveLLD = CapacitiveLLD.MAX,
         pressure_lld: PressureLLD = PressureLLD.OFF,
         well_order: WellOrder = WellOrder.COL_ASC,
-    ) -> CommandResponse:
+    ) -> DetectLiquidLevelResponse:
         """Detect liquid level with channels (implementation method).
 
         Perform capacitive and/or pressure-based liquid-level detection at
@@ -719,13 +721,14 @@ class _ChannelCommandsBase:
             capacitive_lld=capacitive_lld,
             pressure_lld=pressure_lld,
         )
-        return self._run(
+        response = self._run(
             self._connected_instrument.venus.send_command(
                 category="Instrument",
                 action_name=f"{self._ACTION_PREFIX}.detectLiquidLevel",
                 parameters=parameters.model_dump(by_alias=True, exclude_none=True),
             )
         )
+        return DetectLiquidLevelResponse.model_validate(response.model_dump(by_alias=True))
 
     def _tip_check_impl(self) -> ChannelTipCheckResponse:
         """Return current tip status for active channels (implementation method)."""

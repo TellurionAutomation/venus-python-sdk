@@ -245,6 +245,7 @@ class TaughtLocationCatalogTests(unittest.TestCase):
     _COMMANDS = (
         "register_taught_offset",
         "register_taught_position",
+        "register_taught_labware_offset",
         "get_taught_locations",
         "get_taught_offset",
         "get_taught_positions",

@@ -3,7 +3,12 @@
 try:
     from hamilton_venus._version import __version__  # type: ignore[import-not-found]
 except ModuleNotFoundError:
-    __version__ = "0.0.0.dev0"
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        __version__ = version("hamilton-venus-sdk")
+    except PackageNotFoundError:
+        __version__ = "0.0.0.dev0"
 
 from hamilton_venus._internal._error_profile_resolver import (
     OperatorEscalationCallback,
@@ -14,7 +19,9 @@ from hamilton_venus._internal._operator_prompts import (
     LiquidReloadPromptContext,
     TipReloadPromptCallback,
     TipReloadPromptContext,
+    TipReloadResult,
 )
+from hamilton_venus._internal._run_log_tree import build_section_tree
 from hamilton_venus.config import (
     AuthConfig,
     MethodConfig,
@@ -51,6 +58,7 @@ from hamilton_venus.error_handling.recovery_builder import (
 from hamilton_venus.exceptions import (
     DeckPositionError,
     DeckWatchNotConfiguredError,
+    FirmwareError,
     HeaterCoolerError,
     InhecoTECError,
     LabwareTiltedError,
@@ -218,6 +226,7 @@ __all__ = [
     "ErrorEntry",
     "ErrorProfile",
     "ExecutorEvent",
+    "FirmwareError",
     "GripperError",
     "Head96AspirateError",
     "Head96DispenseError",
@@ -283,6 +292,7 @@ __all__ = [
     "TipPickupError",
     "TipReloadPromptCallback",
     "TipReloadPromptContext",
+    "TipReloadResult",
     "TrackedLabwareType",
     "VantageClient",
     "VantageClientConfig",
@@ -309,6 +319,7 @@ __all__ = [
     "build_error_recovery",
     "build_mixed_recovery",
     "build_per_channel_recovery",
+    "build_section_tree",
     "carrier_site_key",
     "clear_taught_locations",
     "get_taught_locations",

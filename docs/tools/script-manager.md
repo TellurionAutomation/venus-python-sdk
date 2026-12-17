@@ -50,7 +50,7 @@ The read-only script. During a run the current line is highlighted. If the run e
 
 ### Terminal
 
-The script's output, SDK messages and errors as they happen, with filter chips, search, word wrap and auto-scroll. **Export Log** saves the finished run's log.
+The script's output, SDK messages and errors as they happen, with filter chips, search, word wrap and auto-scroll. Run log sections (`star.section(...)`) show as plain **Info** lines (`Section started: ...`, `Section completed: ...`) as they happen; the Log Viewer shows the finished run with collapsible sections. **Export Log** saves the finished run's log.
 
 ### Consumables
 
@@ -60,7 +60,7 @@ Live tip counts per tip pool, and tracked reagent reservoirs with their percent 
 - A reservoir appears when the run uses it. One you add by hand is shown on every run.
 - Reservoir volumes come from the liquid levels measured at aspiration.
 
-If a pickup needs more tips than remain, the **Tips Running Low** prompt pauses the run. Load tips and choose **Show Tip Counter** to confirm with the instrument, or **Abort**. The run continues once there are enough tips. Compound commands make the same check before they start.
+If a pickup needs more tips than remain, the **Tips Running Low** prompt pauses the run. Choose **Show Tip Counter** to reload, or **Abort**. Before VENUS's tip counter opens, the front cover is unlocked (and on a Vantage the load tray is lowered). Reload the tips and mark them in the tip counter; your edits are kept, not reset. When you close the tip counter, the run waits for the front cover to be closed, showing a prompt with only an **OK** button until it is (a simulated run assumes it is closed), locks it and raises the Vantage load tray. The run continues once there are enough tips. Compound commands make the same check before they start.
 
 ### Sample Tracking
 

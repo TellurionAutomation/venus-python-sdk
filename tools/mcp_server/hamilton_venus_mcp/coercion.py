@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from hamilton_venus_mcp.catalog import CommandSpec
+from hamilton_venus_mcp.labware_catalog import LABWARE_CATALOG
 
 
 class ArgumentError(ValueError):
@@ -51,9 +52,24 @@ def apply_synonyms(spec: CommandSpec, raw_kwargs: dict[str, Any]) -> dict[str, A
     return kwargs
 
 
+_LABWARE_IDS = {entry.access_path: entry.labware_id for entry in LABWARE_CATALOG}
+
+
+def resolve_labware_constants(command: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """*kwargs* with a Python catalog constant ("LABWARE.CARRIER.TIP_CAR_480BC") replaced by
+    the labware name it stands for; VENUS would look for a file called after the constant."""
+    resolved = dict(kwargs)
+    for name, value in kwargs.items():
+        if isinstance(value, str) and value.startswith("LABWARE."):
+            if value not in _LABWARE_IDS:
+                raise ArgumentError(f"{command}: {name!r}: no such labware {value!r}. Pass the labware_id from search_labware.")
+            resolved[name] = _LABWARE_IDS[value]
+    return resolved
+
+
 def coerce_kwargs(spec: CommandSpec, raw_kwargs: dict[str, Any]) -> dict[str, Any]:
     known = {p.name: p for p in spec.params}
-    raw_kwargs = apply_synonyms(spec, raw_kwargs)
+    raw_kwargs = resolve_labware_constants(spec.name, apply_synonyms(spec, raw_kwargs))
     unknown = sorted(set(raw_kwargs) - set(known))
     if unknown:
         raise ArgumentError(

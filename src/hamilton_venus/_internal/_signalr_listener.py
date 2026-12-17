@@ -64,6 +64,23 @@ RecoveryDialogDisplayedCallback = Callable[[list[Any]], Awaitable[None]]
 DeckWatchRecordingExportStartedCallback = Callable[[list[Any]], Awaitable[None]]
 
 
+def _with_readable_message(error: ErrorData) -> ErrorData:
+    """Give *error* a readable message when VENUS sent only the code.
+
+    The text is then in the per-channel entries, so a callback that reads
+    ``error.message`` would otherwise see something like ``H0:06/71``.
+    """
+    message = (error.message or "").strip()
+    if message and " " in message:
+        return error
+    details = dict.fromkeys(
+        (detail.message or "").strip() for detail in error.detailed_errors or [] if (detail.message or "").strip()
+    )
+    if details:
+        error.message = "; ".join(details)
+    return error
+
+
 class _SignalRListener:
     """Manages a SignalR connection to the VENUS WebAPI hub at ``/signalr``.
 
@@ -536,7 +553,7 @@ class _SignalRListener:
         """
         data = payload if isinstance(payload, dict) else {}
         try:
-            return ErrorData.model_validate(data)
+            return _with_readable_message(ErrorData.model_validate(data))
         except ValidationError:
             _logger.exception(
                 "InstrumentErrorEvent uuid=%r failed full validation; dispatching identifying fields only",

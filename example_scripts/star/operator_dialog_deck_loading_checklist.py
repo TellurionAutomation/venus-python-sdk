@@ -6,8 +6,8 @@ labels the script fills in through dialog variables: carrier_N, track_N and labw
 subtitle (header, green), intro (line under the header) and footer (bottom left, "N of M loaded":
 the script gives the count before this page and the dialog adds the ticks live).
 
-show() returns {"load_1": bool, ..., "cancel_button": bool, "done_button": bool}, or None on Cancel / Esc /
-close. The dialog cannot stop OK from being pressed with unticked rows, so the script checks the ticks and
+show() returns {"load_1": bool, ..., "cancel_button": bool, "done_button": bool}. The Cancel button sets
+cancel_button; Esc or closing the window returns None. The dialog cannot stop OK from being pressed with unticked rows, so the script checks the ticks and
 shows the dialog again, with the ticked rows removed, until nothing is left. More than eight items are
 shown in pages of eight.
 
@@ -60,7 +60,7 @@ def show_checklist(method_name: str, items: list[LoadItem]) -> bool:
         )
 
         values = Deck_Loading_Checklist.show(**variables)
-        if values is None:
+        if values is None or values["cancel_button"]:
             return False
 
         # Keep every item whose box was left unticked, plus the items after this page.

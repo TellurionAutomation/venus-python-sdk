@@ -11,6 +11,7 @@ payloads with a different return contract.
 from __future__ import annotations
 
 import asyncio
+import enum
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -38,16 +39,37 @@ class TipReloadPromptContext:
     attempt: int
 
 
+class TipReloadResult(enum.Enum):
+    """What a :data:`TipReloadPromptCallback` did, when a plain ``True`` isn't specific enough.
+
+    Attributes:
+        RELOADED: The operator put full racks on the deck. ``ensure_tips_available``
+            resets the pool's tip counter (all positions full) and re-checks.
+            Same as returning ``True``.
+        COUNTER_UPDATED: The callback already brought the tip counter up to date,
+            for example with ``tip_pool_show_tip_counter`` where the operator marks
+            the positions that hold tips. ``ensure_tips_available`` re-checks
+            without resetting, so the operator's edits are kept.
+    """
+
+    RELOADED = "reloaded"
+    COUNTER_UPDATED = "counter_updated"
+
+
 TipReloadPromptCallback = Callable[
     [TipReloadPromptContext],
-    bool | Awaitable[bool],
+    bool | TipReloadResult | Awaitable[bool | TipReloadResult],
 ]
 """Callable invoked by ``ensure_tips_available`` when tips are short.
 
-Returning ``True`` (or an awaitable resolving to ``True``) signals that the
-operator has reloaded the tip rack and the compound command should retry.
-Returning ``False`` / ``None`` (or an awaitable thereof) signals cancellation;
-the caller will raise :class:`~hamilton_venus.exceptions.OperatorCancelledError`.
+Returning ``True`` or :attr:`TipReloadResult.RELOADED` (or an awaitable resolving
+to one) signals that the operator has reloaded the tip rack: the tip counter is
+reset and the compound command retries. Returning
+:attr:`TipReloadResult.COUNTER_UPDATED` signals that the callback already updated
+the tip counter (e.g. through ``tip_pool_show_tip_counter``): the command retries
+without a reset. Returning ``False`` / ``None`` (or an awaitable thereof) signals
+cancellation; the caller will raise
+:class:`~hamilton_venus.exceptions.OperatorCancelledError`.
 """
 
 
@@ -102,6 +124,17 @@ def _invoke_callback(
 ) -> bool:
     """Invoke *callback* with *context* and return its boolean result.
 
+    See :func:`_invoke_callback_raw` for the call itself.
+    """
+    return bool(_invoke_callback_raw(callback, context))
+
+
+def _invoke_callback_raw(
+    callback: Callable[[_ContextT], object],
+    context: _ContextT,
+) -> object:
+    """Invoke *callback* with *context* and return its result unchanged (awaited if async).
+
     Supports both synchronous and ``async`` callbacks.  Async callbacks are
     dispatched via :func:`asyncio.run` because the reload-loop helpers are
     always called from the synchronous compound-command thread (no event loop
@@ -111,12 +144,10 @@ def _invoke_callback(
     normalised to ``False``.
     """
 
-    async def _await_result(awaitable: Awaitable[bool]) -> bool:
+    async def _await_result(awaitable: Awaitable[object]) -> object:
         return await awaitable
 
     if inspect.iscoroutinefunction(callback):
-        result: bool | Awaitable[bool] = asyncio.run(callback(context))
-    else:
-        raw = callback(context)
-        result = asyncio.run(_await_result(raw)) if inspect.isawaitable(raw) else raw
-    return bool(result)
+        return asyncio.run(callback(context))
+    raw = callback(context)
+    return asyncio.run(_await_result(raw)) if inspect.isawaitable(raw) else raw

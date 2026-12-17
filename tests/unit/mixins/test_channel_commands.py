@@ -500,6 +500,7 @@ class TestChannelCommands:
             "touchOff": 0,
             "touchOffHeight": 1.0,
             "useSideTouch": False,
+            "minimizeZMove": False,
         }
 
     def test_dispense_uses_settings(self, config, mock_async_star_class):
@@ -546,6 +547,7 @@ class TestChannelCommands:
             "touchOff": 1,
             "touchOffHeight": 0.5,
             "useSideTouch": False,
+            "minimizeZMove": False,
             "ADC": True,
         }
 
@@ -584,6 +586,7 @@ class TestChannelCommands:
             "touchOff": 0,
             "touchOffHeight": 1.0,
             "useSideTouch": False,
+            "minimizeZMove": False,
         }
 
     def test_move_axis_absolute(self, config, mock_async_star_class):
@@ -944,6 +947,7 @@ class TestChannelCommands:
             "touchOff": [0, 1],
             "touchOffHeight": 1.0,
             "useSideTouch": False,
+            "minimizeZMove": False,
         }
 
 

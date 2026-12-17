@@ -181,7 +181,7 @@ async def get_status() -> dict[str, Any]:
     hub = await status.hub_status(connection.hub_status_url(settings)) if settings["connection"] == "hub" else None
     focus = view["focus"] or None
     host = connection.deck_host(settings, (hub or {}).get("spokes"), focus)
-    spoke_status = view["spoke_status"] if settings["connection"] == "local" else None
+    spoke_status = view["spoke_status"] if settings["connection"] in ("local", "spoke") else None
     operator_url = view["operator_ui"] or (connection.LOCAL_OPERATOR_URL if settings["connection"] == "local" else None)
     deck_spoke = None
     if hub is not None:
@@ -403,7 +403,8 @@ async def shutdown() -> dict[str, str]:
 async def conversation_socket(websocket: WebSocket) -> None:
     """Client sends {"type": "send", "text"}, {"type": "stop"}, {"type": "new"},
     {"type": "resume", "id"}, {"type": "title", "title"}, {"type": "approval", "id", "approved"} or
-    {"type": "form", "id", "action", "content"};
+    {"type": "form", "id", "action", "content"} or {"type": "prompt_answer", "id", "action" or
+    "channel_actions"};
     the server sends a "replay" of the conversation so far, then each event as it happens."""
     await websocket.accept()
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -432,6 +433,10 @@ async def conversation_socket(websocket: WebSocket) -> None:
                     runner.set_title(str(message.get("title", "")))
                 elif kind == "approval":
                     runner.answer_card(str(message.get("id")), message.get("approved") is True)
+                elif kind == "prompt_answer":
+                    choices = message.get("channel_actions")
+                    await runner.answer_prompt(str(message.get("id")), message.get("action"),
+                                               choices if isinstance(choices, dict) else None)
                 elif kind == "form":
                     runner.answer_card(str(message.get("id")), {
                         "action": message.get("action"),

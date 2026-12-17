@@ -1017,6 +1017,34 @@ class TestCommandGuard:
         guard.assert_called_once_with("Instrument", "autoload.moveTo")
 
 
+class TestNewCommandHook:
+    @pytest.mark.asyncio
+    async def test_runs_once_for_each_command(self):
+        request = AsyncMock()
+        request.side_effect = _make_send_command_request_side_effect(request)
+        dispatcher = _RunMessageCommandDispatcher(request)
+        hook = Mock()
+        dispatcher.set_on_new_command(hook)
+
+        for expected in (1, 2):
+            await dispatcher.notify_run_message_queued(RunMessageQueuedEvent(channel="action-response"))
+            await dispatcher.send_command("System", "instrument.isConnected", default_timeout=30.0)
+            assert hook.call_count == expected
+
+    def test_not_run_while_another_command_is_in_flight(self):
+        dispatcher = _RunMessageCommandDispatcher(AsyncMock())
+        hook = Mock()
+        dispatcher.set_on_new_command(hook)
+
+        dispatcher._begin_command()
+        dispatcher._begin_command()
+        dispatcher._end_command()
+        assert hook.call_count == 1
+        dispatcher._end_command()
+        dispatcher._begin_command()
+        assert hook.call_count == 2
+
+
 class TestStatusChannelPeekAndDelete:
     @pytest.mark.asyncio
     async def test_peek_channel_message_returns_the_message_id(self):

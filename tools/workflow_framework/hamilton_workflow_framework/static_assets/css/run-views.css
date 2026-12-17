@@ -61,6 +61,21 @@
 .log-line { white-space: pre-wrap; word-break: break-all; margin: 1px 0; }
 #console-lines.no-wrap .log-line { white-space: pre; word-break: normal; }
 .log-cat-terminal { color: var(--text-base); }
+.log-cat-section { color: var(--color-primary); font-weight: 700; }
+/* Run log sections: lines inside a section are indented 1.5em per level, with a thin
+   guide line per level; a header ("▼ name") collapses its section on click. */
+.log-line.trace-in-sec {
+    padding-left: calc(var(--trace-depth) * 1.5em);
+    background: repeating-linear-gradient(to right, var(--border-muted) 0 1px, transparent 1px 1.5em)
+        0.3em 0 / calc(var(--trace-depth) * 1.5em) 100% no-repeat;
+}
+.log-line.trace-sec-head { cursor: pointer; border-radius: 4px; margin-top: 4px; }
+.log-line.trace-sec-head:hover { background-color: var(--bg-surface-2); }
+.trace-sec-caret { display: inline-block; width: 1.3em; }
+.trace-sec-meta { font-weight: 400; color: var(--text-muted); }
+.trace-sec-status { font-weight: 400; color: var(--text-base-2); }
+.trace-sec-failed { color: var(--msg-error-border); font-weight: 700; }
+.log-line.trace-sec-endline { font-weight: 400; opacity: 0.85; margin-bottom: 4px; }
 .log-cat-venus { color: var(--color-secondary-3); }
 .log-cat-communication { color: var(--color-secondary-4); }
 .log-cat-comtrace { color: var(--color-info); }

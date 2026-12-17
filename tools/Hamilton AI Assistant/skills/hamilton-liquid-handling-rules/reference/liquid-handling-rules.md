@@ -146,13 +146,18 @@ The MPH96 head picks up a full set of tips from fixed tip racks (`add_tip_rack`)
 ```python
 from hamilton_venus.models.enums import MphPickupMode
 
+pattern = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
 star.tip_pick_up_mph96_partial(mode=MphPickupMode.COLUMNS, count=1, tip_pool="Tips96")
 star.aspirate_mph96("Plate1", mph_pattern=pattern, volume=50.0, liquid_class=lc)
 star.dispense_mph96("Plate2", mph_pattern=pattern, volume=50.0)
-star.tip_eject_mph96(mph_pattern=pattern)
+star.tip_eject_mph96()
 ```
 
-Use the same pattern (`mph_pattern`) for the aspirate, dispense and eject that belongs to a partial pickup. A mismatch accesses the wrong wells. Check the values `MphPickupMode` offers with `describe_sdk_command("tip_pick_up_mph96_partial")`.
+Use the same pattern (`mph_pattern`) for the aspirate and dispense that belong to a partial pickup. A mismatch accesses the wrong wells.
+
+- **List order is not channel order.** The head re-sorts the wells to suit the tips it holds (the last pickup mode and the labware's rotation) before aspirating or dispensing, so you cannot map sources to targets by reordering the list.
+- **384-well plates need an explicit quadrant.** With no list, every well of the labware is selected, which on a 384-well plate is more than the 96 head can address and fails the step. Pass the 96 wells of one quadrant, for each of the four quadrants.
+- **Eject takes no list in `mph_pattern`.** `tip_eject_mph96`'s `mph_pattern` is an `MPH96Pattern` value. To eject to chosen wells, pass the list as `mph_selection` with `eject_mode=EjectMode.POSITIONS`. Check the values `MphPickupMode` offers with `describe_sdk_command("tip_pick_up_mph96_partial")`.
 
 ---
 
@@ -208,6 +213,36 @@ On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG o
 
 ---
 
+## Rule 13: Mix With the Step's Settings, Not Extra Calls
+
+A mix is part of an aspirate or dispense, set with `mix_cycles` and `mix_volume` (and `mix_position`, a relative move from the aspirate / dispense position; 0 mixes where the channel already is) in `AspirateSettings` / `DispenseSettings`, or the MPH96 / MPH384 settings.
+
+- **Mix on aspirate runs before the aspirate** (pre-mix).
+- **Mix on dispense runs after the dispense** (post-mix). The dispense must end in the liquid: use a Surface Empty liquid class.
+- The channels don't move to the transport height between the mix and the aspirate / dispense, so there are no extra movements.
+- **A mix on its own** is one aspirate of 0 µL with mix settings.
+
+```python
+# INVALID: a mix written as extra calls (two more trips to the well)
+star.dispense(positions="Dst@col:1", volumes=200.0)
+star.aspirate(positions="Dst@col:1", volumes=150.0, liquid_class=WATER_SURFACE)
+star.dispense(positions="Dst@col:1", volumes=150.0)
+
+# VALID: the dispense mixes after dispensing
+star.dispense(positions="Dst@col:1", volumes=200.0,
+              settings=DispenseSettings(mix_cycles=3, mix_volume=150.0))
+
+# VALID: pre-mix the source, then aspirate, in one call
+star.aspirate(positions="Src@col:1", volumes=200.0, liquid_class=WATER_SURFACE,
+              settings=AspirateSettings(mix_cycles=3, mix_volume=150.0))
+
+# VALID: a mix on its own
+star.aspirate(positions="Dst@col:1", volumes=0.0, liquid_class=WATER_SURFACE,
+              settings=AspirateSettings(mix_cycles=3, mix_volume=150.0))
+```
+
+---
+
 ## Errors You Will Actually See
 
 | Message | Cause | Fix |
@@ -217,7 +252,7 @@ On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG o
 | Volume is not in the range of the correction curve (0x6f-0x2-0x55) | Volume outside what the class covers | Use a class / tip for that volume (Rule 4) |
 | Rack transport is not possible | Tip counter not initialized | Rule 10 |
 | Labware not found | Id not in the layout | Rule 9 |
-| `AspirateError`, `DispenseError`, `TipPickupError`, `GripperError` | SDK exceptions carrying the VENUS error | Read the error text; abort and report to the operator on a real run |
+| `AspirateError`, `DispenseError`, `TipPickupError`, `GripperError` | Enums naming the kind of instrument error, used by error profiles and callbacks. A failed command raises a `VenusError` subclass such as `VenusCommandFailedError` | Read the error text; abort and report to the operator on a real run |
 | `VenusCommandAbortedError` | Operator aborted in the VENUS dialog; the SDK has already stopped the client | Don't send more commands |
 
 ---
@@ -242,6 +277,7 @@ On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG o
 7. Position count equals channel count.
 8. MPH96 patterns are consistent.
 9. Transport: CO-RE grips on-deck, iSWAP only where needed, tips ejected first, iSWAP parked.
+10. Mixing uses the aspirate / dispense `mix_cycles` / `mix_volume` (pre-mix on aspirate, post-mix on dispense, 0 µL aspirate for a mix on its own), never extra aspirate + dispense calls.
 
 ---
 
@@ -261,15 +297,17 @@ On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG o
 | 10 | Tip pool counter initialized | Rack transport is not possible |
 | 11 | Liquid class matches tip, mode and liquid | Tip type mismatch; inaccurate volumes |
 | 12 | Right transport hardware, tips ejected, iSWAP parked | Collision or hardware error |
+| 13 | Mix with the step's settings, not extra calls | Extra moves and time |
 
 ---
 
 ## Document Version
 
-- **Version:** 1.2
-- **Last Updated:** 2026-11-09
+- **Version:** 1.3
+- **Last Updated:** 2026-12-09
 - **Applies To:** Hamilton STAR and Vantage via the Python SDK
 - **Changelog:**
+  - v1.3: Added Rule 13 (mixing with the aspirate / dispense settings)
   - v1.2: Examples use the SDK's call names and position selectors; tip capacities come from the installed tip types; liquid class naming and error messages match VENUS; plate transport moved to the gripper transport guide; MAD / ADC / LLD notes.
   - v1.1: Added Rule 12 (plate transport)
   - v1.0: Initial release with Rules 1-11

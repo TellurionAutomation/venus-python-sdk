@@ -8,6 +8,7 @@ the tests drive a client that is never connected or initialized, and point
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -101,3 +102,14 @@ def test_remove_and_clear(config, mock_async_star_class, store):
         client.clear_taught_locations()
 
     assert _load(store) == {"schemaVersion": 1, "labwarePositions": {}, "carrierSiteOffsets": {}}
+
+
+def test_a_teach_at_any_well_is_applied_to_a1(config, mock_async_star_class, store):
+    # Taught somewhere else on the plate (or its center): only the offset counts, added to A1.
+    first = SimpleNamespace(x=275.5, y=146.5, z=181.8, angle=0.0)
+    coordinates = SimpleNamespace(return_parameters=SimpleNamespace(wells=[first]))
+    with StarClient(config) as client:
+        client._taught_locations_path = str(store)
+        with patch.object(client, "get_labware_coordinates", return_value=coordinates):
+            taught = client.register_taught_labware_offset("Plate_01", "CAR_1", 1, dx=0.4, dy=-0.6, dz=0.2)
+    assert (taught.x, taught.y, taught.z) == (275.9, 145.9, 182.0)

@@ -136,6 +136,13 @@ with StarClient() as star:
 
 ---
 
+### Well selection
+
+- The head re-sorts `mph_pattern` to suit the tips it holds (last pickup mode and labware rotation), so list order does not set which channel takes which well. The same applies to `dispense_mph96()`.
+- With no `mph_pattern`, every well of the labware is selected. On a 384-well plate pass the 96 wells of one quadrant, or the step fails.
+
+---
+
 ## `dispense_mph96()` Reference
 
 Dispense has no `liquid_class` parameter of its own — the liquid class used is whichever one the head aspirated with.
@@ -164,4 +171,4 @@ Dispense has no `liquid_class` parameter of its own — the liquid class used is
 | `mix_volume` | `float` | `0.0` | Mix volume (µL) |
 | `air_transport_retract_dist` | `float` | `5.0` | Air-transport retract distance (mm) |
 | `use_side_touch` | `bool` | `False` | Enable side touch detection during dispense |
-| `minimize_z_move` | `bool` | `False` | Minimize Z-axis movement during dispense |
+| `minimize_z_move` | `bool` | `False` | Between dispenses, lift only to the clearance height instead of the full traverse height (for multi-dispense). Also on `DispenseSettings` (1 mL and 5 mL) and `MPH384DispenseSettings` |

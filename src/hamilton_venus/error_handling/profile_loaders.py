@@ -6,14 +6,19 @@ format, enabling profiles to be stored in discoverable configuration files.
 
 from __future__ import annotations
 
-import importlib
 import json
+import logging
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from hamilton_venus.error_handling.profile import ErrorEntry, ErrorProfile
-from hamilton_venus.models.error_types import OperationCategory, RecoveryAction
+from hamilton_venus.models.error_types import (
+    ERROR_TYPES_BY_CATEGORY,
+    RecoveryAction,
+)
+
+_logger = logging.getLogger(__name__)
 
 
 def _serialize_recovery_action(action: RecoveryAction) -> str:
@@ -113,25 +118,10 @@ def deserialize_profile(data: dict[str, Any]) -> ErrorProfile:
     ErrorProfile
         The reconstructed error profile.
     """
-    # Generate error_type_map dynamically from OperationCategory enum
-    error_type_map: dict[str, Any] = {}
-
-    for operation in OperationCategory:
-        op_name = operation.value
-
-        # Convert snake_case operation name to CamelCase error class name
-        # e.g., "tip_pickup" → "TipPickupError"
-        parts = op_name.split("_")
-        class_name = "".join(word.capitalize() for word in parts) + "Error"
-
-        # Try to import the error type class
-        try:
-            error_types_module = importlib.import_module("hamilton_venus.models.error_types")
-            error_type_class = getattr(error_types_module, class_name)
-            error_type_map[op_name] = error_type_class
-        except (ImportError, AttributeError):
-            # Skip operations without corresponding error type classes
-            pass
+    error_type_map = {
+        category.value: error_types
+        for category, error_types in ERROR_TYPES_BY_CATEGORY.items()
+    }
 
     # Deserialize default
     default = _deserialize_error_entry(data["default"])
@@ -151,6 +141,12 @@ def deserialize_profile(data: dict[str, Any]) -> ErrorProfile:
                         f"Unknown {op_name} error type: {error_type_str}"
                     ) from e
             operations[op_name] = MappingProxyType(error_entries)
+        else:
+            _logger.warning(
+                "Profile '%s': unknown operation '%s', its rules are ignored",
+                data.get("name"),
+                op_name,
+            )
 
     # Deserialize operation_defaults registry
     operation_defaults = {}

@@ -169,6 +169,16 @@ class RunLog:
         return self._sequence
 
     @property
+    def max_payload_bytes(self) -> int:
+        """Largest payload recorded as is; 0 for no limit."""
+        return self._config.max_payload_bytes
+
+    @property
+    def redact_auth(self) -> bool:
+        """Whether sensitive fields are redacted."""
+        return self._config.redact_auth
+
+    @property
     def output_dir(self) -> Path:
         """Directory the log is written to."""
         return self._output_dir

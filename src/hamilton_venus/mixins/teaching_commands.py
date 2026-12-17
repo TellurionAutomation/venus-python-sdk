@@ -66,16 +66,15 @@ class TeachingCommandsMixin:
 
         def labware_definition_get_params_from_id(self, labware_name: str) -> LabwareDefinitionSingleResponse: ...
 
-        def register_taught_position(
+        def register_taught_labware_offset(
             self,
             labware: str,
             carrier: str,
             site: str | int,
             *,
-            x: float,
-            y: float,
-            z: float,
-            angle: float = 0.0,
+            dx: float,
+            dy: float,
+            dz: float,
             note: str | None = None,
         ) -> LabwarePosition: ...
 
@@ -242,7 +241,8 @@ class TeachingCommandsMixin:
             move_to_well: Move over the expected well first.
             traverse_z: Height for the moves to and away from the well (105-245 mm).
             register: Save the taught labware position to TaughtLocations.json
-                (:meth:`register_taught_position`); needs ``carrier`` and ``site``.
+                (:meth:`register_taught_labware_offset`); needs ``carrier`` and ``site``. To register
+                afterwards instead, pass the result's ``offset`` to that method.
             carrier, site: Where the plate sits, for ``register``.
 
         Raises:
@@ -373,21 +373,15 @@ class TeachingCommandsMixin:
                 raise
 
     def _teaching_register(self, result: TeachWellResult, carrier: str, site: str | int) -> LabwarePosition:
-        # VENUS applies a taught position as the coordinates of the labware's first
-        # position (A1), not its origin: register first position + offset.
-        wells = self.get_labware_coordinates(result.labware).return_parameters.wells
-        if not wells:
-            raise TeachingError(
-                f"{result.labware}: no position coordinates returned; cannot register the taught position"
+        try:
+            return self.register_taught_labware_offset(
+                result.labware,
+                carrier,
+                site,
+                dx=result.offset.x,
+                dy=result.offset.y,
+                dz=result.offset.z,
+                note=f"auto-teach {result.well}",
             )
-        first = wells[0]
-        return self.register_taught_position(
-            result.labware,
-            carrier,
-            site,
-            x=round_mm(first.x + result.offset.x),
-            y=round_mm(first.y + result.offset.y),
-            z=round_mm(first.z + result.offset.z),
-            angle=first.angle,
-            note=f"auto-teach {result.well}",
-        )
+        except ValueError as exc:
+            raise TeachingError(str(exc)) from exc

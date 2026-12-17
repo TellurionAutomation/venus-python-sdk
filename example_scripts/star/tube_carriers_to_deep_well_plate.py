@@ -118,93 +118,96 @@ try:
     with StarClient(simulate=True) as star:
         print("Connected - building deck layout")
 
-        star.add_carrier(labware_definition=TIP_CARRIER, left_track=1, labware_id="TipCarrier")
-        for site in range(1, TIP_RACK_SITES + 1):
-            star.add_tip_rack(
-                labware_definition=TIP_RACK,
-                carrier_id="TipCarrier",
-                site=str(site),
-                tip_pool=TIP_POOL,
-            )
-
-        sample_carrier_ids = [f"TubeRack{i + 1}" for i in range(NUM_SAMPLE_CARRIERS)]
-        for i, carrier_id in enumerate(sample_carrier_ids):
-            star.add_tube_carrier(
-                labware_definition=SAMPLE_CARRIER,
-                left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
-                labware_id=carrier_id,
-            )
-
-        star.add_carrier(labware_definition=PLATE_CARRIER, left_track=PLATE_CARRIER_TRACK, labware_id="PlateCarrier")
-        star.add_plate(labware_definition=PLATE, carrier_id="PlateCarrier", site="1", plate_id="DeepWellPlate")
-
-        star.tip_pool_initialize_tip_counter(tip_pool=TIP_POOL)
-        star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
-
-        print(f"Deck built: {NUM_SAMPLE_CARRIERS} tube carrier(s) for {TOTAL_SAMPLES} sample(s)")
-
-        # One Position per sample: tube source (carrier@1..24, wrapping across
-        # carriers) and its matching deep-well-plate destination, in order.
-        source_positions: list[Position] = []
-        remaining = TOTAL_SAMPLES
-        for carrier_id in sample_carrier_ids:
-            count = min(remaining, SAMPLE_CARRIER_POSITIONS)
-            source_positions += [Position(labwareId=carrier_id, wellId=str(tube)) for tube in range(1, count + 1)]
-            remaining -= count
-
-        dest_positions = normalize_positions(
-            "DeepWellPlate@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES
-        )
-
-        for batch_start in range(0, TOTAL_SAMPLES, CHANNELS_PER_BATCH):
-            batch_sources = source_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
-            batch_dests = dest_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
-            channels = list(range(1, len(batch_sources) + 1))
-
-            print(f"Batch: samples {batch_start + 1}-{batch_start + len(batch_sources)} (channels {channels})")
-
-            if batch_start == 0:
-                print("Registering simulated 'no tip picked up' error for this tip pickup (channels 1-4)")
-                star.simulate_error(
-                    Module.CHANNELS_1ML,
-                    StarStep.TIP_PICK_UP,
-                    StarChannels1MlError.TIP_HANDLING_NO_TIP_OR_WRONG_TIP_TYPE_DETECTED,
-                    channels=[1, 2, 3, 4],
-                )
-            star.tip_pickup(channels=channels, tip_pool=TIP_POOL)
-
-            if batch_start == 0:
-                print("Registering simulated 'insufficient liquid level' error for this aspiration")
-                star.simulate_error(
-                    Module.CHANNELS_1ML,
-                    StarStep.ASPIRATE,
-                    StarChannels1MlError.LEVEL_DETECTION_NOT_ENOUGH_LIQUID_BETWEEN_LIQUID_SURFACE_AND_BOTTOM_SUBMERGE_DEPTH_OR_LIQUID_FOLLOWING_DISTANCE_TOO_HIGH,
-                )
-                print("Using a no-retry error profile for this aspiration -- push straight to the operator")
-
-            # Only the very first aspiration skips the standard profile's usual
-            # one retry for a liquid-level error -- every later batch aspirates
-            # under the client's normal (unscoped) active profile.
-            error_profile_override = star.use_error_profile(NO_RETRY_ASPIRATE_LIQUID_LEVEL_PROFILE) if batch_start == 0 else nullcontext()
-            with error_profile_override:
-                star.aspirate(
-                    batch_sources,
-                    channels=channels,
-                    volumes=TRANSFER_VOLUME_UL,
-                    liquid_class=LIQUID_CLASS,
-                    settings=aspirate_settings,
+        with star.section("Deck layout", sample_carriers=NUM_SAMPLE_CARRIERS):
+            star.add_carrier(labware_definition=TIP_CARRIER, left_track=1, labware_id="TipCarrier")
+            for site in range(1, TIP_RACK_SITES + 1):
+                star.add_tip_rack(
+                    labware_definition=TIP_RACK,
+                    carrier_id="TipCarrier",
+                    site=str(site),
+                    tip_pool=TIP_POOL,
                 )
 
-            star.dispense(
-                batch_dests,
-                channels=channels,
-                volumes=TRANSFER_VOLUME_UL,
-                settings=dispense_settings,
+            sample_carrier_ids = [f"TubeRack{i + 1}" for i in range(NUM_SAMPLE_CARRIERS)]
+            for i, carrier_id in enumerate(sample_carrier_ids):
+                star.add_tube_carrier(
+                    labware_definition=SAMPLE_CARRIER,
+                    left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+                    labware_id=carrier_id,
+                )
+
+            star.add_carrier(labware_definition=PLATE_CARRIER, left_track=PLATE_CARRIER_TRACK, labware_id="PlateCarrier")
+            star.add_plate(labware_definition=PLATE, carrier_id="PlateCarrier", site="1", plate_id="DeepWellPlate")
+
+            star.tip_pool_initialize_tip_counter(tip_pool=TIP_POOL)
+            star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
+
+            print(f"Deck built: {NUM_SAMPLE_CARRIERS} tube carrier(s) for {TOTAL_SAMPLES} sample(s)")
+
+        with star.section("Transfer samples", samples=TOTAL_SAMPLES):
+            # One Position per sample: tube source (carrier@1..24, wrapping across
+            # carriers) and its matching deep-well-plate destination, in order.
+            source_positions: list[Position] = []
+            remaining = TOTAL_SAMPLES
+            for carrier_id in sample_carrier_ids:
+                count = min(remaining, SAMPLE_CARRIER_POSITIONS)
+                source_positions += [Position(labwareId=carrier_id, wellId=str(tube)) for tube in range(1, count + 1)]
+                remaining -= count
+
+            dest_positions = normalize_positions(
+                "DeepWellPlate@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES
             )
 
-            star.tip_eject(channels=channels)
+            for batch_start in range(0, TOTAL_SAMPLES, CHANNELS_PER_BATCH):
+                with star.section("Batch", samples=f"{batch_start + 1}-{min(batch_start + CHANNELS_PER_BATCH, TOTAL_SAMPLES)}"):
+                    batch_sources = source_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
+                    batch_dests = dest_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
+                    channels = list(range(1, len(batch_sources) + 1))
 
-        print(f"Transferred {TOTAL_SAMPLES} sample(s) to DeepWellPlate")
+                    print(f"Batch: samples {batch_start + 1}-{batch_start + len(batch_sources)} (channels {channels})")
+
+                    if batch_start == 0:
+                        print("Registering simulated 'no tip picked up' error for this tip pickup (channels 1-4)")
+                        star.simulate_error(
+                            Module.CHANNELS_1ML,
+                            StarStep.TIP_PICK_UP,
+                            StarChannels1MlError.TIP_HANDLING_NO_TIP_OR_WRONG_TIP_TYPE_DETECTED,
+                            channels=[1, 2, 3, 4],
+                        )
+                    star.tip_pickup(channels=channels, tip_pool=TIP_POOL)
+
+                    if batch_start == 0:
+                        print("Registering simulated 'insufficient liquid level' error for this aspiration")
+                        star.simulate_error(
+                            Module.CHANNELS_1ML,
+                            StarStep.ASPIRATE,
+                            StarChannels1MlError.LEVEL_DETECTION_NOT_ENOUGH_LIQUID_BETWEEN_LIQUID_SURFACE_AND_BOTTOM_SUBMERGE_DEPTH_OR_LIQUID_FOLLOWING_DISTANCE_TOO_HIGH,
+                        )
+                        print("Using a no-retry error profile for this aspiration -- push straight to the operator")
+
+                    # Only the very first aspiration skips the standard profile's usual
+                    # one retry for a liquid-level error -- every later batch aspirates
+                    # under the client's normal (unscoped) active profile.
+                    error_profile_override = star.use_error_profile(NO_RETRY_ASPIRATE_LIQUID_LEVEL_PROFILE) if batch_start == 0 else nullcontext()
+                    with error_profile_override:
+                        star.aspirate(
+                            batch_sources,
+                            channels=channels,
+                            volumes=TRANSFER_VOLUME_UL,
+                            liquid_class=LIQUID_CLASS,
+                            settings=aspirate_settings,
+                        )
+
+                    star.dispense(
+                        batch_dests,
+                        channels=channels,
+                        volumes=TRANSFER_VOLUME_UL,
+                        settings=dispense_settings,
+                    )
+
+                    star.tip_eject(channels=channels)
+
+            print(f"Transferred {TOTAL_SAMPLES} sample(s) to DeepWellPlate")
 
 except VenusTimeoutError as e:
     print(f"Command timed out: {e}")

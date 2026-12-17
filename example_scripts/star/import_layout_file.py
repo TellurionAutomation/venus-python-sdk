@@ -48,7 +48,7 @@ if not Path(lay_path).is_file():
 
 root.destroy()
 
-with StarClient(auto_connect=False) as star:
+with StarClient(auto_connect=False,simulate=True) as star:
     # deck_import adds carriers to the live deck AND to the built-in carrier
     # tracking, which the runtime only allows once the instrument is connected
     # (lifecycle step 4). Connect first -- unlike deck_load(), this cannot run

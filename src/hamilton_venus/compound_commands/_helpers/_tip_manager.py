@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 
 from hamilton_venus._internal._operator_prompts import (
     TipReloadPromptContext,
-    _invoke_callback,
+    TipReloadResult,
+    _invoke_callback_raw,
 )
 from hamilton_venus.exceptions import OperatorCancelledError
 from hamilton_venus.models.commands import CommandResponse
@@ -38,9 +39,12 @@ def ensure_tips_available(
     * If a callback is configured, it is invoked with a
       :class:`~hamilton_venus._internal._operator_prompts.TipReloadPromptContext`.
       The operator is prompted repeatedly until enough tips are available or the
-      operator cancels. A truthy return means the operator has reloaded the rack —
-      the tip counter is reset via ``tip_pool_reset_tip_counter`` and the
-      availability is re-checked. A falsy return raises
+      operator cancels. ``True`` / :attr:`TipReloadResult.RELOADED` means the
+      operator has reloaded the rack — the tip counter is reset via
+      ``tip_pool_reset_tip_counter`` and the availability is re-checked.
+      :attr:`TipReloadResult.COUNTER_UPDATED` means the callback already
+      updated the counter (e.g. ``tip_pool_show_tip_counter``), so availability
+      is re-checked without a reset. A falsy return raises
       :class:`~hamilton_venus.exceptions.OperatorCancelledError`.
 
     Args:
@@ -65,7 +69,8 @@ def ensure_tips_available(
     attempt = 1
     while True:
         # A tip pool can span multiple physical racks on the deck. When the operator
-        # reloads a rack, tip_pool_reset_tip_counter resets the counter and the
+        # reloads a rack, tip_pool_reset_tip_counter resets the counter (unless the
+        # callback already updated it, COUNTER_UPDATED) and the
         # next availability check accumulates tips from all racks currently in the
         # pool. This loop allows unlimited reloads until sufficient tips are available.
         context = TipReloadPromptContext(
@@ -75,11 +80,13 @@ def ensure_tips_available(
             command=command_name,
             attempt=attempt,
         )
-        if not _invoke_callback(callback, context):
+        result = _invoke_callback_raw(callback, context)
+        if not result:
             raise OperatorCancelledError(
                 f"Operator cancelled tip reload for '{tip_pool}' (required={required}, available={available})."
             )
-        client.tip_pool_reset_tip_counter(tip_pool)
+        if result is not TipReloadResult.COUNTER_UPDATED:
+            client.tip_pool_reset_tip_counter(tip_pool)
         available = client.tip_pool_get_available_tips(tip_pool).return_parameters.total_available_tips
         if available >= required:
             return

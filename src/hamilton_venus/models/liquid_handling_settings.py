@@ -90,6 +90,10 @@ class DispenseSettings(_LiquidHandlingSettingsModel):
     touch_off: int | list[int] = 0
     touch_off_height: float | list[float] = 1.0
     use_side_touch: bool = False
+    minimize_z_move: bool = False
+    """Between dispenses, lift only to the clearance height instead of the full
+    traverse height; useful for multi-dispense. One value for all channels.
+    The MagPip channels do not support it."""
 
 
 class MPH96AspirateSettings(_LiquidHandlingSettingsModel):
@@ -141,6 +145,7 @@ class MPH384DispenseSettings(_LiquidHandlingSettingsModel):
     mix_volume: float = 0.0
     air_transport_retract_dist: float = 5.0
     use_side_touch: bool = False
+    minimize_z_move: bool = False
 
 
 class MPH96DispenseSettings(_LiquidHandlingSettingsModel):

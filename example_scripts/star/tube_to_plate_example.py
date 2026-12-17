@@ -93,135 +93,140 @@ try:
     with StarClient(simulate=True) as star:
         print("Connected - building deck layout")
 
-        returnValue = star.add_carrier(
-            labware_definition=TIP_CARRIER,
-            left_track=1,
-        )
-        tipCarrier = parseLabwareReturn(returnValue)
-        
-        returnValue = star.add_carrier(
-            labware_definition=REAGENT_CARRIER,
-            left_track=7,
-        )
-        reagentCarrier = parseLabwareReturn(returnValue)
-        
-        sampleCarriers = []
-        for i in range(NUM_SAMPLE_CARRIERS):
-            returnValue = star.add_tube_carrier(
-                labware_definition=SAMPLE_CARRIER,
-                left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+        with star.section("Deck layout"):
+            returnValue = star.add_carrier(
+                labware_definition=TIP_CARRIER,
+                left_track=1,
             )
-            sampleCarriers.append(parseLabwareReturn(returnValue))
-
-        returnValue = star.add_carrier(
-            labware_definition=PLATE_CARRIER,
-            left_track=12,
-        )
-        plateCarrier = parseLabwareReturn(returnValue)
-
-        returnValue = star.add_reservoir(
-            labware_definition=RESERVOIR,
-            carrier_id=reagentCarrier,
-            site="5",
-            labware_id="BUFFER",
-        )
-        reservoirBuffer = parseLabwareReturn(returnValue)
+            tipCarrier = parseLabwareReturn(returnValue)
         
-        returnValue = star.add_reservoir(
-            labware_definition=RESERVOIR,
-            carrier_id=reagentCarrier,
-            site="4",
-            labware_id="ENZYME",
-        )
-        reservoirEnzyme = parseLabwareReturn(returnValue)
-
-        for site in range(1, 3):
-            star.add_tip_rack(
-                labware_definition=TIP_RACK_HIGH,
-                carrier_id=tipCarrier,
-                site=str(site),
-                tip_pool=TIP_POOL_HIGH,
+            returnValue = star.add_carrier(
+                labware_definition=REAGENT_CARRIER,
+                left_track=7,
             )
+            reagentCarrier = parseLabwareReturn(returnValue)
+        
+            sampleCarriers = []
+            for i in range(NUM_SAMPLE_CARRIERS):
+                returnValue = star.add_tube_carrier(
+                    labware_definition=SAMPLE_CARRIER,
+                    left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+                )
+                sampleCarriers.append(parseLabwareReturn(returnValue))
+
+            returnValue = star.add_carrier(
+                labware_definition=PLATE_CARRIER,
+                left_track=12,
+            )
+            plateCarrier = parseLabwareReturn(returnValue)
+
+            returnValue = star.add_reservoir(
+                labware_definition=RESERVOIR,
+                carrier_id=reagentCarrier,
+                site="5",
+                labware_id="BUFFER",
+            )
+            reservoirBuffer = parseLabwareReturn(returnValue)
+        
+            returnValue = star.add_reservoir(
+                labware_definition=RESERVOIR,
+                carrier_id=reagentCarrier,
+                site="4",
+                labware_id="ENZYME",
+            )
+            reservoirEnzyme = parseLabwareReturn(returnValue)
+
+            for site in range(1, 3):
+                star.add_tip_rack(
+                    labware_definition=TIP_RACK_HIGH,
+                    carrier_id=tipCarrier,
+                    site=str(site),
+                    tip_pool=TIP_POOL_HIGH,
+                )
             
-        for site in range(3, 6):
-            star.add_tip_rack(
-                labware_definition=TIP_RACK_STANDARD,
-                carrier_id=tipCarrier,
-                site=str(site),
-                tip_pool=TIP_POOL_STANDARD,
+            for site in range(3, 6):
+                star.add_tip_rack(
+                    labware_definition=TIP_RACK_STANDARD,
+                    carrier_id=tipCarrier,
+                    site=str(site),
+                    tip_pool=TIP_POOL_STANDARD,
+                )
+
+            returnValue = star.add_plate(
+                labware_definition=PLATE,
+                carrier_id=plateCarrier,
+                site="1"
             )
-
-        returnValue = star.add_plate(
-            labware_definition=PLATE,
-            carrier_id=plateCarrier,
-            site="1"
-        )
-        plateTarget = parseLabwareReturn(returnValue)
+            plateTarget = parseLabwareReturn(returnValue)
         
-        star.add_1ml_core_grip()
+            star.add_1ml_core_grip()
 
-        print("Deck layout built successfully")
+            print("Deck layout built successfully")
 
-        star.tip_pool_show_tip_counter(TIP_POOL_HIGH)
-        star.tip_pool_show_tip_counter(TIP_POOL_STANDARD)
+            star.tip_pool_show_tip_counter(TIP_POOL_HIGH)
+            star.tip_pool_show_tip_counter(TIP_POOL_STANDARD)
 
-        star.status_light_set_front_light(color=LightColor.GREEN, progress=0)
+        with star.section("Load samples", samples=TOTAL_SAMPLES, carriers=NUM_SAMPLE_CARRIERS):
+            star.status_light_set_front_light(color=LightColor.GREEN, progress=0)
         
-        samplesRemaining = TOTAL_SAMPLES
-        sampleCarrierLoads = []
-        for carrierId in sampleCarriers:
-            positionCount = min(samplesRemaining, SAMPLE_CARRIER_POSITIONS)
-            sampleCarrierLoads.append((carrierId, positionCount))
-            samplesRemaining -= positionCount
+            samplesRemaining = TOTAL_SAMPLES
+            sampleCarrierLoads = []
+            for carrierId in sampleCarriers:
+                positionCount = min(samplesRemaining, SAMPLE_CARRIER_POSITIONS)
+                sampleCarrierLoads.append((carrierId, positionCount))
+                samplesRemaining -= positionCount
 
-        for carrierId, positionCount in sampleCarrierLoads:
-            star.autoload_load_carrier_by_id(
-                carrier_id=carrierId,
-                scan_positions=list(range(1, positionCount + 1)),
-            )
+            for carrierId, positionCount in sampleCarrierLoads:
+                star.autoload_load_carrier_by_id(
+                    carrier_id=carrierId,
+                    scan_positions=list(range(1, positionCount + 1)),
+                )
 
         targetPositions = normalize_positions(plateTarget+"@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES)
 
-        star.add_reagent(
-            reagent_source=reservoirEnzyme,
-            dest_plate=targetPositions,
-            volume=volumeEnzyme,
-            tip_pool=TIP_POOL_STANDARD,
-            liquid_class=liquidClassEnzyme,
-            multi_dispense=False,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_enzyme,
-            optimized_tip_pickup=True,
-            reuse_tips=True
-        )
+        with star.section("Add enzyme", volume_ul=volumeEnzyme):
+            star.add_reagent(
+                reagent_source=reservoirEnzyme,
+                dest_plate=targetPositions,
+                volume=volumeEnzyme,
+                tip_pool=TIP_POOL_STANDARD,
+                liquid_class=liquidClassEnzyme,
+                multi_dispense=False,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_enzyme,
+                optimized_tip_pickup=True,
+                reuse_tips=True
+            )
         
-        star.add_reagent(
-            reagent_source=reservoirBuffer,
-            dest_plate=targetPositions,
-            volume=volumeBuffer,
-            tip_pool=TIP_POOL_HIGH,
-            liquid_class=liquidClassBuffer,
-            multi_dispense=False,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_buffer,
-            optimized_tip_pickup=True,
-            reuse_tips=True,
-        )
+        with star.section("Add buffer", volume_ul=volumeBuffer):
+            star.add_reagent(
+                reagent_source=reservoirBuffer,
+                dest_plate=targetPositions,
+                volume=volumeBuffer,
+                tip_pool=TIP_POOL_HIGH,
+                liquid_class=liquidClassBuffer,
+                multi_dispense=False,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_buffer,
+                optimized_tip_pickup=True,
+                reuse_tips=True,
+            )
         
-        sourcePositions = [
-            f"{carrierId}@1:{positionCount}" for carrierId, positionCount in sampleCarrierLoads
-        ]
+        with star.section("Transfer samples", volume_ul=volumeSample):
+            sourcePositions = [
+                f"{carrierId}@1:{positionCount}" for carrierId, positionCount in sampleCarrierLoads
+            ]
 
-        star.replicate_samples(
-            source_plate=sourcePositions,
-            dest_plate=targetPositions,
-            volume_per_replicate=volumeSample,
-            liquid_class=liquidClassSample,
-            tip_pool=TIP_POOL_STANDARD,
-            replicates_per_source=1,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_sample,
-        )
+            star.replicate_samples(
+                source_plate=sourcePositions,
+                dest_plate=targetPositions,
+                volume_per_replicate=volumeSample,
+                liquid_class=liquidClassSample,
+                tip_pool=TIP_POOL_STANDARD,
+                replicates_per_source=1,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_sample,
+            )
         
         
 except VenusTimeoutError as e:

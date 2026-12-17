@@ -426,7 +426,8 @@ class RunControl:
                 self._fail_hold(envelope, entry)
             return envelope
 
-        if holdable and (self.hold_on_error or kind == "resume"):
+        # "hardware": False marks a wrong request (nothing to recover on the instrument).
+        if holdable and envelope.get("hardware") is not False and (self.hold_on_error or kind == "resume"):
             # Once a step has been held, a failed re-run stays held whatever hold_on_error says.
             entry.status = HELD
             self._enter_hold(_Hold(step=entry.step, reason="error", error=error))

@@ -118,93 +118,96 @@ try:
     with VantageClient(simulate=True) as vantage:
         print("Connected - building deck layout")
 
-        vantage.add_carrier(labware_definition=TIP_CARRIER, left_track=10, labware_id="TipCarrier")
-        for site in range(1, TIP_RACK_SITES + 1):
-            vantage.add_tip_rack(
-                labware_definition=TIP_RACK,
-                carrier_id="TipCarrier",
-                site=str(site),
-                tip_pool=TIP_POOL,
-            )
-
-        sample_carrier_ids = [f"TubeRack{i + 1}" for i in range(NUM_SAMPLE_CARRIERS)]
-        for i, carrier_id in enumerate(sample_carrier_ids):
-            vantage.add_tube_carrier(
-                labware_definition=SAMPLE_CARRIER,
-                left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
-                labware_id=carrier_id,
-            )
-
-        vantage.add_carrier(labware_definition=PLATE_CARRIER, left_track=PLATE_CARRIER_TRACK, labware_id="PlateCarrier")
-        vantage.add_plate(labware_definition=PLATE, carrier_id="PlateCarrier", site="1", plate_id="DeepWellPlate")
-
-        vantage.tip_pool_initialize_tip_counter(tip_pool=TIP_POOL)
-        vantage.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
-
-        print(f"Deck built: {NUM_SAMPLE_CARRIERS} tube carrier(s) for {TOTAL_SAMPLES} sample(s)")
-
-        # One Position per sample: tube source (carrier@1..24, wrapping across
-        # carriers) and its matching deep-well-plate destination, in order.
-        source_positions: list[Position] = []
-        remaining = TOTAL_SAMPLES
-        for carrier_id in sample_carrier_ids:
-            count = min(remaining, SAMPLE_CARRIER_POSITIONS)
-            source_positions += [Position(labwareId=carrier_id, wellId=str(tube)) for tube in range(1, count + 1)]
-            remaining -= count
-
-        dest_positions = normalize_positions(
-            "DeepWellPlate@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES
-        )
-
-        for batch_start in range(0, TOTAL_SAMPLES, CHANNELS_PER_BATCH):
-            batch_sources = source_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
-            batch_dests = dest_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
-            channels = list(range(1, len(batch_sources) + 1))
-
-            print(f"Batch: samples {batch_start + 1}-{batch_start + len(batch_sources)} (channels {channels})")
-
-            if batch_start == 0:
-                print("Registering simulated 'no tip picked up' error for this tip pickup (channels 1-4)")
-                vantage.simulate_error(
-                    Module.CHANNELS_1ML,
-                    VantageStep.TIP_PICK_UP,
-                    VantageChannels1MlError.TIP_HANDLING_NO_TIP_OR_WRONG_TIP_TYPE_DETECTED,
-                    channels=[1, 2, 3, 4],
-                )
-            vantage.tip_pickup(channels=channels, tip_pool=TIP_POOL)
-
-            if batch_start == 0:
-                print("Registering simulated 'insufficient liquid level' error for this aspiration")
-                vantage.simulate_error(
-                    Module.CHANNELS_1ML,
-                    VantageStep.ASPIRATE,
-                    VantageChannels1MlError.LEVEL_DETECTION_NOT_ENOUGH_LIQUID_BETWEEN_LIQUID_SURFACE_AND_BOTTOM_SUBMERGE_DEPTH_OR_LIQUID_FOLLOWING_DISTANCE_TOO_HIGH,
-                )
-                print("Using a no-retry error profile for this aspiration -- push straight to the operator")
-
-            # Only the very first aspiration skips the standard profile's usual
-            # one retry for a liquid-level error -- every later batch aspirates
-            # under the client's normal (unscoped) active profile.
-            error_profile_override = vantage.use_error_profile(NO_RETRY_ASPIRATE_LIQUID_LEVEL_PROFILE) if batch_start == 0 else nullcontext()
-            with error_profile_override:
-                vantage.aspirate(
-                    batch_sources,
-                    channels=channels,
-                    volumes=TRANSFER_VOLUME_UL,
-                    liquid_class=LIQUID_CLASS,
-                    settings=aspirate_settings,
+        with vantage.section("Deck layout", sample_carriers=NUM_SAMPLE_CARRIERS):
+            vantage.add_carrier(labware_definition=TIP_CARRIER, left_track=10, labware_id="TipCarrier")
+            for site in range(1, TIP_RACK_SITES + 1):
+                vantage.add_tip_rack(
+                    labware_definition=TIP_RACK,
+                    carrier_id="TipCarrier",
+                    site=str(site),
+                    tip_pool=TIP_POOL,
                 )
 
-            vantage.dispense(
-                batch_dests,
-                channels=channels,
-                volumes=TRANSFER_VOLUME_UL,
-                settings=dispense_settings,
+            sample_carrier_ids = [f"TubeRack{i + 1}" for i in range(NUM_SAMPLE_CARRIERS)]
+            for i, carrier_id in enumerate(sample_carrier_ids):
+                vantage.add_tube_carrier(
+                    labware_definition=SAMPLE_CARRIER,
+                    left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+                    labware_id=carrier_id,
+                )
+
+            vantage.add_carrier(labware_definition=PLATE_CARRIER, left_track=PLATE_CARRIER_TRACK, labware_id="PlateCarrier")
+            vantage.add_plate(labware_definition=PLATE, carrier_id="PlateCarrier", site="1", plate_id="DeepWellPlate")
+
+            vantage.tip_pool_initialize_tip_counter(tip_pool=TIP_POOL)
+            vantage.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
+
+            print(f"Deck built: {NUM_SAMPLE_CARRIERS} tube carrier(s) for {TOTAL_SAMPLES} sample(s)")
+
+        with vantage.section("Transfer samples", samples=TOTAL_SAMPLES):
+            # One Position per sample: tube source (carrier@1..24, wrapping across
+            # carriers) and its matching deep-well-plate destination, in order.
+            source_positions: list[Position] = []
+            remaining = TOTAL_SAMPLES
+            for carrier_id in sample_carrier_ids:
+                count = min(remaining, SAMPLE_CARRIER_POSITIONS)
+                source_positions += [Position(labwareId=carrier_id, wellId=str(tube)) for tube in range(1, count + 1)]
+                remaining -= count
+
+            dest_positions = normalize_positions(
+                "DeepWellPlate@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES
             )
 
-            vantage.tip_eject(channels=channels)
+            for batch_start in range(0, TOTAL_SAMPLES, CHANNELS_PER_BATCH):
+                with vantage.section("Batch", samples=f"{batch_start + 1}-{min(batch_start + CHANNELS_PER_BATCH, TOTAL_SAMPLES)}"):
+                    batch_sources = source_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
+                    batch_dests = dest_positions[batch_start : batch_start + CHANNELS_PER_BATCH]
+                    channels = list(range(1, len(batch_sources) + 1))
 
-        print(f"Transferred {TOTAL_SAMPLES} sample(s) to DeepWellPlate")
+                    print(f"Batch: samples {batch_start + 1}-{batch_start + len(batch_sources)} (channels {channels})")
+
+                    if batch_start == 0:
+                        print("Registering simulated 'no tip picked up' error for this tip pickup (channels 1-4)")
+                        vantage.simulate_error(
+                            Module.CHANNELS_1ML,
+                            VantageStep.TIP_PICK_UP,
+                            VantageChannels1MlError.TIP_HANDLING_NO_TIP_OR_WRONG_TIP_TYPE_DETECTED,
+                            channels=[1, 2, 3, 4],
+                        )
+                    vantage.tip_pickup(channels=channels, tip_pool=TIP_POOL)
+
+                    if batch_start == 0:
+                        print("Registering simulated 'insufficient liquid level' error for this aspiration")
+                        vantage.simulate_error(
+                            Module.CHANNELS_1ML,
+                            VantageStep.ASPIRATE,
+                            VantageChannels1MlError.LEVEL_DETECTION_NOT_ENOUGH_LIQUID_BETWEEN_LIQUID_SURFACE_AND_BOTTOM_SUBMERGE_DEPTH_OR_LIQUID_FOLLOWING_DISTANCE_TOO_HIGH,
+                        )
+                        print("Using a no-retry error profile for this aspiration -- push straight to the operator")
+
+                    # Only the very first aspiration skips the standard profile's usual
+                    # one retry for a liquid-level error -- every later batch aspirates
+                    # under the client's normal (unscoped) active profile.
+                    error_profile_override = vantage.use_error_profile(NO_RETRY_ASPIRATE_LIQUID_LEVEL_PROFILE) if batch_start == 0 else nullcontext()
+                    with error_profile_override:
+                        vantage.aspirate(
+                            batch_sources,
+                            channels=channels,
+                            volumes=TRANSFER_VOLUME_UL,
+                            liquid_class=LIQUID_CLASS,
+                            settings=aspirate_settings,
+                        )
+
+                    vantage.dispense(
+                        batch_dests,
+                        channels=channels,
+                        volumes=TRANSFER_VOLUME_UL,
+                        settings=dispense_settings,
+                    )
+
+                    vantage.tip_eject(channels=channels)
+
+            print(f"Transferred {TOTAL_SAMPLES} sample(s) to DeepWellPlate")
 
 except VenusTimeoutError as e:
     print(f"Command timed out: {e}")

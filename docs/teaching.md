@@ -79,7 +79,7 @@ with StarClient(deck_name="MyTeachingDeck") as star:
    the bottom Z, rounded to 0.1 mm.
 7. **Register** (optional). With `register=True` it records the plate's corrected
    first position (`first position + offset`, e.g. A1) for the plate at
-   `carrier`/`site` in `TaughtLocations.json`, using `register_taught_position`.
+   `carrier`/`site` in `TaughtLocations.json`, using `register_taught_labware_offset`.
    VENUS reads a taught position as the coordinates of the labware's first position,
    not its origin. It applies it as a labware shift the next time the plate is added
    to that carrier site (see *Taught Location Commands* in the command reference:
@@ -120,6 +120,10 @@ Each search returns `status.code` (`TeachingMeasureStatus`):
 the bottom search. `TeachingError.status` holds the search result.
 
 ## The single commands
+
+You can teach any well. VENUS wants the corrected position of the **first position (A1)**,
+so register a teach with `register_taught_labware_offset(labware, carrier, site, dx=, dy=, dz=)`,
+passing the teach's offset (taught minus expected). It applies the offset to A1.
 
 Build your own teaching flow (reservoirs, tube racks, a calibration routine) from the
 single commands. They are listed in the command reference under *Teaching Commands*

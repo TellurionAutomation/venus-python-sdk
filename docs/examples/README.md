@@ -12,6 +12,18 @@ Connection, startup lifecycle, configuration, simulation mode, and logging. Incl
 ### [Liquid Handling](./liquid_handling.md)
 Aspirate, dispense, liquid level detection, transfers, reusable settings, variable volumes, and mixing.
 
+### [Stay-Low Pipetting](./stay_low_pipetting.md)
+Aspirate, dispense and mix at fixed heights without lifting between steps (firmware moves).
+
+### [Channel Access](./channel_access.md)
+Which channel reaches which position, and in how many steps.
+
+### [Piercing a Foil Seal](./pierce_seal.md)
+Open foil-sealed wells with the tips on the channels.
+
+### [Travel Lanes](./travel_lanes.md)
+Line the channels up while the arm travels in X.
+
 ### [Position and Well Selection](./position_and_well_selection.md)
 Position selector syntax and well selection features.
 

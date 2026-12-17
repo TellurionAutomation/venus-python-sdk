@@ -90,13 +90,15 @@ def load(path: Path) -> tuple[list[dict[str, Any]], str | None]:
         kind = event.get("type")
         if kind == "engine_session":
             session_id = event.get("session_id") or session_id
-        elif kind in ("approval_request", "form_request"):
+        elif kind in ("approval_request", "form_request", "instrument_error"):
             open_cards[str(event.get("id"))] = kind
-        elif kind in ("approval_resolved", "form_resolved"):
+        elif kind in ("approval_resolved", "form_resolved", "instrument_error_resolved"):
             open_cards.pop(str(event.get("id")), None)
         events.append(event)
     for card_id, kind in open_cards.items():
-        if kind == "approval_request":
+        if kind == "instrument_error":
+            events.append({"type": "instrument_error_resolved", "id": card_id, "outcome": "Conversation ended"})
+        elif kind == "approval_request":
             events.append({"type": "approval_resolved", "id": card_id, "approved": False, "by": "conversation ended"})
         else:
             events.append({"type": "form_resolved", "id": card_id, "action": "cancel", "by": "conversation ended"})

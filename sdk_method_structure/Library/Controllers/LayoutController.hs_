@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 11/16/2026 4:17:20 PM
+// Generated at 12/15/2026 5:19:16 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -12,6 +12,7 @@ function labware_add5mLCoreGrip( device & Device ) variable {  return (0); }
 function labware_addCarrier( device & Device ) variable {  return (0); }
 function labware_addCarrierToSite( device & Device ) variable {  return (0); }
 function labware_addChannelLiquidWaste( device & Device ) variable {  return (0); }
+function labware_addLabwareProperty( device & Device ) variable {  return (0); }
 function labware_addLid( device & Device ) variable {  return (0); }
 function labware_addLiddedPlate( device & Device ) variable {  return (0); }
 function labware_addLiquidWaste( device & Device ) variable {  return (0); }
@@ -37,4 +38,4 @@ function labware_tiltLabware( device & Device ) variable {  return (0); }
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Training_StarV$$valid=0$$time=2026-11-16 16:17$$checksum=5f4bf95f$$length=091$$
+// $$author=Bare_B$$valid=0$$time=2026-12-15 17:19$$checksum=a48ec099$$length=083$$

@@ -62,6 +62,21 @@ def _parse_authentication_mode_payload(payload: Any) -> str:
     raise VenusApiContractError("GetAuthenticationMode returned an unexpected response payload")
 
 
+# Actions that cannot move labware. Anything not listed counts as a possible deck change.
+# Raw firmware commands can move hardware but never change the VENUS layout, so they don't count.
+_DECK_NEUTRAL = frozenset(
+    ["channels", "mph96", "mph384", "tipPool", "liquidClass", "status", "tracking", "pipArm", "firmware", "statusLight"]
+)
+
+
+def _leaves_deck_unchanged(action_name: str) -> bool:
+    if action_name == "status.connect":  # VENUS loads the deck layout on connect
+        return False
+    parts = action_name.split(".")
+    if parts[0] == "transport":
+        return parts[-1].startswith("is")  # "getPlate" picks a plate up
+    return parts[0] in _DECK_NEUTRAL or parts[-1].startswith("get")
+
 class VenusClient:
     """Async low-level client that communicates with the VENUS WebAPI.
 
@@ -115,6 +130,8 @@ class VenusClient:
         if command_timeout is not None and command_timeout <= 0:
             raise ValueError("command_timeout must be greater than 0")
 
+        self.deck_revision = 0
+        self.liquid_revision = 0
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
         self._headers = headers or {}
@@ -1464,6 +1481,14 @@ class VenusClient:
         """Reset command-dispatcher state between method sessions."""
         self._command_dispatcher._reset_abort_state()
 
+    def _note_deck_change(self, action_name: str) -> None:
+        """Count actions that could move labware, so cached geometry can be dropped."""
+        if not _leaves_deck_unchanged(action_name):
+            self.deck_revision += 1
+        parts = action_name.split(".")
+        if parts[0] == "liquidClass" and not parts[-1].startswith("get"):
+            self.liquid_revision += 1
+
     async def send_command(
         self,
         category: str,
@@ -1504,6 +1529,7 @@ class VenusClient:
         Out-of-order responses for other concurrent callers are cached locally
         until the matching command retrieves them.
         """
+        self._note_deck_change(action_name)
         return await self._command_dispatcher.send_command(
             category,
             action_name,

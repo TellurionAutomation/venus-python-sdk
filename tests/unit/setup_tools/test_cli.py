@@ -24,6 +24,8 @@ def _args(**overrides: object) -> argparse.Namespace:
         "manifest": None,
         "install_py32": False,
         "py32_from": None,
+        "offline": False,
+        "assets_version": None,
     }
     values.update(overrides)
     return argparse.Namespace(**values)

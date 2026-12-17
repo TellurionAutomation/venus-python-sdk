@@ -6,6 +6,7 @@ from hamilton_venus.models import (
     ChannelMoveAxisResponse,
     ChannelTipCheckResponse,
     CommandResponse,
+    DetectLiquidLevelResponse,
     DispenseSettings,
     PositionInput,
     WellOrder,
@@ -87,7 +88,7 @@ class ChannelCommandsMixin(_ChannelCommandsBase):
         capacitive_lld: CapacitiveLLD = ...,
         pressure_lld: PressureLLD = ...,
         well_order: WellOrder = ...,
-    ) -> CommandResponse: ...
+    ) -> DetectLiquidLevelResponse: ...
     def tip_check(self) -> ChannelTipCheckResponse: ...
     def dispense_on_the_fly(
         self,
@@ -160,7 +161,7 @@ class Channels5mLCommandsMixin(_ChannelCommandsBase):
         capacitive_lld: CapacitiveLLD = ...,
         pressure_lld: PressureLLD = ...,
         well_order: WellOrder = ...,
-    ) -> CommandResponse: ...
+    ) -> DetectLiquidLevelResponse: ...
     def tip_check_5ml(self) -> ChannelTipCheckResponse: ...
     def dispense_on_the_fly_5ml(
         self,

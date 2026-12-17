@@ -15,6 +15,7 @@ applies to the ``Labware@expression`` positions selector DSL.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from hamilton_venus.mixins.split_well_commands import forget_split_wells, split_wells_suspended
@@ -25,6 +26,7 @@ from hamilton_venus.models import (
     CommandResponse,
     LayoutAddCarrierParameters,
     LayoutAddCarrierToSiteParameters,
+    LayoutAddLabwarePropertyParameters,
     LayoutAddLabwareResponse,
     LayoutAddLiddedPlateParameters,
     LayoutAddLiquidWasteParameters,
@@ -96,6 +98,16 @@ _R = TypeVar("_R", bound=CommandResponse)
 def _typed(model: type[_R], response: CommandResponse) -> _R:
     """The same response with its returnParameters as the typed model (the wire payload is unchanged)."""
     return model.model_validate(response.model_dump(by_alias=True))
+
+
+def _property_value_text(value: Any) -> str:
+    """The string VENUS stores for a labware property: text as it is, any other JSON value as JSON text."""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Labware property value {value!r} is not a valid JSON value: {exc}") from exc
 
 
 class DeckLabwareCommandsMixin:
@@ -504,6 +516,40 @@ class DeckLabwareCommandsMixin:
                 parameters=parameters.model_dump(by_alias=True, exclude_none=True),
             )
         ))
+
+    def add_labware_property(self, labware_name: str, property_name: str, property_value: Any) -> CommandResponse:
+        """Set a property on a labware item of the deck layout, replacing it if it already exists.
+
+        The property is stored with the labware in the layout, so it is saved with it and
+        ``get_labware_properties`` returns it. It is typically used on carriers.
+
+        *property_value* can be any JSON value (string, number, bool, ``None``, list, dict).
+        VENUS stores strings, so a ``str`` is sent as it is and every other value as its JSON
+        text (``True`` -> ``"true"``, ``{"a": 1}`` -> ``'{"a": 1}'``). Read it back with
+        ``get_labware_properties(...).return_parameters.decoded(name)``. An empty name or an
+        empty string value is refused by VENUS.
+
+        Property names are case sensitive. For a name VENUS acts on (``MlStar...``, ``VStar...``) pass the raw
+        VENUS number (4.3 mm is ``43`` where the unit is 1/10 mm; flags are ``1`` / ``0``): see
+        ``docs/labware_properties.md``. Ask the user before changing one.
+        """
+        parameters = LayoutAddLabwarePropertyParameters(
+            labware_name=labware_name,
+            property_name=property_name,
+            property_value=_property_value_text(property_value),
+        )
+        response = self._run(
+            self._connected_instrument.venus.send_command(
+                category="Deck Layout",
+                action_name="labware.addLabwareProperty",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        return _typed(CommandResponse, response)
+
+    def add_labware_properties(self, labware_name: str, properties: dict[str, Any]) -> list[CommandResponse]:
+        """Set several properties on a labware item: ``add_labware_property`` for each entry of *properties*."""
+        return [self.add_labware_property(labware_name, name, value) for name, value in properties.items()]
 
     def remove_labware(self, labware_name: str) -> LayoutRemoveLabwareResponse:
         """Remove the specified labware from the active deck layout.

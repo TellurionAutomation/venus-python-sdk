@@ -753,6 +753,7 @@ class _Tip_Rack(_CatalogNamespace):
     TIP_RACK_250UL_PIERCING: str = 'Tip_Rack_250ul_Piercing'
     TIP_RACK_300UL: str = 'Tip_Rack_300uL'
     TIP_RACK_300UL_FILTER: str = 'Tip_Rack_300uL_Filter'
+    TIP_RACK_300UL_SLIM_FILTER: str = 'Tip_Rack_300uL_Slim_Filter'
     TIP_RACK_300UL_WIDE_BORE_0P71MM: str = 'Tip_Rack_300uL_Wide_Bore_0p71mm'
     TIP_RACK_300UL_WIDE_BORE_0P71MM_FILTER: str = 'Tip_Rack_300uL_Wide_Bore_0p71mm_Filter'
     TIP_RACK_300UL_WIDE_BORE_1P55: str = 'Tip_Rack_300uL_Wide_Bore_1p55'
@@ -786,6 +787,7 @@ class _Tip_Rack(_CatalogNamespace):
         'tip_rack_250ul_piercing': 'Tip_Rack_250ul_Piercing',
         'tip_rack_300ul': 'Tip_Rack_300uL',
         'tip_rack_300ul_filter': 'Tip_Rack_300uL_Filter',
+        'tip_rack_300ul_slim_filter': 'Tip_Rack_300uL_Slim_Filter',
         'tip_rack_300ul_wide_bore_0p71mm': 'Tip_Rack_300uL_Wide_Bore_0p71mm',
         'tip_rack_300ul_wide_bore_0p71mm_filter': 'Tip_Rack_300uL_Wide_Bore_0p71mm_Filter',
         'tip_rack_300ul_wide_bore_1p55': 'Tip_Rack_300uL_Wide_Bore_1p55',
@@ -1392,6 +1394,7 @@ class _Labware(_CatalogNamespace):
         'tip_rack_250ul_piercing': 'Tip_Rack_250ul_Piercing',
         'tip_rack_300ul': 'Tip_Rack_300uL',
         'tip_rack_300ul_filter': 'Tip_Rack_300uL_Filter',
+        'tip_rack_300ul_slim_filter': 'Tip_Rack_300uL_Slim_Filter',
         'tip_rack_300ul_wide_bore_0p71mm': 'Tip_Rack_300uL_Wide_Bore_0p71mm',
         'tip_rack_300ul_wide_bore_0p71mm_filter': 'Tip_Rack_300uL_Wide_Bore_0p71mm_Filter',
         'tip_rack_300ul_wide_bore_1p55': 'Tip_Rack_300uL_Wide_Bore_1p55',

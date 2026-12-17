@@ -264,3 +264,24 @@ class TestAutoloadCommands:
             category="Instrument",
             action_name="autoload.getCarrierSensorStatus",
         )
+
+
+class TestSensorStatusWithoutASensor:
+    def test_a_track_with_no_sensor_does_not_report_a_carrier(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_parameters={
+                    "carrierSensorStatus": [
+                        {"carrier": "a", "sensorTrack": 6, "sensorAvailable": False, "status": True},
+                        {"carrier": "b", "sensorTrack": 12, "sensorAvailable": True, "status": True},
+                    ]
+                },
+            )
+        )
+
+        with StarClient(config) as client:
+            result = client.autoload_get_carrier_sensor_status()
+
+        assert [i.status for i in result.return_parameters.carrier_sensor_status] == [False, True]

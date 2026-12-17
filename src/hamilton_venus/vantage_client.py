@@ -30,6 +30,7 @@ from hamilton_venus.mixins import (
     ChannelCommandsMixin,
     Channels5mLCommandsMixin,
     ChannelsMagPipCommandsMixin,
+    ChannelToolsCommandsMixin,
     CompoundCommandsMixin,
     ConfigurationCommandsMixin,
     DeckCommandsMixin,
@@ -46,6 +47,7 @@ from hamilton_venus.mixins import (
     MPH96CommandsMixin,
     MPH384CommandsMixin,
     PipettingArmCommandsMixin,
+    PipettingToolsCommandsMixin,
     SampleTrackingCommandsMixin,
     SplitWellCommandsMixin,
     StatusCommandsMixin,
@@ -67,6 +69,7 @@ class VantageClient(
     FirmwareCommandsMixin,
     ErrorSimulatorCommandsMixin,
     PipettingArmCommandsMixin,
+    PipettingToolsCommandsMixin,
     AutoloadCommandsMixin,
     StatusLightCommandsMixin,
     DeckCommandsMixin,
@@ -77,6 +80,7 @@ class VantageClient(
     LabwareDefinitionCommandsMixin,
     ChannelCommandsMixin,
     Channels5mLCommandsMixin,
+    ChannelToolsCommandsMixin,
     ChannelsMagPipCommandsMixin,
     MPH96CommandsMixin,
     MPH384CommandsMixin,
@@ -130,6 +134,10 @@ class VantageClient(
     - :class:`~hamilton_venus.mixins.Channels5mLCommandsMixin` — 5 mL pipetting commands
     - :class:`~hamilton_venus.mixins.ChannelsMagPipCommandsMixin` — MagPip (magnetic-bead)
       1 mL pipetting commands (``*_magpip``); Vantage only
+    - :class:`~hamilton_venus.mixins.ChannelToolsCommandsMixin` — channel access planning, travel
+      lanes, foil piercing, volume/height calculations and liquid volume measurement
+    - :class:`~hamilton_venus.mixins.PipettingToolsCommandsMixin` — fixed-height pipetting over
+      firmware
     - :class:`~hamilton_venus.mixins.MPH96CommandsMixin` — 96-channel head commands
     - :class:`~hamilton_venus.mixins.MPH384CommandsMixin` — 384-channel head commands
     - :class:`~hamilton_venus.mixins.LiquidClassCommandsMixin` — liquid class definitions

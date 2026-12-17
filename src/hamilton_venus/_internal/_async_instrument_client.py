@@ -12,6 +12,7 @@ from pathlib import PureWindowsPath
 from typing import Any, TextIO
 from urllib.parse import urlparse
 
+from hamilton_venus._internal import _run_ended
 from hamilton_venus._internal._asyncio_compat import _wait_with_timeout
 from hamilton_venus._internal._auth import _AccessTokenProvider
 from hamilton_venus._internal._deckwatch_error_clips import CameraFilter, DeckWatchErrorClipExporter
@@ -21,6 +22,7 @@ from hamilton_venus._internal._liquid_class_names import liquid_class_names_in
 from hamilton_venus._internal._method_file_manager import MethodFileManager
 from hamilton_venus._internal._run_log import RunLog
 from hamilton_venus._internal._signalr_listener import _SignalRListener
+from hamilton_venus._internal._window_raiser import WindowRaiser
 from hamilton_venus.config import RunLogConfig, SdkConfig, load_config, resolve_base_url
 from hamilton_venus.error_handling import STANDARD_PROFILE
 from hamilton_venus.error_handling.profile import ErrorProfile
@@ -66,6 +68,7 @@ _AUTH_MODE_NONE = "none"
 _ERROR_HANDLER_KEY = "hamiltonvenussdk"
 # The executor method the SDK installs on the VENUS PC, under <SDK>\Method.
 _EXECUTOR_FILE_NAME = "VENUS_SDK_Executor.hsl"
+_RUN_STATE_POLL_S = 0.25
 
 
 def is_local_venus_url(base_url: str) -> bool:
@@ -182,6 +185,7 @@ class _AsyncInstrumentClient:
 
         self._status_event = asyncio.Event()
         self._method_file_manager = MethodFileManager()
+        self._window_raiser = WindowRaiser()
         self._local_venus = is_local_venus_url(self._config.base_url)
         self._seen_events: dict[ExecutorEvent, RuntimeStatusEvent] = {}
         # Stable across start/stop cycles — the same key is reused so
@@ -206,6 +210,7 @@ class _AsyncInstrumentClient:
             on_operator_error_escalation=on_operator_error_escalation,
             on_operator_involved=self._deckwatch_error_clips.on_operator_involved,
         )
+        dispatcher.set_on_new_command(self._error_resolver.start_command)
         _logger.info(
             "_AsyncInstrumentClient init: operator escalation callback provided=%s",
             on_operator_error_escalation is not None,
@@ -533,6 +538,7 @@ class _AsyncInstrumentClient:
         """
         await self._ensure_auth_provider_configured()
         self._venus.set_before_command(self._before_command)
+        _run_ended.begin(self)
         self._seen_events.clear()
         timeout = self._config.timeouts.startup
         listener_started = False
@@ -551,6 +557,8 @@ class _AsyncInstrumentClient:
             method_path = await self._executor_path()
             await self._cleanup_stale_method()
             self._seen_events.clear()
+            # Aborting a leftover method marks this client's run as ended; the new run hasn't.
+            _run_ended.begin(self)
             # Any ABORTED/TERMINATED event received during stale cleanup must
             # not bleed into the new method session's commands.
             self._venus.reset_command_state()
@@ -596,6 +604,8 @@ class _AsyncInstrumentClient:
             _logger.info("Method %s started", method_path)
 
             await self._wait_for_ready(stale_message_id=stale_ready_id)
+            if self._local_venus and self._config.method.raise_venus_windows:
+                self._window_raiser.start()
 
             run_data: dict[str, Any] = {}
             try:
@@ -646,6 +656,8 @@ class _AsyncInstrumentClient:
             else:
                 _logger.info("Auto-connect disabled; skipping instrument connection after start")
         except Exception:
+            _run_ended.clear(self)
+            self._window_raiser.stop()
             if self._error_handler_registered:
                 await self._try_unregister_error_handler()
             if worker_started:
@@ -792,10 +804,24 @@ class _AsyncInstrumentClient:
             )
         return str(PureWindowsPath(bin_path.strip()).parent / "SDK" / "Method" / _EXECUTOR_FILE_NAME)
 
+    async def _settled_run_state(self) -> RunState:
+        """The run state, once VENUS has finished any abort or terminate in progress.
+
+        A method can't be unloaded while it is still ending, and a load attempted
+        then is refused with HTTP 400.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._config.timeouts.disconnect
+        run_state = await self._venus.get_run_state()
+        while run_state in (RunState.ABORTING, RunState.TERMINATING) and loop.time() < deadline:
+            await asyncio.sleep(_RUN_STATE_POLL_S)
+            run_state = await self._venus.get_run_state()
+        return run_state
+
     async def _cleanup_stale_method(self) -> None:
         """Abort and unload any method left over from a previous session."""
         try:
-            run_state = await self._venus.get_run_state()
+            run_state = await self._settled_run_state()
             if run_state == RunState.NOT_INITIALIZED:
                 return
             if run_state in (RunState.RUNNING, RunState.PAUSED, RunState.PAUSING):
@@ -831,7 +857,7 @@ class _AsyncInstrumentClient:
         Safe to call multiple times.
         """
         try:
-            run_state = await self._venus.get_run_state()
+            run_state = await self._settled_run_state()
             if run_state in (RunState.RUNNING, RunState.PAUSED, RunState.PAUSING):
                 _logger.info("Terminating running method")
                 await self._venus.send_command(
@@ -860,6 +886,7 @@ class _AsyncInstrumentClient:
         except Exception:
             _logger.warning("Error during method teardown", exc_info=True)
         finally:
+            self._window_raiser.stop()
             self._method_file_manager.cleanup()
 
         if self._error_handler_registered:
@@ -875,6 +902,7 @@ class _AsyncInstrumentClient:
         if self._trace_handler is not None:
             _trace_logger.removeHandler(self._trace_handler)
             self._trace_handler = None
+        _run_ended.clear(self)
         _logger.info("_AsyncInstrumentClient stopped")
 
     async def __aenter__(self) -> _AsyncInstrumentClient:
@@ -948,6 +976,8 @@ class _AsyncInstrumentClient:
 
     async def _on_runtime_status(self, event: RuntimeStatusEvent) -> None:
         self._seen_events[event.event] = event
+        if event.event in (ExecutorEvent.ABORTING, ExecutorEvent.ABORTED, ExecutorEvent.TERMINATED):
+            _run_ended.mark_ended(self)
         transitioned = self._venus.notify_runtime_status(event.event, event.message)
         self._status_event.set()
         _logger.debug("RuntimeStatus: %s (%s)", event.event.name, event.message)

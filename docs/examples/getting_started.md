@@ -25,6 +25,24 @@ with StarClient() as star:
 
 > `with StarClient(...) as star:` already calls `star.start()` on entry (and `star.stop()` on exit). During `start()`, the SDK polls the `ready` channel until the server reports readiness. `StarClient` defaults `auto_connect` to `True` (it calls `instrument_connect(initialize=False)` during `start()`), but most instrument, channel, deck, layout, transport, and liquid-class commands still require `instrument_init()` first (unless you connected with initialization enabled).
 
+> **`start()` takes over VENUS.** It aborts a method that is running or paused, unloads one that is loaded, and sets VENUS's system-wide simulation mode to the client's `simulate` value. `stop()` does not set it back. `star.simulate` says which mode the client is in.
+
+### Cleaning up after an abort
+
+An aborted run cannot take more commands, so the client stops itself and raises `VenusCommandAbortedError`. `recover_from_abort()` opens a new run and connects without initializing:
+
+```python
+try:
+    run_protocol(star)
+except VenusCommandAbortedError:
+    star.recover_from_abort(deck_name="MyDeck")
+    star.tip_eject_mph96()
+    star.front_cover_unlock()
+    raise
+```
+
+The new run's deck is blank unless you name a saved one.
+
 ## Connection with a Saved Deck
 
 Pass `deck_name` to load a previously saved deck layout automatically during startup — it fires before auto-connect, so everything is ready in one line:

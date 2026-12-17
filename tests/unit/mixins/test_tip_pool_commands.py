@@ -294,3 +294,29 @@ class TestTipPoolCommands:
             {"category": "System", "action_name": "tipPool.startLogging"},
             {"category": "System", "action_name": "tipPool.stopLogging"},
         ]
+
+    def test_tip_pool_reset_tip_counters_sends_one_command(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+        star.venus.send_command = AsyncMock(
+            return_value=CommandResponse(
+                return_status="Success",
+                return_code=0,
+                return_parameters={"tipCountersReset": ["pool1", "pool2"]},
+            )
+        )
+
+        with StarClient(config) as client:
+            result = client.tip_pool_reset_tip_counters(["Pool1", "Pool2"])
+
+        assert result.return_parameters.tip_counters_reset == ["pool1", "pool2"]
+        star.venus.send_command.assert_awaited_once_with(
+            category="System",
+            action_name="tipPool.resetTipCounters",
+            parameters={"tipPools": ["Pool1", "Pool2"]},
+        )
+
+    @pytest.mark.parametrize("bad", [[], "Pool1"])
+    def test_tip_pool_reset_tip_counters_rejects_bad_input(self, config, mock_async_star_class, bad):
+        with StarClient(config) as client, pytest.raises(ValueError):
+            client.tip_pool_reset_tip_counters(bad)
+        mock_async_star_class.return_value.venus.send_command.assert_not_awaited()

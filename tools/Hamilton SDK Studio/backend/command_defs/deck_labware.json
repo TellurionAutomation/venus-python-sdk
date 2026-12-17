@@ -561,6 +561,59 @@
    "subgroup": "Deck Positions",
    "description": "Return the named deck positions (carrier site, default <carrier>_<site>) with the labware on each."
   },
+  "add_labware_properties": {
+   "label": "Set Labware Properties",
+   "group": "Deck & Labware",
+   "subgroup": "Labware Properties",
+   "description": "Set several properties on a carrier or rack from a JSON object of name/value pairs.",
+   "params": {
+    "labware_name": {
+     "label": "Labware Name",
+     "order": 0,
+     "widget": "carrier"
+    },
+    "properties": {
+     "label": "Properties (JSON object)",
+     "order": 1
+    }
+   }
+  },
+  "add_labware_property": {
+   "label": "Set Labware Property",
+   "group": "Deck & Labware",
+   "subgroup": "Labware Properties",
+   "description": "Set (or replace) one property on a carrier or rack. Any JSON value; it is stored as a string.",
+   "params": {
+    "labware_name": {
+     "label": "Labware Name",
+     "order": 0,
+     "widget": "carrier"
+    },
+    "property_name": {
+     "label": "Property Name",
+     "order": 1
+    },
+    "property_value": {
+     "label": "Property Value",
+     "order": 2,
+     "widget": "string",
+     "help": "Stored as typed. For a number, true/false, list or object type its JSON text."
+    }
+   }
+  },
+  "get_labware_properties": {
+   "label": "Get Labware Properties",
+   "group": "Deck & Labware",
+   "subgroup": "Labware Properties",
+   "description": "Return every property stored on a carrier or rack.",
+   "params": {
+    "labware_name": {
+     "label": "Labware Name",
+     "order": 0,
+     "widget": "carrier"
+    }
+   }
+  },
   "get_labware_coordinates": {
    "label": "Get Labware Coordinates",
    "group": "Deck & Labware",

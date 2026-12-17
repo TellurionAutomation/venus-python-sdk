@@ -103,6 +103,8 @@ class _RunMessageCommandDispatcher:
         self._suspension_timer_handle: asyncio.TimerHandle | None = None
         self._last_operation_context: str | None = None
         self._command_active: bool = False
+        self._commands_in_flight: int = 0
+        self._on_new_command: Callable[[], None] | None = None
         # Set by hold_for_operator(): an error was handed to the operator (VENUS
         # dialog), so the in-flight command's deadline stays suspended until the
         # command itself finishes -- see hold_for_operator / _release_operator_hold.
@@ -135,6 +137,25 @@ class _RunMessageCommandDispatcher:
         command uses. The hook may itself send commands; if it raises, nothing is sent.
         """
         self._before_command = hook
+
+    def set_on_new_command(self, hook: Callable[[], None] | None) -> None:
+        """Install a ``hook()`` run when a command starts while no other is in flight.
+
+        A command sent while another is still waiting (e.g. from a recovery
+        callback) does not run it: the first command is not over yet.
+        """
+        self._on_new_command = hook
+
+    def _begin_command(self) -> None:
+        if self._commands_in_flight == 0 and self._on_new_command is not None:
+            self._on_new_command()
+        self._commands_in_flight += 1
+        self._command_active = True
+
+    def _end_command(self) -> None:
+        self._commands_in_flight -= 1
+        self._command_active = False
+        self._release_operator_hold()
 
     def set_run_log(self, run_log: RunLog | None) -> None:
         self._run_log = run_log
@@ -660,7 +681,7 @@ class _RunMessageCommandDispatcher:
             self._command_guard(category, action_name)
         if self._before_command is not None:
             await self._before_command(category, action_name, parameters or {})
-        self._command_active = True
+        self._begin_command()
         try:
             try:
                 message_id = await self._push_command(category, action_name, parameters or {})
@@ -718,8 +739,7 @@ class _RunMessageCommandDispatcher:
                 raise VenusCommandFailedError(cmd_response)
             return cmd_response
         finally:
-            self._command_active = False
-            self._release_operator_hold()
+            self._end_command()
 
     async def send_signal_command(
         self,
@@ -740,7 +760,7 @@ class _RunMessageCommandDispatcher:
         ``OnRunMessageQueued`` event on *signal_channel*, and returns a
         synthetic :class:`CommandResponse`.
         """
-        self._command_active = True
+        self._begin_command()
         try:
             try:
                 command_timeout = timeout if timeout is not None else default_timeout
@@ -796,8 +816,7 @@ class _RunMessageCommandDispatcher:
                 self._run_log.record("WebAPI", "In", "command_response", cmd_response.model_dump(by_alias=True))
             return cmd_response
         finally:
-            self._command_active = False
-            self._release_operator_hold()
+            self._end_command()
 
     async def _drain_communication_channel(self) -> None:
         """Drain all pending messages from the communication channel.

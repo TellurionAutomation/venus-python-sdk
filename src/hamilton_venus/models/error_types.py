@@ -258,7 +258,9 @@ class ZSwapReadBarcodeError(_ErrorTypeMixin, StrEnum):
 class Head96AspirateError(_ErrorTypeMixin, StrEnum):
     """CO-RE 96 head aspiration error types."""
 
+    CLOT = "clot"
     HARDWARE = "hardware"
+    IMPROPER = "improper"
     INSUFFICIENT = "insufficient"
     LIQUID_LEVEL = "liquid_level"
     NOT_EXECUTED = "not_executed"
@@ -270,7 +272,9 @@ class Head96AspirateError(_ErrorTypeMixin, StrEnum):
 class Head96DispenseError(_ErrorTypeMixin, StrEnum):
     """CO-RE 96 head dispense error types."""
 
+    CLOT = "clot"
     HARDWARE = "hardware"
+    IMPROPER = "improper"
     INSUFFICIENT = "insufficient"
     LIQUID_LEVEL = "liquid_level"
     NOT_EXECUTED = "not_executed"
@@ -599,7 +603,52 @@ class OperationCategory(StrEnum):
     XL_ZSWAP_READ_BARCODE = "xl_zswap_read_barcode"
 
 
+# The error-type enum used by each operation category.  The classifier and the
+# JSON profile loader both read this, so a category cannot be named in one and
+# silently missing from the other.
+ERROR_TYPES_BY_CATEGORY: dict[OperationCategory, type[StrEnum]] = {
+    OperationCategory.TIP_PICKUP: TipPickupError,
+    OperationCategory.TIP_EJECT: TipEjectError,
+    OperationCategory.ASPIRATE: AspirateError,
+    OperationCategory.DISPENSE: DispenseError,
+    OperationCategory.HEAD96_ASPIRATE: Head96AspirateError,
+    OperationCategory.HEAD96_DISPENSE: Head96DispenseError,
+    OperationCategory.HEAD96_TIP_PICKUP: Head96TipPickUpError,
+    OperationCategory.AUTOLOAD: AutoloadError,
+    OperationCategory.GRIPPER: GripperError,
+    OperationCategory.INITIALIZE: InitializeError,
+    OperationCategory.DISPENSE_FLY: DispenseFlyError,
+    OperationCategory.ASPIRATE_2ND_PHASE: Aspirate2ndPhaseError,
+    OperationCategory.NEEDLE_WASH: NeedleWashError,
+    OperationCategory.EASY_ASPIRATE: EasyAspirateError,
+    OperationCategory.EASY_DISPENSE: EasyDispenseError,
+    OperationCategory.CORE_GRIP_TRANSPORT: COREGripTransportError,
+    OperationCategory.ZSWAP_GET_PLATE: ZSwapGetPlateError,
+    OperationCategory.ZSWAP_READ_BARCODE: ZSwapReadBarcodeError,
+    OperationCategory.ZSWAP_PLACE_PLATE: ZSwapPlacePlateError,
+    OperationCategory.MOVE_TO_POSITION: MoveToPositionError,
+    OperationCategory.XL_TIP_PICKUP: XLTipPickupError,
+    OperationCategory.XL_TIP_EJECT: XLTipEjectError,
+    OperationCategory.XL_ASPIRATE: XLAspirateError,
+    OperationCategory.XL_DISPENSE: XLDispenseError,
+    OperationCategory.XL_DISPENSE_FLY: XLDispenseFlyError,
+    OperationCategory.XL_MOVE_TO_POSITION: XLMoveToPositionError,
+    OperationCategory.LOCK_FRONT_COVER: CoverError,
+    OperationCategory.MAGPIP: MagPipError,
+    OperationCategory.HEAD96_TIP_EJECT: Head96TipEjectError,
+    OperationCategory.HEAD96_MOVE: Head96MoveError,
+    OperationCategory.HEAD96_WASH: Head96WashError,
+    OperationCategory.HEAD96_EMPTY_WASHER: Head96EmptyWasherError,
+    OperationCategory.EASY_HEAD96_ASPIRATE: EasyHead96AspirateError,
+    OperationCategory.EASY_HEAD96_DISPENSE: EasyHead96DispenseError,
+    OperationCategory.XL_ZSWAP_GET_PLATE: XLZSwapGetPlateError,
+    OperationCategory.XL_ZSWAP_PLACE_PLATE: XLZSwapPlacePlateError,
+    OperationCategory.XL_ZSWAP_READ_BARCODE: XLZSwapReadBarcodeError,
+}
+
+
 __all__ = [
+    "ERROR_TYPES_BY_CATEGORY",
     "ActionKind",
     "Aspirate2ndPhaseError",
     "AspirateError",

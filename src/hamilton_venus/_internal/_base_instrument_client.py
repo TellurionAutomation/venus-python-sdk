@@ -25,6 +25,7 @@ from hamilton_venus._internal._error_profile_resolver import OperatorEscalationC
 from hamilton_venus._internal._operator_escalation_bridge import OperatorEscalationBridge
 from hamilton_venus._internal._operator_prompts import LiquidReloadPromptCallback, TipReloadPromptCallback
 from hamilton_venus._internal._run_log import RunLog
+from hamilton_venus._internal._run_log_section import RunLogSection, SectionOwner
 from hamilton_venus.config import RunLogConfig, SdkConfig
 from hamilton_venus.constants import FLUID_MOTION_CHANNEL_TYPE, LEGACY_CHANNEL_TYPE, MAX_CHANNELS
 from hamilton_venus.error_handling.presets import BUILTIN_ERROR_PROFILES
@@ -163,6 +164,7 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
         self._venus_trace_logging = venus_trace_logging
         self._run_log: RunLog | None = None
         self._run_log_start_time: float | None = None
+        self._section_owner = SectionOwner(lambda: self._run_log)
         self._console_proxy: ConsoleProxy | None = None
         self._session_id: str = uuid.uuid4().hex
         self._labware_spec_cache: dict[str, LabwareLayoutSpec] = {}
@@ -382,6 +384,41 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
                 sdk_logger.removeHandler(self._logging_handler)
                 self._logging_handler = None
 
+    # -- run log sections ------------------------------------------------------
+
+    def section(self, name: str, /, **metadata: Any) -> RunLogSection:
+        """Mark a named part of the script in the run log.
+
+        Use as a context manager, nested to any depth::
+
+            with star.section("Sample Preparation"):
+                with star.section("Lysis", buffer="AL"):
+                    star.aspirate(...)
+
+        Entering writes a ``section_start`` entry and leaving writes a
+        ``section_end`` entry with the status (``completed`` or ``failed``),
+        the duration and, on failure, the exception type, message and traceback. Every
+        entry recorded in between belongs to the section. Exceptions always
+        propagate.
+
+        The result also works as a decorator, recording each call of the
+        function as a section::
+
+            @star.section("Wash")
+            def wash(): ...
+
+        Parameters
+        ----------
+        name:
+            Section name shown in the run log and Log Viewer.
+        **metadata:
+            Optional details stored on the ``section_start`` entry.
+
+        Without a run log the section still nests and logs to the
+        ``hamilton_venus`` logger, but writes nothing.
+        """
+        return RunLogSection(self._section_owner, name, metadata)
+
     # -- abort-safe command execution -----------------------------------------
 
     def _run(self, coro: Coroutine[Any, Any, _T]) -> _T:
@@ -400,6 +437,38 @@ class _InstrumentSyncClientBase(_BaseSyncClient):
             )
             self.stop()
             raise
+
+    def recover_from_abort(self, deck_name: str | None = None) -> None:
+        """Open a new session after an abort, so that cleanup commands can run.
+
+        An aborted VENUS method can't take any more commands, so the client stops
+        itself and raises :class:`~hamilton_venus.exceptions.VenusCommandAbortedError`.
+        Call this from the ``except`` block to start a new run and connect without
+        initializing, then eject tips, unlock the cover and so on::
+
+            try:
+                run_protocol(star)
+            except VenusCommandAbortedError:
+                star.recover_from_abort(deck_name="MyDeck")
+                star.tip_eject_mph96()
+                star.front_cover_unlock()
+                raise
+
+        The new run starts with a blank deck unless *deck_name* is given or the
+        client was created with one. Layout built up during the aborted run is
+        not restored, so save it first if cleanup needs it.
+
+        Parameters
+        ----------
+        deck_name:
+            Saved deck to load. Defaults to the client's own ``deck_name``.
+        """
+        self.stop()
+        if deck_name is not None:
+            self._deck_name = deck_name
+        self.start()
+        if not self._auto_connect:
+            self.instrument_connect(initialize=False)  # type: ignore[attr-defined]
 
     # -- abstract hook implementations ----------------------------------------
 

@@ -1,6 +1,6 @@
 
 // this ALWAYS GENERATED file contains the sub-method library header
-// Generated at 11/16/2026 5:12:59 PM
+// Generated at 12/15/2026 5:43:25 PM
 
 #pragma global
 #ifndef HSL_RUNTIME
@@ -77,4 +77,4 @@ function ParseTipTypesPickedup( variable i_intTotalChannels, variable & o_strChP
 #ifdef HSL_RUNTIME
 #include __filename__ ".hsi"
 #endif
-// $$author=Bare_B$$valid=0$$time=2026-11-16 17:12$$checksum=5aaff5d8$$length=083$$
+// $$author=Bare_B$$valid=0$$time=2026-12-15 17:43$$checksum=84f472d1$$length=083$$

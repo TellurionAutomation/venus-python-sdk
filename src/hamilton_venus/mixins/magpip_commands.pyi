@@ -7,6 +7,7 @@ from hamilton_venus.models import (
     ChannelMoveAxisResponse,
     ChannelTipCheckResponse,
     CommandResponse,
+    DetectLiquidLevelResponse,
     DispenseSettings,
     PositionInput,
     TadmSettings,
@@ -43,7 +44,7 @@ class ChannelsMagPipCommandsMixin(_ChannelCommandsBase):
         capacitive_lld: CapacitiveLLD = ...,
         pressure_lld: PressureLLD = ...,
         well_order: WellOrder = ...,
-    ) -> CommandResponse: ...
+    ) -> DetectLiquidLevelResponse: ...
     def tip_check_magpip(self) -> ChannelTipCheckResponse: ...
     def aspirate_magpip(
         self,

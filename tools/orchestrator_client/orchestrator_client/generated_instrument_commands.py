@@ -38,7 +38,12 @@ class _GeneratedCommands:
     # ---- Autoload ----
 
     def autoload_get_carrier_sensor_status(self) -> Any:
-        """Return carrier sensor availability and occupancy status across tracks."""
+        """Return carrier sensor availability and occupancy status across tracks.
+
+        ``status`` is True only when a sensor detects a carrier. A track with
+        ``sensor_available=False`` reports ``status=False``: whether a carrier
+        is pushed in there is unknown.
+        """
         return self.call("autoload_get_carrier_sensor_status")
 
     def autoload_is_track_occupied(self, *, track_id: int) -> Any:
@@ -401,6 +406,207 @@ class _GeneratedCommands:
         positions: real type is 'str | list | dict | list | Position | list | None' -- not representable as a plain type hint here; see describe_sdk_command("tip_pickup") for its full schema.
         """
         return self.call("tip_pickup", channels=channels, positions=positions, well_order=well_order, tip_pool=tip_pool, optimized_pickup=optimized_pickup)
+
+    # ---- ChannelTools ----
+
+    def detect_liquid_level_volume(self, *, positions: Any, tip_pool: str, update_tracking: bool = False) -> Any:
+        """Pick up tips on 1 mL channels, detect the liquid level at *positions*, then eject to waste.
+
+        Args:
+            positions: Containers to measure.
+            tip_pool: Tip pool to take conductive tips from.
+            update_tracking: Also store the measured volumes in sample tracking.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("detect_liquid_level_volume") for its full schema.
+        """
+        return self.call("detect_liquid_level_volume", positions=positions, tip_pool=tip_pool, update_tracking=update_tracking)
+
+    def detect_liquid_level_volume_5ml(self, *, positions: Any, tip_pool: str, update_tracking: bool = False) -> Any:
+        """Pick up tips on 5 mL channels, detect the liquid level at *positions*, then eject to waste.
+
+        Args:
+            positions: Containers to measure.
+            tip_pool: Tip pool to take conductive tips from.
+            update_tracking: Also store the measured volumes in sample tracking.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("detect_liquid_level_volume_5ml") for its full schema.
+        """
+        return self.call("detect_liquid_level_volume_5ml", positions=positions, tip_pool=tip_pool, update_tracking=update_tracking)
+
+    def labware_height_for_volume(self, *, labware_name: str, volume: float) -> Any:
+        """Liquid height (mm above the bottom) of *volume* uL in one container of *labware_name*.
+
+        Uses the labware's volume model, not measured Volume Lookup Tool tables.
+        """
+        return self.call("labware_height_for_volume", labware_name=labware_name, volume=volume)
+
+    def labware_heights(self, *, labware_name: str) -> Any:
+        """bottom_z, seal_z, clearance_z, well_depth, well_capacity_ul, opening_x, opening_y of *labware_name*.
+
+        Read from the deck layout and the labware definition. Nothing moves.
+
+        Returns:
+            bottom_z: Deck Z of the well bottom (mm).
+            seal_z: Deck Z of the top of the wells, where a seal or foil lies (mm). This is
+                the ``foil_height`` for ``move_axis_pierce_seal``; add the thickness of
+                anything between the labware and the seal.
+            clearance_z: Deck Z at which a tip can pass over the wells (mm).
+            well_depth: Depth of a well (mm), ``seal_z - bottom_z``.
+            well_capacity_ul: Volume of a full well (uL), from the volume model.
+            opening_x: Well opening in X (mm); the diameter for a round well.
+            opening_y: Well opening in Y (mm); the diameter for a round well.
+        """
+        return self.call("labware_heights", labware_name=labware_name)
+
+    def labware_volume_for_height(self, *, labware_name: str, height: float) -> Any:
+        """Volume (uL) in one container of *labware_name* filled to *height* mm above its bottom."""
+        return self.call("labware_volume_for_height", labware_name=labware_name, height=height)
+
+    def move_axis_in_travel_lanes(self, *, positions: Any, x_offset: float = 0.0, site: Literal[0, 1, 2, 3, 4, 5] = 0) -> Any:
+        """Travel in the lanes to the labware of *positions*, then move the 1 mL channels over them.
+
+        The arm moves in X with the channels in the travel lanes, to the labware origin
+        plus *x_offset*, before the channels spread out to the targets.
+
+        *site* is a :class:`TravelLaneSite`: ``MIDDLE_GAP`` (default) or ``CARRIER_SITE_1``
+        (back) to ``CARRIER_SITE_5`` (front).
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_in_travel_lanes") for its full schema.
+        """
+        return self.call("move_axis_in_travel_lanes", positions=positions, x_offset=x_offset, site=site)
+
+    def move_axis_in_travel_lanes_5ml(self, *, positions: Any, x_offset: float = 0.0, site: Literal[0, 1, 2, 3, 4, 5] = 0) -> Any:
+        """Travel in the lanes to the labware of *positions*, then move the 5 mL channels over them.
+
+        The arm moves in X with the channels in the travel lanes, to the labware origin
+        plus *x_offset*, before the channels spread out to the targets.
+
+        *site* is a :class:`TravelLaneSite`: ``MIDDLE_GAP`` (default) or ``CARRIER_SITE_1``
+        (back) to ``CARRIER_SITE_5`` (front).
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_in_travel_lanes_5ml") for its full schema.
+        """
+        return self.call("move_axis_in_travel_lanes_5ml", positions=positions, x_offset=x_offset, site=site)
+
+    def move_axis_pierce_seal(self, *, positions: Any, foil_height: float, piercing_depth: float, offset_above: float = 2.0) -> Any:
+        """Pierce a foil over *positions* with the tips already on the 1 mL channels.
+
+        Positions that need more than one channel step are pierced with the same tips, which
+        can carry liquid between wells. To avoid it, pierce one set of wells for each tip
+        pickup, then change tips before pipetting.
+
+        Args:
+            positions: Wells to pierce; as many steps as channel access requires.
+            foil_height: Deck Z of the foil (mm).
+            piercing_depth: How far below the foil to go (mm); never below the well bottom.
+            offset_above: Height above the foil to approach from (mm, at most 5).
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_pierce_seal") for its full schema.
+        """
+        return self.call("move_axis_pierce_seal", positions=positions, foil_height=foil_height, piercing_depth=piercing_depth, offset_above=offset_above)
+
+    def move_axis_pierce_seal_5ml(self, *, positions: Any, foil_height: float, piercing_depth: float, offset_above: float = 2.0) -> Any:
+        """Pierce a foil over *positions* with the tips already on the 5 mL channels.
+
+        Positions that need more than one channel step are pierced with the same tips, which
+        can carry liquid between wells. To avoid it, pierce one set of wells for each tip
+        pickup, then change tips before pipetting.
+
+        Args:
+            positions: Wells to pierce; as many steps as channel access requires.
+            foil_height: Deck Z of the foil (mm).
+            piercing_depth: How far below the foil to go (mm); never below the well bottom.
+            offset_above: Height above the foil to approach from (mm, at most 5).
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_pierce_seal_5ml") for its full schema.
+        """
+        return self.call("move_axis_pierce_seal_5ml", positions=positions, foil_height=foil_height, piercing_depth=piercing_depth, offset_above=offset_above)
+
+    def move_axis_to_back(self, *, channels: list[int]) -> Any:
+        """Raise all 1 mL channels and move *channels* to their back Y limit, out of the way.
+
+        For use after pipetting from a single source.
+        """
+        return self.call("move_axis_to_back", channels=channels)
+
+    def move_axis_to_back_5ml(self, *, channels: list[int]) -> Any:
+        """Raise all 5 mL channels and move *channels* to their back Y limit, out of the way.
+
+        For use after pipetting from a single source.
+        """
+        return self.call("move_axis_to_back_5ml", channels=channels)
+
+    def move_axis_to_positions(self, *, positions: Any, z: float | None = None) -> Any:
+        """Move 1 mL channels over *positions*, at traverse height or down to deck height *z*.
+
+        All positions must be reachable in one step.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_to_positions") for its full schema.
+        """
+        return self.call("move_axis_to_positions", positions=positions, z=z)
+
+    def move_axis_to_positions_5ml(self, *, positions: Any, z: float | None = None) -> Any:
+        """Move 5 mL channels over *positions*, at traverse height or down to deck height *z*.
+
+        All positions must be reachable in one step.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("move_axis_to_positions_5ml") for its full schema.
+        """
+        return self.call("move_axis_to_positions_5ml", positions=positions, z=z)
+
+    def move_axis_to_travel_lanes(self, *, site: Literal[0, 1, 2, 3, 4, 5] = 0) -> Any:
+        """Raise the 1 mL channels and move them into travel lanes.
+
+        Args:
+            site: Where the channels line up, a :class:`TravelLaneSite`: ``MIDDLE_GAP``
+                (default) or ``CARRIER_SITE_1`` (back) to ``CARRIER_SITE_5`` (front).
+        """
+        return self.call("move_axis_to_travel_lanes", site=site)
+
+    def move_axis_to_travel_lanes_5ml(self, *, site: Literal[0, 1, 2, 3, 4, 5] = 0) -> Any:
+        """Raise the 5 mL channels and move them into travel lanes.
+
+        Args:
+            site: Where the channels line up, a :class:`TravelLaneSite`: ``MIDDLE_GAP``
+                (default) or ``CARRIER_SITE_1`` (back) to ``CARRIER_SITE_5`` (front).
+        """
+        return self.call("move_axis_to_travel_lanes_5ml", site=site)
+
+    def plan_channel_access(self, *, positions: Any, target_positions: Any = None, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """Work out which 1 mL channel reaches which position, and in how many steps.
+
+        Uses the channel count, raster and Y limits of each channel from the instrument
+        configuration. Nothing moves. Pipette each step with the channels it names.
+
+        Args:
+            positions: Selector strings or positions.
+            target_positions: Where each position's liquid goes, one for one. A channel is
+                only given a position if it can also reach its target.
+            group_by_labware: Finish one labware before the next.
+            sort_by_xy: Order by X then Y; ``False`` keeps the order given.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("plan_channel_access") for its full schema.
+        target_positions: real type is 'str | list | dict | list | Position | list | None' -- not representable as a plain type hint here; see describe_sdk_command("plan_channel_access") for its full schema.
+        """
+        return self.call("plan_channel_access", positions=positions, target_positions=target_positions, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def plan_channel_access_5ml(self, *, positions: Any, target_positions: Any = None, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """Work out which 5 mL channel reaches which position, and in how many steps.
+
+        Uses the channel count, raster and Y limits of each channel from the instrument
+        configuration. Nothing moves. Pipette each step with the channels it names.
+
+        Args:
+            positions: Selector strings or positions.
+            target_positions: Where each position's liquid goes, one for one. A channel is
+                only given a position if it can also reach its target.
+            group_by_labware: Finish one labware before the next.
+            sort_by_xy: Order by X then Y; ``False`` keeps the order given.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("plan_channel_access_5ml") for its full schema.
+        target_positions: real type is 'str | list | dict | list | Position | list | None' -- not representable as a plain type hint here; see describe_sdk_command("plan_channel_access_5ml") for its full schema.
+        """
+        return self.call("plan_channel_access_5ml", positions=positions, target_positions=target_positions, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
 
     # ---- Channels5mL ----
 
@@ -824,6 +1030,11 @@ class _GeneratedCommands:
 
         Pass ``deck_name`` to load by name, or set ``previous=True`` to reload
         the last deck (omitting ``deck_name``).
+
+        Raises
+        ------
+        ValueError
+            If there is no saved deck called *deck_name*.
         """
         return self.call("deck_load", deck_name=deck_name, previous=previous)
 
@@ -931,6 +1142,28 @@ class _GeneratedCommands:
     def add_channel_liquid_waste(self) -> Any:
         """Add a channel liquid waste container to the active deck layout."""
         return self.call("add_channel_liquid_waste")
+
+    def add_labware_properties(self, *, labware_name: str, properties: dict[str, Any]) -> Any:
+        """Set several properties on a labware item: ``add_labware_property`` for each entry of *properties*."""
+        return self.call("add_labware_properties", labware_name=labware_name, properties=properties)
+
+    def add_labware_property(self, *, labware_name: str, property_name: str, property_value: Any) -> Any:
+        """Set a property on a labware item of the deck layout, replacing it if it already exists.
+
+        The property is stored with the labware in the layout, so it is saved with it and
+        ``get_labware_properties`` returns it. It is typically used on carriers.
+
+        *property_value* can be any JSON value (string, number, bool, ``None``, list, dict).
+        VENUS stores strings, so a ``str`` is sent as it is and every other value as its JSON
+        text (``True`` -> ``"true"``, ``{"a": 1}`` -> ``'{"a": 1}'``). Read it back with
+        ``get_labware_properties(...).return_parameters.decoded(name)``. An empty name or an
+        empty string value is refused by VENUS.
+
+        Property names are case sensitive. For a name VENUS acts on (``MlStar...``, ``VStar...``) pass the raw
+        VENUS number (4.3 mm is ``43`` where the unit is 1/10 mm; flags are ``1`` / ``0``): see
+        ``docs/labware_properties.md``. Ask the user before changing one.
+        """
+        return self.call("add_labware_property", labware_name=labware_name, property_name=property_name, property_value=property_value)
 
     def add_lid(self, *, labware_definition: str, carrier_id: str, site: str, lid_id: str | None = None) -> Any:
         """Add a lid to a carrier site in the active layout."""
@@ -1204,6 +1437,29 @@ class _GeneratedCommands:
     def get_labware_positions(self, *, labware_name: str) -> Any:
         """Return the deck positions for the specified labware instance by name."""
         return self.call("get_labware_positions", labware_name=labware_name)
+
+    def get_labware_properties(self, *, labware_name: str) -> Any:
+        """Return every property stored on a carrier or rack of the deck layout.
+
+        ``return_parameters.properties`` maps property name to value and ``property_count``
+        is how many there are (zero when the labware has none). Properties come from the
+        labware definition and from the deck layout (``add_labware_property``); the layout's
+        value wins when both have a name. The layout is read on every call, so this sends two
+        commands.
+
+        Property names are case sensitive. VENUS's own names (``MlStar...``, ``VStar...``), their units
+        (most lengths are 1/10 mm) and their defaults are in ``docs/labware_properties.md``.
+
+        Non-ASCII text in names and values is returned as written. VENUS stores Windows-1252
+        only: any other character (Greek, CJK, emoji) is replaced when the property is set.
+
+        A value may come back typed: VENUS returns a set value that looks like a number or a
+        JSON list or object as one (``"007"`` -> ``7``, ``"1.50"`` -> ``1.5``), so keep such a
+        value from looking numeric (``"ID007"``) if its text matters. ``return_parameters.decoded("name")``
+        also turns a string that holds JSON into a Python value.
+        Raises on an unknown labware or on labware that is neither a carrier nor a rack.
+        """
+        return self.call("get_labware_properties", labware_name=labware_name)
 
     def get_occupied_carrier_sites(self, *, carrier: str) -> Any:
         """Return the occupied sites on the specified carrier.
@@ -1865,6 +2121,33 @@ class _GeneratedCommands:
         """
         return self.call("pop_command_warnings")
 
+    def recover_from_abort(self, *, deck_name: str | None = None) -> Any:
+        """Open a new session after an abort, so that cleanup commands can run.
+
+        An aborted VENUS method can't take any more commands, so the client stops
+        itself and raises :class:`~hamilton_venus.exceptions.VenusCommandAbortedError`.
+        Call this from the ``except`` block to start a new run and connect without
+        initializing, then eject tips, unlock the cover and so on::
+
+            try:
+                run_protocol(star)
+            except VenusCommandAbortedError:
+                star.recover_from_abort(deck_name="MyDeck")
+                star.tip_eject_mph96()
+                star.front_cover_unlock()
+                raise
+
+        The new run starts with a blank deck unless *deck_name* is given or the
+        client was created with one. Layout built up during the aborted run is
+        not restored, so save it first if cleanup needs it.
+
+        Parameters
+        ----------
+        deck_name:
+            Saved deck to load. Defaults to the client's own ``deck_name``.
+        """
+        return self.call("recover_from_abort", deck_name=deck_name)
+
     # ---- Labware ----
 
     def labware_add_definition(self, *, labware_name: str, labware_definition: Any) -> Any:
@@ -2191,6 +2474,10 @@ class _GeneratedCommands:
     def aspirate_mph96(self, *, labware_id: str, mph_pattern: list[str] | list[int] | None = None, volume: float, liquid_class: str, settings: Any = None) -> Any:
         """Aspirate liquid with the MPH96 head from the specified labware.
 
+        The head re-sorts *mph_pattern* to suit the tips it holds, so list order
+        does not set which channel takes which well. With no *mph_pattern* every
+        well is selected; on a 384-well plate pass one 96-well quadrant.
+
         The response's ``definition`` is the full definition of the liquid class used.
 
         settings: real type is 'MPH96AspirateSettings | None' -- not representable as a plain type hint here; see describe_sdk_command("aspirate_mph96") for its full schema.
@@ -2248,20 +2535,36 @@ class _GeneratedCommands:
         """Park the MPH96 head at its front parking position."""
         return self.call("mph96_park_front")
 
-    def tip_eject_mph96(self, *, labware_id: str | None = None, mph_pattern: Literal[0, 1, 2, 3, 4, 5] | None = None, mph_selection: list[str] | list[int] | None = None, eject_mode: Literal['waste', 'return', 'positions', 'tipPool'] = 'waste') -> Any:
+    def tip_eject_mph96(self, *, labware_id: str | None = None, mph_pattern: Literal[0, 1, 2, 3, 4, 5] | None = None, mph_selection: list[str] | list[int] | None = None, eject_mode: Literal['waste', 'return', 'positions', 'tipPool'] = 'waste', tip_pool: str | None = None) -> Any:
         """Eject MPH96 tips, optionally targeting a subset selection pattern.
 
         `mph_selection` is currently retained as an advanced SDK-only extension
         pending product catalog alignment.
+
+        With ``eject_mode=EjectMode.TIP_POOL`` give the pool in *tip_pool*.
+        To eject to chosen wells, pass the list as *mph_selection*;
+        *mph_pattern* takes an :class:`MPH96Pattern` value, not a list.
         """
-        return self.call("tip_eject_mph96", labware_id=labware_id, mph_pattern=mph_pattern, mph_selection=mph_selection, eject_mode=eject_mode)
+        return self.call("tip_eject_mph96", labware_id=labware_id, mph_pattern=mph_pattern, mph_selection=mph_selection, eject_mode=eject_mode, tip_pool=tip_pool)
 
     def tip_pick_up_mph96(self, *, labware_id: str | None = None, tip_pool: str | None = None, pre_air_aspirate: Literal[0, 1, 2, 3] = 0, pre_air_volume: float | None = None) -> Any:
-        """Pick up a full set of tips with the MPH96 head."""
+        """Pick up a full set of tips with the MPH96 head.
+
+        Give *labware_id* to pick up from that rack, or *tip_pool* to take the
+        pool's next rack.
+        """
         return self.call("tip_pick_up_mph96", labware_id=labware_id, tip_pool=tip_pool, pre_air_aspirate=pre_air_aspirate, pre_air_volume=pre_air_volume)
 
-    def tip_pick_up_mph96_partial(self, *, mode: Literal['cols', 'rows'], count: int, labware_id: str | None = None, tip_pool: str | None = None, mph_pickup_side: Literal[0, 1, 2, 3] = 0, pre_air_aspirate: Literal[0, 1, 2, 3] = 0, pre_air_volume: float | None = None) -> Any:
-        """Pick up a partial subset of tips with the MPH96 head."""
+    def tip_pick_up_mph96_partial(self, *, mode: Literal['cols', 'rows'], count: int, labware_id: str | None = None, tip_pool: str | None = None, mph_pickup_side: Literal[0, 1, 2, 3] | None = None, pre_air_aspirate: Literal[0, 1, 2, 3] = 0, pre_air_volume: float | None = None) -> Any:
+        """Pick up a partial subset of tips with the MPH96 head.
+
+        *mph_pickup_side* decides what is picked up: ``LEFT`` or ``RIGHT`` for
+        columns, ``REAR`` or ``FRONT`` for rows. It defaults to ``LEFT`` for
+        columns and must be given for rows.
+
+        *tip_pool* is required: a partial pickup offsets from the pool's tips,
+        which a rack name alone cannot describe, so *labware_id* is refused.
+        """
         return self.call("tip_pick_up_mph96_partial", mode=mode, count=count, labware_id=labware_id, tip_pool=tip_pool, mph_pickup_side=mph_pickup_side, pre_air_aspirate=pre_air_aspirate, pre_air_volume=pre_air_volume)
 
     # ---- Maintenance ----
@@ -2841,6 +3144,134 @@ class _GeneratedCommands:
         """Park the selected pipetting arm at the right side of the deck."""
         return self.call("pip_arm_park_right", arm_id=arm_id)
 
+    # ---- PipettingTools ----
+
+    def aspirate_stay_low(self, *, positions: Any, volumes: float | list[float], heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """Aspirate with the 1 mL channels at fixed heights, with control of where Z ends.
+
+        WARNING: moves the instrument with firmware commands. VENUS does not check the
+        movement for collisions and does not record the tip contents, so dispense with
+        ``dispense_stay_low``. On a two-arm system the other arm is parked first.
+        Do not use while CO-RE grips are picked up.
+
+        Args:
+            positions: Wells to aspirate from. Split into as many steps as channel
+                access requires.
+            volumes: uL. Every position gets the same volume; call once for each volume.
+            heights: mm above the well bottom, one value or one per position.
+            liquid_class: Supplies flow rate, air volumes, swap speed, settling time and
+                the correction curve. LLD and TADM are not used.
+            end_position: ``"traverse"``, ``"above_labware"``, ``"container_top"`` or
+                ``"pipetting_height"`` (stay in the well).
+            pull_out_distance: mm the tip rises out of the liquid for the transport air.
+            liquid_following: Lower the tip with the liquid surface, from the labware
+                geometry. Only meaningful if *heights* is the real liquid height.
+            channels: Channel for each position, to keep the pairing of
+                ``plan_channel_access``. The positions must then fit in one step.
+            group_by_labware: Finish one labware before the next.
+            sort_by_xy: Order by X then Y; ``False`` keeps the order given.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("aspirate_stay_low") for its full schema.
+        """
+        return self.call("aspirate_stay_low", positions=positions, volumes=volumes, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def aspirate_stay_low_5ml(self, *, positions: Any, volumes: float | list[float], heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """``aspirate_stay_low`` with the 5 mL channels. STAR only.
+
+        WARNING: moves the instrument with firmware commands, without VENUS collision
+        checks. On a two-arm system the other arm is parked first.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("aspirate_stay_low_5ml") for its full schema.
+        """
+        return self.call("aspirate_stay_low_5ml", positions=positions, volumes=volumes, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def aspirate_stay_low_mph96(self, *, labware_id: str, volume: float, height: float, liquid_class: str, mph_pattern: list[str] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False) -> Any:
+        """Aspirate with the 96 head at a fixed height. STAR only.
+
+        WARNING: moves the instrument with firmware commands, without VENUS collision
+        checks. On a two-arm system the other arm is parked first. Dispense with
+        ``dispense_stay_low_mph96``.
+
+        Args:
+            labware_id: Plate or 96 head trough. The head is centred over a one-container trough.
+            volume: uL per channel.
+            height: mm above the well bottom.
+            liquid_class: A 96 head liquid class.
+            mph_pattern: The 96 wells the head goes into, as for ``aspirate_mph96``. Leave
+                out for a 96-well plate. On a 384-well plate pass one quadrant, for example
+                every second well of every second row starting at ``A2``.
+
+        See ``aspirate_stay_low`` for the other arguments.
+        """
+        return self.call("aspirate_stay_low_mph96", labware_id=labware_id, volume=volume, height=height, liquid_class=liquid_class, mph_pattern=mph_pattern, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following)
+
+    def dispense_stay_low(self, *, positions: Any, volumes: float | list[float], heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """Dispense with the 1 mL channels at fixed heights, with control of where Z ends.
+
+        WARNING: moves the instrument with firmware commands. VENUS does not check the
+        movement for collisions. On a two-arm system the other arm is parked first.
+        Do not use while CO-RE grips are picked up.
+
+        The dispense mode (jet/surface, partial/blow out) comes from the liquid class.
+        See ``aspirate_stay_low`` for the arguments.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("dispense_stay_low") for its full schema.
+        """
+        return self.call("dispense_stay_low", positions=positions, volumes=volumes, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def dispense_stay_low_5ml(self, *, positions: Any, volumes: float | list[float], heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """``dispense_stay_low`` with the 5 mL channels. STAR only.
+
+        WARNING: moves the instrument with firmware commands, without VENUS collision
+        checks. On a two-arm system the other arm is parked first.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("dispense_stay_low_5ml") for its full schema.
+        """
+        return self.call("dispense_stay_low_5ml", positions=positions, volumes=volumes, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def dispense_stay_low_mph96(self, *, labware_id: str, volume: float, height: float, liquid_class: str, mph_pattern: list[str] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', pull_out_distance: float = 5.0, liquid_following: bool = False) -> Any:
+        """Dispense with the 96 head at a fixed height. STAR only.
+
+        WARNING: moves the instrument with firmware commands, without VENUS collision
+        checks. On a two-arm system the other arm is parked first.
+        """
+        return self.call("dispense_stay_low_mph96", labware_id=labware_id, volume=volume, height=height, liquid_class=liquid_class, mph_pattern=mph_pattern, end_position=end_position, pull_out_distance=pull_out_distance, liquid_following=liquid_following)
+
+    def mix(self, *, positions: Any, volume: float, cycles: int, heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """Mix with the 1 mL channels at fixed heights, without transferring liquid.
+
+        WARNING: moves the instrument with firmware commands. VENUS does not check the
+        movement for collisions. On a two-arm system the other arm is parked first.
+        Do not use while CO-RE grips are picked up.
+
+        Args:
+            volume: Mix volume (uL).
+            cycles: Number of mix cycles (1..99).
+
+        See ``aspirate_stay_low`` for the other arguments.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("mix") for its full schema.
+        """
+        return self.call("mix", positions=positions, volume=volume, cycles=cycles, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def mix_5ml(self, *, positions: Any, volume: float, cycles: int, heights: float | list[float], liquid_class: str, channels: list[int] | None = None, end_position: Literal['traverse', 'above_labware', 'container_top', 'pipetting_height'] | str = 'traverse', liquid_following: bool = False, group_by_labware: bool = True, sort_by_xy: bool = True) -> Any:
+        """``mix`` with the 5 mL channels. STAR only.
+
+        WARNING: moves the instrument with firmware commands, without VENUS collision
+        checks. On a two-arm system the other arm is parked first.
+
+        positions: real type is 'str | list | dict | list | Position | list' -- not representable as a plain type hint here; see describe_sdk_command("mix_5ml") for its full schema.
+        """
+        return self.call("mix_5ml", positions=positions, volume=volume, cycles=cycles, heights=heights, liquid_class=liquid_class, channels=channels, end_position=end_position, liquid_following=liquid_following, group_by_labware=group_by_labware, sort_by_xy=sort_by_xy)
+
+    def tip_pickup_set_air_volume(self, *, volume: float) -> Any:
+        """Set the air the 1 mL channels take in when picking up tips (0 resets it).
+
+        WARNING: sent as a firmware command. The setting stays until it is reset, also
+        for VENUS steps, so call it again with 0 when done.
+        """
+        return self.call("tip_pickup_set_air_volume", volume=volume)
+
     # ---- PoolSamplesCommand ----
 
     def pool_samples(self, *, source_plate: Any, dest_plate: Any, pool_size: int, volume_per_source: float, liquid_class: str | list[str], tip_pool: str, channels: list[int] | None = None, source_order: Literal['col-asc', 'col-desc', 'row-asc', 'row-desc', 'custom'] = 'col-asc', dest_order: Literal['col-asc', 'col-desc', 'row-asc', 'row-desc', 'custom'] = 'col-asc', mix_after_pool: bool = True, reuse_tips_within_pool: bool = False, optimized_tip_pickup: bool = True, aspirate_settings: Any = None, dispense_settings: Any = None, error_profile: Any = None) -> Any:
@@ -3174,6 +3605,9 @@ class _GeneratedCommands:
     def instrument_init(self, *, force_init: bool = False) -> Any:
         """Initialize the instrument, optionally forcing re-initialization.
 
+        If an autoload is configured, it then moves to its park track (the
+        highest load track), so keep that area clear.
+
         Args:
             force_init: If True, force re-initialization even if already initialized.
 
@@ -3256,12 +3690,27 @@ class _GeneratedCommands:
         """Return every taught position for a labware item, keyed by ``"<carrier>/<site>"`` (``{}`` if none)."""
         return self.call("get_taught_positions", labware=labware)
 
+    def register_taught_labware_offset(self, *, labware: str, carrier: str, site: str | int, dx: float, dy: float, dz: float, note: str | None = None) -> Any:
+        """Record a teach made at **any** well: apply its offset (taught minus expected) to A1.
+
+        Use this to register the result of :meth:`teach_well` (pass its ``offset`` as ``dx`` / ``dy`` /
+        ``dz``), or of any other teach of one labware. The labware's first position (A1) is looked up and
+        the offset added to it, which is the position VENUS needs. Needs a connected instrument and the
+        labware on the deck.
+        """
+        return self.call("register_taught_labware_offset", labware=labware, carrier=carrier, site=site, dx=dx, dy=dy, dz=dz, note=note)
+
     def register_taught_offset(self, *, carrier: str, site: str | int, dx: float, dy: float, dz: float, d_angle: float = 0.0, note: str | None = None) -> Any:
         """Record an X/Y/Z (+ angle) offset for a carrier/site, replacing any prior one."""
         return self.call("register_taught_offset", carrier=carrier, site=site, dx=dx, dy=dy, dz=dz, d_angle=d_angle, note=note)
 
     def register_taught_position(self, *, labware: str, carrier: str, site: str | int, x: float, y: float, z: float, angle: float = 0.0, note: str | None = None) -> Any:
-        """Record absolute coordinates for a labware item at a carrier/site, replacing any prior one."""
+        """Record absolute coordinates of a labware item's first position (A1) at a carrier/site.
+
+        ``x`` / ``y`` / ``z`` are A1's deck coordinates, not the labware's center or the well that was
+        taught. To register a teach, use :meth:`register_taught_labware_offset`, which applies the taught
+        offset to A1.
+        """
         return self.call("register_taught_position", labware=labware, carrier=carrier, site=site, x=x, y=y, z=z, angle=angle, note=note)
 
     def remove_taught_offset(self, *, carrier: str, site: str | int) -> Any:
@@ -3312,7 +3761,8 @@ class _GeneratedCommands:
             move_to_well: Move over the expected well first.
             traverse_z: Height for the moves to and away from the well (105-245 mm).
             register: Save the taught labware position to TaughtLocations.json
-                (:meth:`register_taught_position`); needs ``carrier`` and ``site``.
+                (:meth:`register_taught_labware_offset`); needs ``carrier`` and ``site``. To register
+                afterwards instead, pass the result's ``offset`` to that method.
             carrier, site: Where the plate sits, for ``register``.
 
         Raises:
@@ -3488,6 +3938,15 @@ class _GeneratedCommands:
     def tip_pool_reset_tip_counter(self, *, tip_pool: str) -> Any:
         """Reset the tip counter for the specified tip pool."""
         return self.call("tip_pool_reset_tip_counter", tip_pool=tip_pool)
+
+    def tip_pool_reset_tip_counters(self, *, tip_pools: list[str]) -> Any:
+        """Reset the tip counters of several tip pools with one command.
+
+        ``return_parameters.tip_counters_reset`` lists the pools that were
+        reset. A pool with no tip positions is left out, so compare it with
+        what you passed if that matters.
+        """
+        return self.call("tip_pool_reset_tip_counters", tip_pools=tip_pools)
 
     def tip_pool_set_tip_counter(self, *, tip_pool: str, available_tips: Any) -> Any:
         """Set the tip counter state for the specified tip pool.

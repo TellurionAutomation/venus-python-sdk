@@ -109,7 +109,7 @@ class TestMPH96Commands:
             category="Instrument",
             action_name="mph96.tipPickup",
             parameters={
-                "labwareId": "TipRack1",
+                "labwareName": "TipRack1",
                 "preAirAspirate": MPH96PreAirAspirate.DISABLED.value,
             },
         )
@@ -575,3 +575,30 @@ class TestMPH96Commands:
                 "capacitiveLLD": CapacitiveLLD.HIGH.value,
             },
         )
+
+
+class TestMPH96PartialPickupSide:
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"mode": MphPickupMode.ROWS}, "needs mph_pickup_side"),
+            ({"mode": MphPickupMode.ROWS, "mph_pickup_side": MphPickupSide.LEFT}, "REAR or FRONT"),
+            ({"mode": MphPickupMode.COLUMNS, "mph_pickup_side": MphPickupSide.FRONT}, "LEFT or RIGHT"),
+            ({"mode": MphPickupMode.COLUMNS, "labware_id": "TipRack1"}, "labware_id"),
+        ],
+    )
+    def test_unsupported_choices_are_refused(self, config, mock_async_star_class, kwargs, message):
+        star = mock_async_star_class.return_value
+
+        with StarClient(config) as client, pytest.raises(ValueError, match=message):
+            client.tip_pick_up_mph96_partial(count=2, tip_pool="pool", **kwargs)
+
+        star.venus.send_command.assert_not_awaited()
+
+    def test_eject_to_a_tip_pool_sends_the_pool(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+
+        with StarClient(config) as client:
+            client.tip_eject_mph96(eject_mode=EjectMode.TIP_POOL, tip_pool="pool")
+
+        assert star.venus.send_command.await_args.kwargs["parameters"] == {"ejectMode": "tipPool", "tipPool": "pool"}

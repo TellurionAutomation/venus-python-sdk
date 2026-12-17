@@ -321,6 +321,9 @@ class MethodConfig:
     # own state (no command in flight) instead of peeking that channel. Saves VENUS
     # its idle posts and queue trims on every command.
     disable_idle_communication: bool = True
+    # When True and VENUS is on this PC, windows a run opens (HSL dialogs, status
+    # windows) are brought in front of the VENUS window.
+    raise_venus_windows: bool = True
 
 
 @dataclass
@@ -655,6 +658,12 @@ def _load_method_config(method_section: dict[str, Any]) -> MethodConfig:
             method_section,
             "disable_idle_communication",
             env_name="HAMILTON_VENUS_METHOD_DISABLE_IDLE_COMMUNICATION",
+            default=True,
+        ),
+        raise_venus_windows=_resolve_bool_setting(
+            method_section,
+            "raise_venus_windows",
+            env_name="HAMILTON_VENUS_METHOD_RAISE_VENUS_WINDOWS",
             default=True,
         ),
     )

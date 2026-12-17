@@ -60,6 +60,37 @@ added = star.labware_get_params_from_id("TipCarrier1")                          
 
 Most plate and tip carriers are 6 or 7 tracks wide, reagent and sample/tube carriers 1 or 2, and `TIP_CAR_288` 4. A carrier at `left_track=t` that is `w` tracks wide takes tracks `t` to `t + w - 1`. The next carrier goes at `t + w` or later, and the last one must still fit the deck (`instrument_get_configuration()` reports `tracks`).
 
+## Labware Properties
+
+A property is a named value stored with a labware item of the deck layout. Carriers are where they are usually
+found: the labware definition can already define some, and a script can add its own.
+
+```python
+star.add_labware_property("PlateCarrier1", "Owner", "Assay team")
+star.add_labware_properties("PlateCarrier1", {"MaxPlates": 5, "Position": {"bench": 3}})
+
+result = star.get_labware_properties("PlateCarrier1").return_parameters
+result.property_count          # how many
+result.properties              # {name: value as stored}
+result.decoded("MaxPlates")    # 5
+```
+
+- Any JSON value can be set. VENUS stores strings: a `str` is stored as given, everything else as its JSON text.
+  Read values with `decoded()`: it gives the Python value whether VENUS returned it typed or as text.
+- **The text of a number-like string is not kept:** VENUS returns it as a number (`"007"` reads as `7`,
+  `"1.50"` as `1.5`, `"1e5"` as `100000.0`). Prefix such IDs with a letter.
+- Non-ASCII text such as `"Häh µ €"` reads back as written. VENUS stores Windows-1252 only, so other
+  characters (Greek, CJK, emoji) are replaced when the property is set (`"Ω"` becomes `"O"`, `"中"` `"?"`).
+- `get_labware_properties` returns the definition's properties together with those set on the deck; a set value
+  wins over a definition value of the same name.
+- **Names are case sensitive:** `Owner` and `owner` are two properties. The names VENUS acts on, their units
+  (most lengths are 1/10 mm) and defaults: [labware_properties.md](../labware_properties.md).
+- Setting a property that exists replaces it. There is no command to remove one.
+- The properties are saved with the deck layout. Works on carriers and racks.
+- An empty property name or an empty string value is refused.
+
+Full script: `example_scripts/star/labware_properties.py` (and `vantage/`).
+
 ## Deck Positions from an Imported Layout
 
 `deck_import()` places a `.lay` file's carriers on the deck but not the plates, tip racks or other labware the layout puts on their sites. It keeps the sites those labware sit on as deck positions, so code can refer to a site by one name instead of by carrier and site number. `get_deck_position()` gives the `carrier` and `site` a name refers to:

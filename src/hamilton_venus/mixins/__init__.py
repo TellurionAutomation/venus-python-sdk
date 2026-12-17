@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from hamilton_venus.mixins.autoload_commands import AutoloadCommandsMixin
 from hamilton_venus.mixins.channel_commands import ChannelCommandsMixin, Channels5mLCommandsMixin
+from hamilton_venus.mixins.channel_tools_commands import ChannelToolsCommandsMixin
 from hamilton_venus.mixins.compound_commands import CompoundCommandsMixin
 from hamilton_venus.mixins.configuration_commands import ConfigurationCommandsMixin
 from hamilton_venus.mixins.deck_commands import DeckCommandsMixin
@@ -24,6 +25,7 @@ from hamilton_venus.mixins.maintenance_commands import MaintenanceCommandsMixin
 from hamilton_venus.mixins.mph96_commands import MPH96CommandsMixin
 from hamilton_venus.mixins.mph384_commands import MPH384CommandsMixin
 from hamilton_venus.mixins.pipetting_arm_commands import PipettingArmCommandsMixin
+from hamilton_venus.mixins.pipetting_tools_commands import PipettingToolsCommandsMixin
 from hamilton_venus.mixins.sample_tracking_commands import SampleTrackingCommandsMixin
 from hamilton_venus.mixins.split_well_commands import SplitWellCommandsMixin
 from hamilton_venus.mixins.status_commands import StatusCommandsMixin
@@ -36,6 +38,7 @@ from hamilton_venus.mixins.transport_commands import TransportCommandsMixin
 __all__ = [
     "AutoloadCommandsMixin",
     "ChannelCommandsMixin",
+    "ChannelToolsCommandsMixin",
     "Channels5mLCommandsMixin",
     "ChannelsMagPipCommandsMixin",
     "CompoundCommandsMixin",
@@ -55,6 +58,7 @@ __all__ = [
     "MPH384CommandsMixin",
     "MaintenanceCommandsMixin",
     "PipettingArmCommandsMixin",
+    "PipettingToolsCommandsMixin",
     "SampleTrackingCommandsMixin",
     "SplitWellCommandsMixin",
     "StatusCommandsMixin",

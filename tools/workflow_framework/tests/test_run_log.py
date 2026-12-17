@@ -84,6 +84,65 @@ def test_trace_marks_errors(tip_error_log):
     assert any(t.startswith("Session ended: error") for t in errors)
 
 
+def test_trace_marks_sections_for_nesting(split_well_log):
+    log = copy.deepcopy(split_well_log)
+    stamp = log["log"][0]["timestamp"]
+
+    def section(kind, section_id, depth, **extra):
+        payload = {"section_id": section_id, "parent_id": depth or None, "depth": depth, "name": f"S{section_id}"}
+        return {"timestamp": stamp, "source": "SDK", "type": kind, "payload": payload | extra}
+
+    log["log"] += [
+        section("section_start", 1, 0),
+        section("section_start", 2, 1),
+        section("section_end", 2, 1, status="failed", duration_seconds=0.5, error_type="VenusError",
+                error_message="boom"),
+        section("section_end", 1, 0, status="failed", duration_seconds=1.0, error_type="VenusError",
+                error_message="boom"),
+    ]
+    log["log"][-4]["payload"]["metadata"] = {"source": "Plate1@col:1"}
+    trace = build_trace(log)
+    texts = {(line["category"], line["text"]) for line in trace}
+    # The trace view indents and collapses from "section"; the text is not indented.
+    assert ("section", "▼ S1") in texts
+    assert ("section", "▼ S2") in texts
+    assert ("section", "▲ S2: failed, 0.5 s — VenusError: boom") in texts
+    assert ("error", "Section S2 failed — VenusError: boom") in texts
+    assert ("section", "▲ S1: failed, 1.0 s — VenusError: boom") in texts
+    assert not any(text.startswith("Section S1 failed") for _, text in texts)
+    marks = [line["section"] for line in trace if line["category"] == "section"]
+    assert marks[0] == {"id": "1", "name": "S1", "event": "start", "metadata": "source=Plate1@col:1"}
+    assert marks[2] == {"id": "2", "name": "S2", "event": "end", "status": "failed", "duration_seconds": 0.5,
+                        "error": "VenusError: boom"}
+
+
+def test_command_list_gives_each_command_its_sections(tip_error_log):
+    from hamilton_workflow_framework.run_log import build_command_list
+
+    log = copy.deepcopy(tip_error_log)
+    entries = log["log"]
+    requests = [i for i, e in enumerate(entries) if e.get("type") == "command_request"]
+    assert len(requests) >= 3
+    first, second, third = requests[:3]
+    stamp = entries[first]["timestamp"]
+
+    def section(kind, section_id, **extra):
+        payload = {"section_id": section_id, "parent_id": None, "depth": 0, "name": f"S{section_id}"}
+        return {"timestamp": stamp, "source": "SDK", "type": kind, "payload": payload | extra}
+
+    # S1 holds the first two commands, S2 (inside S1) only the second; the rest are outside.
+    entries.insert(third, section("section_end", 1, status="completed", duration_seconds=2.0))
+    entries.insert(third, section("section_end", 2, status="completed", duration_seconds=1.0))
+    entries.insert(second, section("section_start", 2, parent_id=1, depth=1))
+    entries.insert(first, section("section_start", 1))
+
+    rows = build_command_list(log)
+    paths = [[(s["name"], s["status"], s["duration_seconds"]) for s in row["sections"]] for row in rows]
+    assert paths[0] == [("S1", "completed", 2.0)]
+    assert paths[1] == [("S1", "completed", 2.0), ("S2", "completed", 1.0)]
+    assert all(path == [] for path in paths[2:])
+
+
 def test_old_log_timezone_comes_from_venus_trace(tip_error_log):
     # This log predates timestamp_local; VENUS's local clock in runtime_trace gives UTC-4.
     assert run_timezone(tip_error_log).utcoffset(None).total_seconds() == -4 * 3600

@@ -16,14 +16,23 @@ from hamilton_venus._internal._error_classifier import (
 from hamilton_venus.models.error_types import (
     AspirateError,
     AutoloadError,
+    COREGripTransportError,
     DispenseError,
     DispenseFlyError,
+    EasyDispenseError,
     GripperError,
+    Head96AspirateError,
+    Head96DispenseError,
+    Head96TipPickUpError,
     InitializeError,
     MagPipError,
     OperationCategory,
     RecoveryAction,
     TipPickupError,
+    XLAspirateError,
+    XLDispenseError,
+    XLDispenseFlyError,
+    ZSwapGetPlateError,
 )
 from hamilton_venus.models.instrument_errors import ErrorData, RecoveryActionDescriptor
 
@@ -197,11 +206,17 @@ class TestErrorClassifierClassify:
 
     def test_context_dependent_20_aspirate(self):
         result = self.classifier.classify(_error("20"), operation_context="aspirate/Aspirate")
-        assert result == (OperationCategory.ASPIRATE, AspirateError.INSUFFICIENT)
+        assert result == (OperationCategory.ASPIRATE, AspirateError.IMPROPER)
 
     def test_context_dependent_20_dispense(self):
         result = self.classifier.classify(_error("20"), operation_context="dispense/Dispense")
-        assert result == (OperationCategory.DISPENSE, DispenseError.INSUFFICIENT)
+        assert result == (OperationCategory.DISPENSE, DispenseError.CLOT)
+
+    def test_tadm_errors_on_dispense_on_the_fly(self):
+        upper = self.classifier.classify(_error("20"), operation_context="Pipetting/channels.1mL.dispenseOnTheFly")
+        lower = self.classifier.classify(_error("26"), operation_context="Pipetting/channels.1mL.dispenseOnTheFly")
+        assert upper == (OperationCategory.DISPENSE_FLY, DispenseFlyError.TADM_UPPER)
+        assert lower == (OperationCategory.DISPENSE_FLY, DispenseFlyError.TADM_LOWER)
 
     def test_context_dependent_20_no_context_fallback(self):
         result = self.classifier.classify(_error("20"), operation_context=None)
@@ -217,7 +232,7 @@ class TestErrorClassifierClassify:
 
     def test_context_dependent_26_dispense(self):
         result = self.classifier.classify(_error("26"), operation_context="dispense/Dispense")
-        assert result == (OperationCategory.DISPENSE, DispenseError.PRESSURE_LLD)
+        assert result == (OperationCategory.DISPENSE, DispenseError.IMPROPER)
 
     def test_context_dependent_26_no_context_fallback(self):
         result = self.classifier.classify(_error("26"), operation_context=None)
@@ -245,23 +260,23 @@ class TestErrorClassifierClassify:
 
     def test_context_dependent_20_head96_aspirate(self):
         result = self.classifier.classify(_error("20"), operation_context="head96_aspirate/Aspirate96")
-        assert result == (OperationCategory.ASPIRATE, AspirateError.INSUFFICIENT)
+        assert result == (OperationCategory.HEAD96_ASPIRATE, Head96AspirateError.IMPROPER)
 
     def test_context_dependent_20_xl_aspirate(self):
         result = self.classifier.classify(_error("20"), operation_context="xl_aspirate/XLAspirate")
-        assert result == (OperationCategory.ASPIRATE, AspirateError.INSUFFICIENT)
+        assert result == (OperationCategory.XL_ASPIRATE, XLAspirateError.IMPROPER)
 
     def test_context_dependent_26_head96_dispense(self):
         result = self.classifier.classify(_error("26"), operation_context="head96_dispense/Dispense96")
-        assert result == (OperationCategory.DISPENSE, DispenseError.PRESSURE_LLD)
+        assert result == (OperationCategory.HEAD96_DISPENSE, Head96DispenseError.IMPROPER)
 
     def test_context_dependent_21_core_grip(self):
         result = self.classifier.classify(_error("21"), operation_context="core_grip_transport/Transport")
-        assert result == (OperationCategory.GRIPPER, GripperError.LABWARE_NOT_FOUND)
+        assert result == (OperationCategory.CORE_GRIP_TRANSPORT, COREGripTransportError.LABWARE_NOT_FOUND)
 
     def test_context_dependent_21_zswap_get_plate(self):
         result = self.classifier.classify(_error("21"), operation_context="zswap_get_plate/Get")
-        assert result == (OperationCategory.GRIPPER, GripperError.LABWARE_NOT_FOUND)
+        assert result == (OperationCategory.ZSWAP_GET_PLATE, ZSwapGetPlateError.LABWARE_NOT_FOUND)
 
     def test_stats_initial(self):
         assert self.classifier.stats == {"classification_miss_count": 0}
@@ -275,35 +290,35 @@ class TestContextSensitiveErrorClassification:
         result = self.classifier.classify(_error("02/54"), operation_context="dispense/Dispense")
         assert result == (OperationCategory.DISPENSE, DispenseError.NOT_ASPIRATED)
 
-    def test_02_54_head96_dispense_returns_not_aspirated(self):
+    def test_02_54_head96_dispense_has_no_not_aspirated_type(self):
         result = self.classifier.classify(_error("02/54"), operation_context="head96_dispense/Dispense96")
-        assert result == (OperationCategory.DISPENSE, DispenseError.NOT_ASPIRATED)
+        assert result == (OperationCategory.HEAD96_DISPENSE, Head96DispenseError.OTHER)
 
     def test_02_54_xl_dispense_returns_not_aspirated(self):
         result = self.classifier.classify(_error("02/54"), operation_context="xl_dispense/XLDispense")
-        assert result == (OperationCategory.DISPENSE, DispenseError.NOT_ASPIRATED)
+        assert result == (OperationCategory.XL_DISPENSE, XLDispenseError.NOT_ASPIRATED)
 
     def test_02_54_easy_dispense_returns_not_aspirated(self):
         result = self.classifier.classify(_error("02/54"), operation_context="easy_dispense/EasyDispense")
-        assert result == (OperationCategory.DISPENSE, DispenseError.NOT_ASPIRATED)
+        assert result == (OperationCategory.EASY_DISPENSE, EasyDispenseError.NOT_ASPIRATED)
 
-    def test_02_54_unexpected_context_falls_to_hardware(self):
+    def test_02_54_unexpected_context_is_hardware(self):
         result = self.classifier.classify(_error("02/54"), operation_context="tip_pickup/TipPickup")
-        assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
+        assert result == (OperationCategory.TIP_PICKUP, TipPickupError.HARDWARE)
 
-    def test_02_54_dispense_fly_falls_to_hardware(self):
+    def test_02_54_dispense_fly_is_hardware(self):
         result = self.classifier.classify(_error("02/54"), operation_context="dispense_fly/DispenseFly")
-        assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
+        assert result == (OperationCategory.DISPENSE_FLY, DispenseFlyError.HARDWARE)
 
-    def test_02_54_aspirate_falls_to_hardware(self):
+    def test_02_54_aspirate_is_hardware(self):
         result = self.classifier.classify(_error("02/54"), operation_context="aspirate/Aspirate")
-        assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
+        assert result == (OperationCategory.ASPIRATE, AspirateError.HARDWARE)
 
-    def test_02_54_no_context_falls_to_hardware(self):
+    def test_02_54_no_context_is_hardware(self):
         result = self.classifier.classify(_error("02/54"), operation_context=None)
         assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
 
-    def test_02_54_empty_string_context_falls_to_hardware(self):
+    def test_02_54_empty_string_context_is_hardware(self):
         result = self.classifier.classify(_error("02/54"), operation_context="")
         assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
 
@@ -321,11 +336,11 @@ class TestContextSensitiveErrorClassification:
 
     def test_17_83_dispense_fly_returns_tadm_upper(self):
         result = self.classifier.classify(_error("17/83"), operation_context="dispense_fly/DispenseFly")
-        assert result == (OperationCategory.DISPENSE, DispenseFlyError.TADM_UPPER)
+        assert result == (OperationCategory.DISPENSE_FLY, DispenseFlyError.TADM_UPPER)
 
     def test_17_83_xl_dispense_fly_returns_tadm_upper(self):
         result = self.classifier.classify(_error("17/83"), operation_context="xl_dispense_fly/XLDispenseFly")
-        assert result == (OperationCategory.DISPENSE, DispenseFlyError.TADM_UPPER)
+        assert result == (OperationCategory.XL_DISPENSE_FLY, XLDispenseFlyError.TADM_UPPER)
 
     def test_17_83_aspirate_falls_to_improper(self):
         result = self.classifier.classify(_error("17/83"), operation_context="aspirate/Aspirate")
@@ -341,11 +356,11 @@ class TestContextSensitiveErrorClassification:
 
     def test_04_82_dispense_fly_returns_tadm_lower(self):
         result = self.classifier.classify(_error("04/82"), operation_context="dispense_fly/DispenseFly")
-        assert result == (OperationCategory.DISPENSE, DispenseFlyError.TADM_LOWER)
+        assert result == (OperationCategory.DISPENSE_FLY, DispenseFlyError.TADM_LOWER)
 
     def test_04_82_xl_dispense_fly_returns_tadm_lower(self):
         result = self.classifier.classify(_error("04/82"), operation_context="xl_dispense_fly/XLDispenseFly")
-        assert result == (OperationCategory.DISPENSE, DispenseFlyError.TADM_LOWER)
+        assert result == (OperationCategory.XL_DISPENSE_FLY, XLDispenseFlyError.TADM_LOWER)
 
     def test_04_82_aspirate_returns_improper(self):
         result = self.classifier.classify(_error("04/82"), operation_context="aspirate/Aspirate")
@@ -373,7 +388,7 @@ class TestContextSensitiveErrorClassification:
 
     def test_non_magpip_02_4digit_falls_to_flat_table(self):
         result = self.classifier.classify(_error("02/0151"), operation_context="aspirate/Aspirate")
-        assert result == (OperationCategory.INITIALIZE, InitializeError.HARDWARE)
+        assert result == (OperationCategory.ASPIRATE, AspirateError.HARDWARE)
 
     def test_magpip_02_0151_empty_string_context_falls_to_flat_table(self):
         result = self.classifier.classify(_error("02/0151"), operation_context="")
@@ -496,3 +511,27 @@ class TestExtendedErrorCodes:
         """Test that error code 104 (Not Aspirated Error from 02/54) is correctly classified."""
         result = self.classifier.classify(_error("104"))
         assert result == (OperationCategory.DISPENSE, DispenseError.NOT_ASPIRATED)
+
+
+class TestClassifyFromWireContext:
+    """The dispatcher passes "{wire category}/{action name}"."""
+
+    @pytest.mark.parametrize(
+        ("code", "action", "category", "error_type"),
+        [
+            ("H0:06/70", "mph96.aspirate", "head96_aspirate", Head96AspirateError.LIQUID_LEVEL),
+            ("H0:06/71", "mph96.aspirate", "head96_aspirate", Head96AspirateError.INSUFFICIENT),
+            ("06/71", "channels.1mL.aspirate", "aspirate", AspirateError.INSUFFICIENT),
+            ("06/71", "channels.5mL.dispense", "xl_dispense", XLDispenseError.INSUFFICIENT),
+            ("04", "channels.1mL.dispense", "dispense", DispenseError.CLOT),
+            ("17", "channels.1mL.dispense", "dispense", DispenseError.IMPROPER),
+            ("04", "mph96.dispense", "head96_dispense", Head96DispenseError.CLOT),
+            ("H0:04", "mph96.aspirate", "head96_aspirate", Head96AspirateError.CLOT),
+            ("08", "mph96.tipPickupPartial", "head96_tip_pickup", Head96TipPickUpError.NO_TIP),
+            ("99", "mph96.aspirate", "initialize", InitializeError.OTHER),
+            ("101", "autoload.loadCarrierById", "autoload", AutoloadError.BARCODE),
+        ],
+    )
+    def test_category_follows_the_command(self, code, action, category, error_type):
+        result = ErrorClassifier().classify_code(code, f"Instrument/{action}")
+        assert result == (OperationCategory(category), error_type)

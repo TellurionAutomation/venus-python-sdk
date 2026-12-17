@@ -152,6 +152,7 @@ Structured JSON run log for post-run analytics and AI/LIMS integration.
 
 **Covers:**
 - Enabling the run log with a single constructor flag
+- Named, nestable `section()` blocks to structure the log
 - Full `RunLogConfig` options (output directory, redaction, filtering)
 - Output file naming and location
 - Reading log entries programmatically

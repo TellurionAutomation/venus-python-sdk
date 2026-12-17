@@ -146,13 +146,18 @@ The MPH96 head picks up a full set of tips from fixed tip racks (`add_tip_rack`)
 ```python
 from hamilton_venus.models.enums import MphPickupMode
 
+pattern = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
 star.tip_pick_up_mph96_partial(mode=MphPickupMode.COLUMNS, count=1, tip_pool="Tips96")
 star.aspirate_mph96("Plate1", mph_pattern=pattern, volume=50.0, liquid_class=lc)
 star.dispense_mph96("Plate2", mph_pattern=pattern, volume=50.0)
-star.tip_eject_mph96(mph_pattern=pattern)
+star.tip_eject_mph96()
 ```
 
-Use the same pattern (`mph_pattern`) for the aspirate, dispense and eject that belongs to a partial pickup. A mismatch accesses the wrong wells. Check the values `MphPickupMode` offers with `describe_sdk_command("tip_pick_up_mph96_partial")`.
+Use the same pattern (`mph_pattern`) for the aspirate and dispense that belong to a partial pickup. A mismatch accesses the wrong wells.
+
+- **List order is not channel order.** The head re-sorts the wells to suit the tips it holds (the last pickup mode and the labware's rotation) before aspirating or dispensing, so you cannot map sources to targets by reordering the list.
+- **384-well plates need an explicit quadrant.** With no list, every well of the labware is selected, which on a 384-well plate is more than the 96 head can address and fails the step. Pass the 96 wells of one quadrant, for each of the four quadrants.
+- **Eject takes no list in `mph_pattern`.** `tip_eject_mph96`'s `mph_pattern` is an `MPH96Pattern` value. To eject to chosen wells, pass the list as `mph_selection` with `eject_mode=EjectMode.POSITIONS`. Check the values `MphPickupMode` offers with `describe_sdk_command("tip_pick_up_mph96_partial")`.
 
 ---
 
@@ -217,7 +222,7 @@ On-deck moves use the CO-RE grips when the instrument has them; the iSWAP (IPG o
 | Volume is not in the range of the correction curve (0x6f-0x2-0x55) | Volume outside what the class covers | Use a class / tip for that volume (Rule 4) |
 | Rack transport is not possible | Tip counter not initialized | Rule 10 |
 | Labware not found | Id not in the layout | Rule 9 |
-| `AspirateError`, `DispenseError`, `TipPickupError`, `GripperError` | SDK exceptions carrying the VENUS error | Read the error text; abort and report to the operator on a real run |
+| `AspirateError`, `DispenseError`, `TipPickupError`, `GripperError` | Enums naming the kind of instrument error, used by error profiles and callbacks. A failed command raises a `VenusError` subclass such as `VenusCommandFailedError` | Read the error text; abort and report to the operator on a real run |
 | `VenusCommandAbortedError` | Operator aborted in the VENUS dialog; the SDK has already stopped the client | Don't send more commands |
 
 ---

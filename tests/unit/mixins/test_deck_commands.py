@@ -9,6 +9,7 @@ import pytest
 from hamilton_venus.config import SdkConfig
 from hamilton_venus.exceptions import DeckPositionError, MethodError
 from hamilton_venus.models import CommandResponse
+from hamilton_venus.models.command_types import SavedDecksResponse
 from hamilton_venus.star_client import StarClient
 from tests.unit.test_layout_positions import binary_layout, labware
 
@@ -37,6 +38,12 @@ def mock_async_star_class():
         star.venus = venus_mock
         cls.return_value = star
         yield cls
+
+
+def _save_decks(client, *names):
+    """Make *names* the layouts deck_load finds saved."""
+    response = SavedDecksResponse(return_status="Success", return_parameters={"savedDecks": list(names)})
+    client.deck_get_saved = lambda: response
 
 
 class TestDeckCommands:
@@ -79,6 +86,7 @@ class TestDeckCommands:
         star = mock_async_star_class.return_value
 
         with StarClient(config) as client:
+            _save_decks(client, "My_Deck")
             result = client.deck_load(deck_name="my_deck")
 
         assert result.success is True
@@ -87,6 +95,16 @@ class TestDeckCommands:
             action_name="deck.loadDeck",
             parameters={"deck": "my_deck", "previous": False},
         )
+
+    def test_deck_load_of_an_unknown_layout_is_refused(self, config, mock_async_star_class):
+        star = mock_async_star_class.return_value
+
+        with StarClient(config) as client:
+            _save_decks(client, "deck1")
+            with pytest.raises(ValueError, match=r"No saved deck called 'nope'\. Saved decks: deck1"):
+                client.deck_load("nope")
+
+        star.venus.send_command.assert_not_awaited()
 
     def test_deck_load_previous_true(self, config, mock_async_star_class):
         star = mock_async_star_class.return_value
@@ -432,6 +450,7 @@ class TestDeckPositions:
 
         with StarClient(config) as client:
             client.deck_import(path="deck.lay")
+            _save_decks(client, "saved")
             client.deck_load(deck_name="saved")
             with pytest.raises(DeckPositionError, match="no layout naming positions"):
                 client.get_deck_position("FRAG_96_1")
@@ -498,6 +517,7 @@ class TestPositionsAfterDeckLoad:
         )
 
         with StarClient(config) as client:
+            _save_decks(client, "my_deck")
             client.deck_load("my_deck")
             position = client.get_deck_position("p1")
 

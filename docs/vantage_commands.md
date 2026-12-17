@@ -46,7 +46,7 @@ Core instrument lifecycle and status queries.
 | `instrument_is_idle()` | Check if the instrument is idle. Returns `bool`. |
 | `instrument_get_tadm_mode(channel_type=TadmChannelType.CHANNEL_1ML)` | Return the TADM mode (off / recording / monitoring) and upload setting for a channel type (`TadmChannelType`: `CHANNEL_1ML` 0, `CHANNEL_5ML` 1, `MPH96` 2). Needs no connected instrument. Returns `StatusTadmModeResponse`. |
 | `instrument_set_tadm_mode(enabled, channel_type=TadmChannelType.CHANNEL_1ML, mode=None, upload=None)` | Set the TADM mode for a channel type: `enabled` (required), `mode` (`TadmRecordMode`: `RECORDING` 0, `MONITORING` 1) and `upload` (`TadmUploadMode`: `NONE` 0, `ERROR_CURVES_ONLY` 1, `ALL_CURVES` 2); `mode` and `upload` keep the current setting when omitted. **Call before connecting** (start with `auto_connect=False`); raises `VenusError` if already connected. Returns `StatusTadmModeResponse`. |
-| `instrument_init(force_init=False)` | Manually initialize the instrument, or re-initialize it with `force_init=True`. Returns `StatusInitResponse`. |
+| `instrument_init(force_init=False)` | Manually initialize the instrument, or re-initialize it with `force_init=True`. A configured autoload then moves to its park track. Returns `StatusInitResponse`. |
 | `instrument_connect(initialize=True)` | Connect the instrument runtime, optionally initializing it. Returns `StatusConnectResponse`. |
 | `instrument_get_configuration()` | Return the hardware configuration reported by the instrument. Returns `ConfigurationResponse`. |
 | `instrument_disable_cleanup()` | Disable end-of-run cleanup behavior. |
@@ -127,6 +127,45 @@ Tip handling, aspiration, dispensing, and liquid detection using the independent
 
 > **Split wells:** after [`split_wells()`](examples/deck_and_layout.md#split-wells) (`SplitChannelType.ONE_ML`), `aspirate`, `dispense` and `detect_liquid_level` send two or more channels that target the same split well to its slots: channel `c` goes to slot `c - first channel + 1`. A single channel still goes to the well centre. More channels than slots raise `SplitWellCapacityError` before anything is sent.
 
+### Stay Low
+
+See [Stay-Low Pipetting](examples/stay_low_pipetting.md).
+
+| Method | Description |
+|--------|-------------|
+| `aspirate_stay_low(positions, volumes, heights, liquid_class, *, channels=None, end_position=FixedHeightEndPosition.TRAVERSE, pull_out_distance=5.0, liquid_following=False, group_by_labware=True, sort_by_xy=True)` | Aspirate with the 1 mL channels at a height above the well bottom and choose where Z ends. ⚠️ Moves with firmware commands: no VENUS collision checks. |
+| `dispense_stay_low(positions, volumes, heights, liquid_class, *, channels=None, end_position=FixedHeightEndPosition.TRAVERSE, pull_out_distance=5.0, liquid_following=False, group_by_labware=True, sort_by_xy=True)` | Dispense with the 1 mL channels at a height above the well bottom and choose where Z ends. ⚠️ Moves with firmware commands: no VENUS collision checks. |
+| `mix(positions, volume, cycles, heights, liquid_class, *, channels=None, end_position=FixedHeightEndPosition.TRAVERSE, liquid_following=False, group_by_labware=True, sort_by_xy=True)` | Mix with the 1 mL channels without transferring liquid. ⚠️ Moves with firmware commands: no VENUS collision checks. |
+| `tip_pickup_set_air_volume(volume)` | Air taken in at tip pickup by the 1 mL channels; stays set until you set 0. Sent as a firmware command. |
+
+### Channel Access
+
+See [Channel Access](examples/channel_access.md).
+
+| Method | Description |
+|--------|-------------|
+| `plan_channel_access(positions, *, target_positions=None, group_by_labware=True, sort_by_xy=True)` | Which 1 mL channel reaches which position, and in how many steps. With `target_positions`, a channel must reach both. Nothing moves. |
+| `move_axis_to_positions(positions, *, z=None)` | Move the 1 mL channels over positions that fit in one step. |
+| `move_axis_to_back(channels)` | Raise the 1 mL channels and move the listed ones to their back limit. |
+
+### Travel Lanes
+
+See [Travel Lanes](examples/travel_lanes.md).
+
+| Method | Description |
+|--------|-------------|
+| `move_axis_to_travel_lanes(*, site=TravelLaneSite.MIDDLE_GAP)` | Raise the 1 mL channels and line them up in Y. |
+| `move_axis_in_travel_lanes(positions, *, x_offset=0.0, site=TravelLaneSite.MIDDLE_GAP)` | Travel in the lanes to a labware, then move the 1 mL channels over the positions. |
+
+### Piercing & Liquid Volume
+
+See [Piercing a Foil Seal](examples/pierce_seal.md).
+
+| Method | Description |
+|--------|-------------|
+| `move_axis_pierce_seal(positions, foil_height, piercing_depth, *, offset_above=2.0)` | Pierce a foil with the tips on the 1 mL channels. Change tips before pipetting. |
+| `detect_liquid_level_volume(positions, tip_pool, *, update_tracking=False)` | Pick up tips on the 1 mL channels, detect the liquid level, then eject to waste. |
+
 ---
 
 ## Channel Commands (5 mL Pipetting)
@@ -146,6 +185,34 @@ Tip handling, aspiration, dispensing, and liquid detection using the independent
 | `tip_check_5ml()` | Return current tip status for active 5 mL channels. Returns `ChannelTipCheckResponse`. |
 
 > **Split wells:** the same routing applies to `aspirate_5ml`, `dispense_5ml` and `detect_liquid_level_5ml` on wells split with `SplitChannelType.FIVE_ML` (18 mm slot pitch). A 1 mL split is never used by 5 mL channels, and a 5 mL split is never used by 1 mL channels.
+
+### Channel Access
+
+See [Channel Access](examples/channel_access.md).
+
+| Method | Description |
+|--------|-------------|
+| `plan_channel_access_5ml(positions, *, target_positions=None, group_by_labware=True, sort_by_xy=True)` | Which 5 mL channel reaches which position, and in how many steps. With `target_positions`, a channel must reach both. Nothing moves. |
+| `move_axis_to_positions_5ml(positions, *, z=None)` | Move the 5 mL channels over positions that fit in one step. |
+| `move_axis_to_back_5ml(channels)` | Raise the 5 mL channels and move the listed ones to their back limit. |
+
+### Travel Lanes
+
+See [Travel Lanes](examples/travel_lanes.md).
+
+| Method | Description |
+|--------|-------------|
+| `move_axis_to_travel_lanes_5ml(*, site=TravelLaneSite.MIDDLE_GAP)` | Raise the 5 mL channels and line them up in Y. |
+| `move_axis_in_travel_lanes_5ml(positions, *, x_offset=0.0, site=TravelLaneSite.MIDDLE_GAP)` | Travel in the lanes to a labware, then move the 5 mL channels over the positions. |
+
+### Piercing & Liquid Volume
+
+See [Piercing a Foil Seal](examples/pierce_seal.md).
+
+| Method | Description |
+|--------|-------------|
+| `move_axis_pierce_seal_5ml(positions, foil_height, piercing_depth, *, offset_above=2.0)` | Pierce a foil with the tips on the 5 mL channels. Change tips before pipetting. |
+| `detect_liquid_level_volume_5ml(positions, tip_pool, *, update_tracking=False)` | Pick up tips on the 5 mL channels, detect the liquid level, then eject to waste. |
 
 ---
 
@@ -175,7 +242,7 @@ Full-plate operations using the 96-channel multi-probe head. See [96-Channel Gui
 | Method | Description |
 |--------|-------------|
 | `tip_pick_up_mph96(labware_id=None, tip_pool=None, pre_air_aspirate=MPH96PreAirAspirate.DISABLED, pre_air_volume=None)` | Pick up a full set of 96 tips. |
-| `tip_pick_up_mph96_partial(mode, count, labware_id=None, tip_pool=None, mph_pickup_side=MphPickupSide.LEFT, ...)` | Pick up a partial subset of tips (by row/column count). |
+| `tip_pick_up_mph96_partial(mode, count, tip_pool=..., mph_pickup_side=None, ...)` | Pick up a partial subset of tips (by row/column count). `tip_pool` is required; `mph_pickup_side` defaults to `LEFT` for columns and must be given for rows. |
 | `tip_eject_mph96(labware_id=None, mph_pattern=None, mph_selection=None, eject_mode=EjectMode.WASTE)` | Eject MPH96 tips. |
 | `aspirate_mph96(labware_id, *, mph_pattern=None, volume, liquid_class, settings=None)` | Aspirate with the 96-channel head. See [96-Channel Guide](examples/mph96.md#mph96aspiratesettings-fields) for settings options. `response.definition` is the full definition of the liquid class used. |
 | `dispense_mph96(labware_id, *, mph_pattern=None, volume, settings=None)` | Dispense with the 96-channel head (uses the liquid class the head aspirated with). See [96-Channel Guide](examples/mph96.md#mph96dispensesettings-fields) for settings options. |
@@ -338,6 +405,9 @@ Build and modify the active deck layout at runtime. See [Deck and Layout Guide](
 | `get_labware_positions(labware_name)` | Return the well positions occupied on the specified labware instance, keyed by labware name. Returns `LabwarePositionsResponse` (dynamic per-labware data via `.return_parameters.model_extra`). |
 | `get_labware_location(labware_name)` | Return the carrier and site location of the specified labware. Returns `LabwareLocationResponse`. |
 | `get_top_labware(carrier_id, site)` | Return the top labware at the specified carrier site. Returns `TopLabwareResponse`. |
+| `get_labware_properties(labware_name)` | Return every property of a carrier or rack, from its definition and from the deck layout (the layout wins): `.return_parameters.properties` (name to value), `property_count`, and `decoded(name)` to turn JSON text back into a Python value. Returns `LabwarePropertiesResponse`. |
+| `add_labware_property(labware_name, property_name, property_value)` | Set or replace one property and save it with the deck layout. Any JSON value; VENUS stores a string (a `str` as it is, everything else as JSON text). An empty name or empty string is refused. |
+| `add_labware_properties(labware_name, properties)` | `add_labware_property` for each entry of a `dict`. Returns a list of responses. |
 | `get_labware_coordinates(labware_name, well=None)` | Return deck coordinates. With `well`: that well's `well`/`x`/`y`/`z`/`angle`. Without `well`: `origin` (the labware origin) plus `wells`, the coordinates of every position (rack-type labware only; a carrier returns `origin` alone) -- the top-level `x`/`y`/`z`/`angle` are `None`. Returns `LabwareCoordinatesResponse`. |
 | `is_track_occupied(track_id)` | Return whether the specified deck track is occupied. Returns `TrackOccupiedResponse`. |
 | `get_added_plates()` | Return the list of all plates currently in the deck layout. Returns `AddedPlatesResponse`. |
@@ -382,7 +452,7 @@ Persistence and management of deck layouts.
 | `deck_load(deck_name=None, *, previous=False)` | Load a previously saved deck layout by name. Set `previous=True` (and omit `deck_name`) to reload the last deck. |
 | `deck_save(deck_name, *, overwrite=False)` | Save the current deck layout with the specified name. |
 | `deck_delete_saved(deck_name)` | Delete a previously saved deck layout by name. |
-| `deck_import(path)` | Import a deck layout from a .lay file path. Returns `DeckImportResponse`. |
+| `deck_import(path)` | Import the carriers (not plates, tip racks or tip pools) from a .lay file path; add the labware yourself, using `get_deck_positions()` for what the layout had where. Returns `DeckImportResponse`. |
 | `get_deck_position(name)` | The carrier and site of the named deck position, for the carrier/site commands. A position is a named site, `<carrier>_<site>` by default (or its custom name, or a labware ID the layout put there, e.g. `FRAG_96_1`). Case-insensitive; no VENUS command is sent. Returns `DeckPosition`; raises `DeckPositionError` for an unknown name, or when no layout was loaded or imported. |
 | `get_deck_positions()` | Every deck position of the loaded or imported layout, by name; without one, of the deck's current layout, so a deck built in the script has positions. Returns `dict[str, DeckPosition]`. |
 | `refresh_deck_positions()` | Read the deck positions again from the current layout (after adding carriers or labware); custom names are kept. Returns `dict[str, DeckPosition]`. |
@@ -515,6 +585,8 @@ System-level operations including tip counter management and method termination.
 | `tip_pool_get_missing_racks(tip_pool)` | Return the names of the pool's racks marked missing (not present, e.g. transported away). Returns `TipPoolMissingRacksResponse`. |
 | `tip_pool_initialize_tip_counter(tip_pool)` | Initialize the tip counter for the specified tip pool. |
 | `tip_pool_reset_tip_counter(tip_pool)` | Reset the tip counter for the specified tip pool. |
+| `tip_pool_reset_tip_counters(tip_pools)` | Reset several tip pools with one command. `return_parameters.tip_counters_reset` lists the pools that were reset. |
+| `tip_pool_reset_tip_counters(tip_pools)` | Reset several tip pools, one command each. Returns a list of `CommandResponse`. |
 | `tip_pool_set_tip_counter(tip_pool, available_tips)` | Set the tip counter state for the specified tip pool. `available_tips` uses the grouped rack structure expected by the backend. |
 | `tip_pool_show_tip_counter(tip_pool)` | Show the tip counter dialog for the specified tip pool. Returns `ShowTipCounterResponse`; `return_parameters.cancel_selected` is `True` if Cancel was selected. |
 | `tip_pool_show_tip_counters(tip_pools=None)` | Show the tip counter dialog for the specified tip pools, or every tip pool if omitted. Returns `ShowTipCountersResponse`; `return_parameters.cancel_selected` is `True` if Cancel was selected. |
@@ -550,6 +622,16 @@ Query and manage labware definitions in the system.
 | `labware_update_definition(labware_name, labware_definition)` | Update an existing labware definition. |
 | `labware_delete_definition(labware_name)` | Delete the specified labware definition from the system. |
 | `labware_get_params_from_id(labware_name)` | Get the full labware definition for the specified labware instance by name/ID. Returns `LabwareDefinitionSingleResponse`. |
+
+### Heights & Volumes
+
+Read from the deck layout and labware definition; nothing moves.
+
+| Method | Description |
+|--------|-------------|
+| `labware_heights(labware_name)` | `bottom_z`, `seal_z`, `clearance_z`, `well_depth`, `well_capacity_ul`, `opening_x` and `opening_y` of a labware on the deck. |
+| `labware_height_for_volume(labware_name, volume)` | Liquid height above the well bottom for a volume. |
+| `labware_volume_for_height(labware_name, height)` | Volume in a well filled to a height. |
 
 ---
 

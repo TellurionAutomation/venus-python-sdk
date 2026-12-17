@@ -7,6 +7,7 @@ pane's categories, so its TraceView renders them unchanged:
 - ``venus`` -- VENUS trace lines: the ``.trc`` when given, else the live ``runtime_trace`` events.
 - ``communication`` -- SDK commands (request and result) and VENUS's command status messages.
 - ``comtrace`` -- the firmware COM trace.
+- ``section`` -- the script's named sections (``section_start`` / ``section_end``).
 - ``info`` -- session start/end, run state changes.
 - ``debug`` -- raw HTTP, SignalR housekeeping, progress, labware events.
 - ``error`` -- failed commands, instrument errors, a run that ended in error.
@@ -117,6 +118,7 @@ def build_trace(log: dict[str, Any], venus_trace_lines: Iterable[str] | None = N
     actions: dict[str, tuple[str, datetime | None]] = {}  # command_id -> (action, requested_at)
     have_com_trace_chunks = any(e.get("type") == "com_trace" for e in entries)
     use_runtime_trace = venus_trace_lines is None
+    failed_children: set[tuple[str, str]] = set()  # (parent section, error) already shown as an error
 
     for entry in entries:
         if not isinstance(entry.get("payload"), dict):
@@ -217,6 +219,33 @@ def build_trace(log: dict[str, Any], venus_trace_lines: Iterable[str] | None = N
 
         elif kind == "run_guid_linked":
             lines.append(_line(moment, "info", "SDK", f"Run GUID {payload.get('run_guid')} ({payload.get('method_name')})"))
+
+        elif kind in ("section_start", "section_end"):
+            # The trace view nests, indents and collapses sections from "section"; the text
+            # is the plain line, for search and copy.
+            name = payload.get("name") or "(unnamed)"
+            section: dict[str, Any] = {"id": str(payload.get("section_id")), "name": name}
+            if kind == "section_start":
+                section["event"] = "start"
+                metadata = payload.get("metadata")
+                if isinstance(metadata, dict) and metadata:
+                    section["metadata"] = ", ".join(f"{k}={_short(v, 60)}" for k, v in metadata.items())
+                lines.append({**_line(moment, "section", "SDK", f"▼ {name}"), "section": section})
+            else:
+                status = payload.get("status") or "?"
+                duration = payload.get("duration_seconds")
+                text = f"▲ {name}: {status}, {duration} s"
+                error = ""
+                if payload.get("error_type"):
+                    error = f"{payload.get('error_type')}: {payload.get('error_message') or ''}"
+                    text += f" — {error}"
+                section.update(event="end", status=status, duration_seconds=duration, error=error or None)
+                lines.append({**_line(moment, "section", "SDK", text), "section": section})
+                if status == "failed":
+                    # An exception fails every section it leaves; the error line names the innermost.
+                    if (str(payload.get("section_id")), error) not in failed_children:
+                        lines.append(_line(moment, "error", "SDK", f"Section {name} failed" + (f" — {error}" if error else "")))
+                    failed_children.add((str(payload.get("parent_id")), error))
 
         elif kind == "http_response":
             status = payload.get("status_code")

@@ -147,6 +147,7 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         connected = await srv.connect_instrument(ctx=ctx)
         self.assertTrue(connected["connected"])
         self.assertEqual(srv._session.star.loaded, [("6wprefeeding", False)])
+        self.assertEqual(connected["deck_layout"], "saved layout '6wprefeeding'")  # the AI never saw the form
         self.assertIn(
             "Carriers: tipcarrier on track 1 (tip_rack_1000ul_0001, tip_rack_1000ul_0002); "
             "reagentcarrier on track 13 (trough1); car_adapters on track 34. "
@@ -157,12 +158,21 @@ class DeckChoiceTests(unittest.IsolatedAsyncioTestCase):
         enum = ctx.schemas[1]["properties"]["layout"]["enum"]
         self.assertEqual(enum, ["blank", "previous", "saved:baselayout", "saved:6wprefeeding"])
 
+    async def test_connect_says_what_is_on_the_last_layout(self) -> None:
+        ctx = _FakeCtx(("accept", "simulation"), ("accept", "previous"))
+        await srv.start_session(simulate=True, ctx=ctx)
+        connected = await srv.connect_instrument(ctx=ctx)
+        self.assertEqual(connected["deck_layout"], "last layout used")
+        self.assertIn("reagentcarrier on track 13 (trough1)", connected["deck_summary"])
+        self.assertIn("deck_get_current_layout", connected["next_step"])
+
     async def test_connect_form_choosing_blank_loads_nothing(self) -> None:
         ctx = _FakeCtx(("accept", "simulation"), ("accept", "blank"))
         await srv.start_session(simulate=True, ctx=ctx)
         connected = await srv.connect_instrument(ctx=ctx)
         self.assertTrue(connected["connected"])
         self.assertEqual(srv._session.star.loaded, [])
+        self.assertEqual(connected["deck_layout"], "blank")
 
     async def test_without_a_form_connect_returns_the_choice_and_select_connects(self) -> None:
         result = await srv.start_session(simulate=True)

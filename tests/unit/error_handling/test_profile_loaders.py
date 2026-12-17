@@ -53,7 +53,11 @@ class TestProfileJsonSerialization:
         profile_path = Path("src/hamilton_venus/error_handling/profiles/standard.json")
         loaded_profile = profile_from_json_file(str(profile_path))
 
-        expected_ops = {"tip_pickup", "aspirate", "dispense"}
+        expected_ops = {
+            "tip_pickup", "aspirate", "dispense",
+            "head96_tip_pickup", "head96_aspirate", "head96_dispense",
+            "xl_tip_pickup", "xl_aspirate", "xl_dispense",
+        }
         assert set(loaded_profile.operations.keys()) == expected_ops
 
     def test_profile_operation_rules_accessible(self):
@@ -191,7 +195,11 @@ class TestProfileLoading:
 
     def test_profile_operations_present(self):
         """Verify all expected operations are present."""
-        expected_operations = {"tip_pickup", "aspirate", "dispense"}
+        expected_operations = {
+            "tip_pickup", "aspirate", "dispense",
+            "head96_tip_pickup", "head96_aspirate", "head96_dispense",
+            "xl_tip_pickup", "xl_aspirate", "xl_dispense",
+        }
         actual_operations = set(STANDARD_PROFILE.operations.keys())
         assert actual_operations == expected_operations
 

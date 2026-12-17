@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+from hamilton_venus.mixins.taught_location_commands import TaughtLocationCommandsMixin
 from hamilton_venus.mixins.teaching_commands import TeachingCommandsMixin
 from hamilton_venus.models import (
     CommandResponse,
@@ -28,7 +29,7 @@ def _status(code: int) -> dict:
     return {"code": code, "name": _STATUS_NAMES[code]}
 
 
-class _TeachingClient(TeachingCommandsMixin):
+class _TeachingClient(TeachingCommandsMixin, TaughtLocationCommandsMixin):
     def __init__(self, return_parameters: dict | None = None):
         self._star = MagicMock()
         self._star.venus = MagicMock()

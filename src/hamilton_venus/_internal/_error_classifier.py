@@ -35,6 +35,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from hamilton_venus.models.error_types import (
+    ERROR_TYPES_BY_CATEGORY,
     AspirateError,
     AutoloadError,
     DispenseError,
@@ -194,6 +195,91 @@ _GRIPPER_CATEGORIES: frozenset[str] = _generate_category_frozenset(
 )
 
 
+# SDK action name (the part after the "/" in the operation context) to the
+# operation category whose profile rules apply.  MagPip channels share the 1 mL
+# categories.  The 384 head shares the 96 head's.
+_CHANNEL_OPERATIONS: dict[str, tuple[OperationCategory, OperationCategory]] = {
+    # operation: (1 mL / MagPip category, 5 mL category)
+    "aspirate": (OperationCategory.ASPIRATE, OperationCategory.XL_ASPIRATE),
+    "dispense": (OperationCategory.DISPENSE, OperationCategory.XL_DISPENSE),
+    "dispenseOnTheFly": (OperationCategory.DISPENSE_FLY, OperationCategory.XL_DISPENSE_FLY),
+    "tipPickup": (OperationCategory.TIP_PICKUP, OperationCategory.XL_TIP_PICKUP),
+    "tipEject": (OperationCategory.TIP_EJECT, OperationCategory.XL_TIP_EJECT),
+    "moveAxis": (OperationCategory.MOVE_TO_POSITION, OperationCategory.XL_MOVE_TO_POSITION),
+}
+
+_HEAD_OPERATIONS: dict[str, OperationCategory] = {
+    "aspirate": OperationCategory.HEAD96_ASPIRATE,
+    "dispense": OperationCategory.HEAD96_DISPENSE,
+    "tipPickup": OperationCategory.HEAD96_TIP_PICKUP,
+    "tipPickupPartial": OperationCategory.HEAD96_TIP_PICKUP,
+    "tipEject": OperationCategory.HEAD96_TIP_EJECT,
+    "moveAxis": OperationCategory.HEAD96_MOVE,
+    "parkBack": OperationCategory.HEAD96_MOVE,
+    "parkFront": OperationCategory.HEAD96_MOVE,
+}
+
+# MAIN-code categories that only say which firmware error occurred, so the
+# running operation decides which rules apply.  AUTOLOAD codes are specific.
+_OPERATION_DEPENDENT_CATEGORIES = (
+    OperationCategory.INITIALIZE,
+    OperationCategory.ASPIRATE,
+    OperationCategory.DISPENSE,
+    OperationCategory.TIP_PICKUP,
+    OperationCategory.GRIPPER,
+)
+
+
+def category_for_context(operation_context: str | None) -> OperationCategory | None:
+    """Return the operation category for a "{wire category}/{action name}" context.
+
+    A context whose first part already names an OperationCategory is taken as
+    is.  Returns None for commands that have no category of their own.
+    """
+    if not operation_context:
+        return None
+    head, _, action = operation_context.partition("/")
+    if head in OperationCategory._value2member_map_:
+        return OperationCategory(head)
+
+    parts = action.split(".")
+    if parts[0] == "channels" and len(parts) == 3:
+        categories = _CHANNEL_OPERATIONS.get(parts[2])
+        return categories[parts[1] == "5mL"] if categories else None
+    if parts[0] in ("mph96", "mph384"):
+        return _HEAD_OPERATIONS.get(parts[-1])
+    if parts[0] == "transport" and len(parts) == 3:
+        if parts[1] == "iswap":
+            return OperationCategory.GRIPPER
+        return OperationCategory.CORE_GRIP_TRANSPORT
+    if parts[0] == "autoload":
+        return OperationCategory.AUTOLOAD
+    if action == "frontCover.lock":
+        return OperationCategory.LOCK_FRONT_COVER
+    if action == "status.init":
+        return OperationCategory.INITIALIZE
+    return None
+
+
+def _apply_operation(
+    operation: OperationCategory | None,
+    category: OperationCategory,
+    error_type: Enum,
+) -> tuple[OperationCategory, Enum]:
+    """Restate a classification in the vocabulary of the running operation."""
+    if operation is None:
+        return (category, error_type)
+    error_types = ERROR_TYPES_BY_CATEGORY[operation]
+    if isinstance(error_type, error_types):
+        return (operation, error_type)
+    if category not in _OPERATION_DEPENDENT_CATEGORIES:
+        return (category, error_type)
+    # An unrecognised code stays generic, so no operation rule retries it.
+    if error_type is InitializeError.OTHER:
+        return (category, error_type)
+    return (operation, error_types.__members__.get(error_type.name, error_types["OTHER"]))
+
+
 class ErrorClassifier:
     """Classifies Hamilton STAR / Vantage error codes and resolves recovery action IDs.
 
@@ -302,20 +388,44 @@ class ErrorClassifier:
             _logger.debug("Detected NO_ERROR (MAIN code '00'); returning None, None for fast-path")
             return (None, None)
 
-        op_category = operation_context.split("/")[0] if operation_context else None
+        operation = category_for_context(operation_context)
+        category, error_type = self._classify_firmware_code(code, main_code, sub_code, operation)
+        return _apply_operation(operation, category, error_type)
 
+    def _classify_firmware_code(
+        self,
+        code: str,
+        main_code: str,
+        sub_code: str | None,
+        operation: OperationCategory | None,
+    ) -> tuple[OperationCategory, Enum]:
+        """Classify the firmware code itself, before the operation's vocabulary is applied."""
+        op_category = operation.value if operation else None
+
+        # 06/70 is "no liquid level found"; 06/71 is "not enough liquid".
+        if main_code == "06" and sub_code == "71":
+            return (OperationCategory.ASPIRATE, AspirateError.INSUFFICIENT)
+
+        # 20 is "TADM overshot" and 26 "TADM undershot" (the pressure curve left its
+        # upper / lower band). On aspirate an overshot is air drawn from a well that
+        # ran out (improper) and an undershot is a clot; on dispense it is reversed.
+        # Dispense on the fly has no clot / improper types: there they are TADM_UPPER / _LOWER.
         if main_code == "20":
+            if op_category in _DISPENSE_FLY_CATEGORIES:
+                return (OperationCategory.DISPENSE, DispenseFlyError.TADM_UPPER)
             if op_category in _ASPIRATE_CATEGORIES:
-                return (OperationCategory.ASPIRATE, AspirateError.INSUFFICIENT)
+                return (OperationCategory.ASPIRATE, AspirateError.IMPROPER)
             if op_category in _DISPENSE_CATEGORIES:
-                return (OperationCategory.DISPENSE, DispenseError.INSUFFICIENT)
+                return (OperationCategory.DISPENSE, DispenseError.CLOT)
             return (OperationCategory.INITIALIZE, InitializeError.OTHER)
 
         if main_code == "26":
+            if op_category in _DISPENSE_FLY_CATEGORIES:
+                return (OperationCategory.DISPENSE, DispenseFlyError.TADM_LOWER)
             if op_category in _ASPIRATE_CATEGORIES:
                 return (OperationCategory.ASPIRATE, AspirateError.CLOT)
             if op_category in _DISPENSE_CATEGORIES:
-                return (OperationCategory.DISPENSE, DispenseError.PRESSURE_LLD)
+                return (OperationCategory.DISPENSE, DispenseError.IMPROPER)
             return (OperationCategory.INITIALIZE, InitializeError.OTHER)
 
         if main_code in ("21", "23"):

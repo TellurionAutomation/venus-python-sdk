@@ -152,12 +152,21 @@ class AutoloadCommandsMixin:
         return TrackOccupiedResponse.model_validate(response.model_dump(by_alias=True))
 
     def autoload_get_carrier_sensor_status(self) -> CarrierSensorStatusResponse:
-        """Return carrier sensor availability and occupancy status across tracks."""
+        """Return carrier sensor availability and occupancy status across tracks.
+
+        ``status`` is True only when a sensor detects a carrier. A track with
+        ``sensor_available=False`` reports ``status=False``: whether a carrier
+        is pushed in there is unknown.
+        """
         response = self._run(
             self._connected_instrument.venus.send_command(
                 category="Instrument",
                 action_name="autoload.getCarrierSensorStatus",
             )
         )
-        return CarrierSensorStatusResponse.model_validate(response.model_dump(by_alias=True))
+        result = CarrierSensorStatusResponse.model_validate(response.model_dump(by_alias=True))
+        # The controller reports True for tracks that have no sensor.
+        for item in result.return_parameters.carrier_sensor_status:
+            item.status = item.status and item.sensor_available
+        return result
 

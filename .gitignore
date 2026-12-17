@@ -47,7 +47,7 @@ sdk_method_structure/Library/Executors/~Hx*
 tools/*/backend/data/
 
 # Written by the installer for this PC
-.mcp.json
+/.mcp.json
 Start MCP Spoke.bat
 Start MCP Hub.bat
 tools/*/appsettings.local.json

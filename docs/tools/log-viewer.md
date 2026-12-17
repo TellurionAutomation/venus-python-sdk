@@ -34,11 +34,20 @@ Below it is one card per incident:
 
 ## Trace
 
-The whole run in time order: the script's console output, VENUS's trace (from the `.trc` when it is available), SDK commands and their results, VENUS status messages, the firmware COM trace, and errors. The filter chips, search and word wrap work as in the Script Manager's Terminal tab; COM Trace and Debug (raw HTTP and housekeeping events) start hidden.
+The whole run in time order: the script's console output, VENUS's trace (from the `.trc` when it is available), SDK commands and their results, VENUS status messages, the firmware COM trace, and errors. The filter chips, search and word wrap work as in the Script Manager's Terminal tab; COM Trace and Debug (raw HTTP and housekeeping events) start hidden. Run log sections (`star.section(...)`) show as collapsible `▼ name` headers with the lines inside indented.
 
 ## Commands
 
 Every command the script sent to the SDK, in order: time, action, target (labware@wells, tip pool, ...), result, duration and script line. Commands that failed, raised instrument errors or never got a response are marked. Filter by text, or show only those with problems.
+
+A run with run log sections (`star.section(...)`) shows the commands as a timeline instead:
+
+- Each top-level section is a numbered milestone (✓ completed, ! errors recovered, ✕ failed or errors not recovered) with a card showing its status, duration (with a bar against the longest section), command count and start time, and the labware it worked on. Click the circle or the card to fold or unfold it; **Collapse all** gives an overview of the whole run. A section with a problem opens with a banner naming the command.
+- Instrument errors are marked by whether error recovery handled them. A command that raised an error but still completed shows an amber **N errors · recovered** badge; one that failed shows a red **not recovered** badge. A section's badge says the same (for example **2 errors recovered**, or **Failed** with a **1 recovered** badge next to it), and so do its milestone, its Sections panel marker and its duration-share segment (amber or red).
+- Inside a card, nested sections are sub-headers, tabbed in under their parent. Each command shows its time since the previous command (long gaps highlighted) and its clock time, its action, its targets and its duration. Click a command for its detail; the copy button copies it as one line.
+- Commands outside any section (connecting, ending the session) are grouped in small unnumbered cards.
+- The **Sections** panel lists the sections with their durations and each one's share of the run time; click one to jump to it. Each section is coloured by the kind of work it spent most of its time on (pipetting, carrier loading, labware transport or setup), in the panel, the duration-share bar and the card's duration bar; a legend under the bar gives each kind's share of the run.
+- Filter by text (commands, labware, section names, or `#step`) and by **All / OK / Problems**.
 
 Expand a command to see its request parameters, VENUS's status messages for it, the instrument errors raised while it ran (per channel), the VENUS trace and firmware (COM trace) lines from its start to its response, and the full response (return parameters, TADM data, ...). **Show in trace** jumps to it in the Trace tab.
 

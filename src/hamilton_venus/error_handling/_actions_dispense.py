@@ -75,7 +75,9 @@ ACTIONS = {
     EasyDispenseError.UNEXPECTED_CLLD: {RecoveryAction.ABORT, RecoveryAction.EXCLUDE, RecoveryAction.REPEAT},
     EasyDispenseError.WASH_LIQUID: {RecoveryAction.ABORT, RecoveryAction.INITIALIZE, RecoveryAction.REPEAT},
     # CO-RE 96 Head - Dispense
+    Head96DispenseError.CLOT: {RecoveryAction.ABORT, RecoveryAction.REPEAT},
     Head96DispenseError.HARDWARE: {RecoveryAction.ABORT, RecoveryAction.EXCLUDE, RecoveryAction.REPEAT},
+    Head96DispenseError.IMPROPER: {RecoveryAction.ABORT, RecoveryAction.CONTINUE, RecoveryAction.REPEAT},
     Head96DispenseError.INSUFFICIENT: {
         RecoveryAction.ABORT,
         RecoveryAction.BOTTOM,

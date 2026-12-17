@@ -53,7 +53,11 @@ class MPH96CommandsMixin:
         pre_air_aspirate: MPH96PreAirAspirate = MPH96PreAirAspirate.DISABLED,
         pre_air_volume: float | None = None,
     ) -> CommandResponse:
-        """Pick up a full set of tips with the MPH96 head."""
+        """Pick up a full set of tips with the MPH96 head.
+
+        Give *labware_id* to pick up from that rack, or *tip_pool* to take the
+        pool's next rack.
+        """
         parameters = MPH96TipPickupParameters(
             labware_id=labware_id,
             tip_pool=tip_pool,
@@ -74,11 +78,32 @@ class MPH96CommandsMixin:
         count: int,
         labware_id: str | None = None,
         tip_pool: str | None = None,
-        mph_pickup_side: MphPickupSide = MphPickupSide.LEFT,
+        mph_pickup_side: MphPickupSide | None = None,
         pre_air_aspirate: MPH96PreAirAspirate = MPH96PreAirAspirate.DISABLED,
         pre_air_volume: float | None = None,
     ) -> CommandResponse:
-        """Pick up a partial subset of tips with the MPH96 head."""
+        """Pick up a partial subset of tips with the MPH96 head.
+
+        *mph_pickup_side* decides what is picked up: ``LEFT`` or ``RIGHT`` for
+        columns, ``REAR`` or ``FRONT`` for rows. It defaults to ``LEFT`` for
+        columns and must be given for rows.
+
+        *tip_pool* is required: a partial pickup offsets from the pool's tips,
+        which a rack name alone cannot describe, so *labware_id* is refused.
+        """
+        if labware_id is not None:
+            raise ValueError("tip_pick_up_mph96_partial takes tip_pool, not labware_id")
+        if not tip_pool:
+            raise ValueError("tip_pick_up_mph96_partial needs tip_pool")
+        column_sides = (MphPickupSide.LEFT, MphPickupSide.RIGHT)
+        by_columns = MphPickupMode(mode) is MphPickupMode.COLUMNS
+        if mph_pickup_side is None:
+            if not by_columns:
+                raise ValueError("mode ROWS needs mph_pickup_side REAR or FRONT")
+            mph_pickup_side = MphPickupSide.LEFT
+        elif (MphPickupSide(mph_pickup_side) in column_sides) != by_columns:
+            allowed = "LEFT or RIGHT" if by_columns else "REAR or FRONT"
+            raise ValueError(f"mode {MphPickupMode(mode).name} needs mph_pickup_side {allowed}")
         parameters = MPH96TipPickupPartialParameters(
             labware_id=labware_id,
             tip_pool=tip_pool,
@@ -102,17 +127,23 @@ class MPH96CommandsMixin:
         mph_pattern: MPH96Pattern | None = None,
         mph_selection: list[str] | list[int] | None = None,
         eject_mode: EjectMode = EjectMode.WASTE,
+        tip_pool: str | None = None,
     ) -> CommandResponse:
         """Eject MPH96 tips, optionally targeting a subset selection pattern.
 
         `mph_selection` is currently retained as an advanced SDK-only extension
         pending product catalog alignment.
+
+        With ``eject_mode=EjectMode.TIP_POOL`` give the pool in *tip_pool*.
+        To eject to chosen wells, pass the list as *mph_selection*;
+        *mph_pattern* takes an :class:`MPH96Pattern` value, not a list.
         """
         parameters = MPH96TipEjectParameters(
             labware_id=labware_id,
             mph_pattern=mph_pattern,
             mph_selection=mph_selection,
             eject_mode=eject_mode,
+            tip_pool=tip_pool,
         )
         return self._run(
             self._connected_instrument.venus.send_command(
@@ -132,6 +163,10 @@ class MPH96CommandsMixin:
         settings: MPH96AspirateSettings | None = None,
     ) -> HeadAspirationResponse:
         """Aspirate liquid with the MPH96 head from the specified labware.
+
+        The head re-sorts *mph_pattern* to suit the tips it holds, so list order
+        does not set which channel takes which well. With no *mph_pattern* every
+        well is selected; on a 384-well plate pass one 96-well quadrant.
 
         The response's ``definition`` is the full definition of the liquid class used.
         """

@@ -980,6 +980,34 @@ class TestOnInstrumentError:
             last_payload.selected_action_id
         }
 
+    @pytest.mark.parametrize("handled_before_next_command", [True, False])
+    async def test_detailed_error_state_is_not_carried_into_the_next_command(self, handled_before_next_command):
+        """The same failure in a later command gets the same answer, not the next action."""
+        ch_actions = [_recovery_action(1030, "exclude")]
+        top_actions = [_recovery_action(1, "execute"), _recovery_action(1139, "abort"), _recovery_action(2, "cancel")]
+        profile = ErrorProfile(
+            name="p",
+            default=ErrorEntry(actions=(RecoveryAction.CANCEL,), allow_operator=False),
+        )
+        resolver, venus, _ = _make_resolver(profile=profile)
+
+        def _make_event(number: int) -> ErrorData:
+            detail = DetailedError(uuid=f"ch-{number}", index=0, code="75", recovery_actions=ch_actions)
+            return _error(uuid=f"top-{number}", code="08", recovery_actions=top_actions, detailed_errors=[detail])
+
+        resolver.start_command()
+        await resolver.on_instrument_error(_make_event(1))
+        handled = InstrumentErrorHandled(uuid="top-1", recovery_action="cancel")
+        if handled_before_next_command:
+            await resolver.on_device_error_handled(handled)
+        resolver.start_command()
+        if not handled_before_next_command:
+            await resolver.on_device_error_handled(handled)
+        await resolver.on_instrument_error(_make_event(2))
+
+        sent = [call.args[1].selected_action_id for call in venus.submit_error_recovery.call_args_list]
+        assert sent == [2, 2]
+
     async def test_detailed_error_non_repeat_action_carries_over_across_events(self):
         ch_actions = [
             _recovery_action(26, "repeat"),

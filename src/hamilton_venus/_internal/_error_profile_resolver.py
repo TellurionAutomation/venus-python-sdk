@@ -190,6 +190,8 @@ class _RetryState:
         REPEAT budget is exhausted or when any non-REPEAT action is selected.
     created_at
         Wall-clock time when this state was created (used for TTL pruning).
+    command_number
+        The command this state belongs to; it is not carried into a later one.
     """
 
     profile: ErrorProfile
@@ -202,6 +204,7 @@ class _RetryState:
     last_action: RecoveryAction | None = None
     device_id: int = 0
     channel_index: int = -1
+    command_number: int = 0
 
 
 class ErrorProfileResolver:
@@ -271,6 +274,8 @@ class ErrorProfileResolver:
         self._detail_map: dict[str, list[str]] = {}
         self._pending_detailed_errors: dict[str, ErrorData] = {}
         self._channel_carry_over: dict[tuple[int, int], _RetryState] = {}
+        # Counts commands, so retry progress is never carried from one into the next.
+        self._command_number = 0
         # UUIDs handed off to the legacy VENUS operator dialog (selected_action_id=-1).
         # For these the command deadline stays suspended until the operator responds
         # (signalled by a DeviceErrorHandledResponse), rather than being resumed at the
@@ -290,6 +295,16 @@ class ErrorProfileResolver:
     def active_profile(self) -> ErrorProfile:
         """The currently active error profile consulted for new error UUIDs."""
         return self._active_profile
+
+    def start_command(self) -> None:
+        """Forget the per-channel retry progress of earlier commands.
+
+        Progress is carried between the error events of one command (a repeated
+        step fails under a new UUID), but a later command starts its action chain
+        from the beginning, with the profile active at that time.
+        """
+        self._command_number += 1
+        self._channel_carry_over.clear()
 
     def set_active_profile(self, profile: ErrorProfile) -> None:
         """Replace the active profile for all future (new UUID) error events.
@@ -399,7 +414,11 @@ class ErrorProfileResolver:
                     ch_state = self._retry_tracking.pop(u, None)
                     if ch_state is None:
                         continue
-                    if ch_state.last_action is not None and ch_state.channel_index >= 0:
+                    if (
+                        ch_state.last_action is not None
+                        and ch_state.channel_index >= 0
+                        and ch_state.command_number == self._command_number
+                    ):
                         carry_key = (ch_state.device_id, ch_state.channel_index)
                         self._channel_carry_over[carry_key] = ch_state
                         carried += 1
@@ -836,6 +855,7 @@ class ErrorProfileResolver:
                             action_index=0,
                             device_id=error.device_id,
                             channel_index=detail.index,
+                            command_number=self._command_number,
                         )
                     self._retry_tracking[detail.uuid] = state
                     detail_uuids.append(detail.uuid)

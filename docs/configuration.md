@@ -26,6 +26,7 @@ method_display_name = "MyPythonScript"
 parent_window_handle = 0
 disable_status_communication = true   # false: VENUS posts per-command status messages (run log only)
 disable_idle_communication = true     # false: VENUS posts its idle flag per command; instrument_is_idle() reads it
+raise_venus_windows = true            # false: leave windows a run opens behind the VENUS window
 
 [venus.network]
 max_retries = 3
@@ -98,6 +99,7 @@ The following settings can be overridden with environment variables. Environment
 | `HAMILTON_VENUS_METHOD_DISPLAY_NAME` | *(none)* | Override `[venus.method].method_display_name`. |
 | `HAMILTON_VENUS_METHOD_DISABLE_STATUS_COMMUNICATION` | *(none)* | Override `[venus.method].disable_status_communication`: `1`, `true`, `yes`, `on` / `0`, `false`, `no`, `off`. |
 | `HAMILTON_VENUS_METHOD_DISABLE_IDLE_COMMUNICATION` | *(none)* | Override `[venus.method].disable_idle_communication`: `1`, `true`, `yes`, `on` / `0`, `false`, `no`, `off`. |
+| `HAMILTON_VENUS_METHOD_RAISE_VENUS_WINDOWS` | *(none)* | Override `[venus.method].raise_venus_windows`: `1`, `true`, `yes`, `on` / `0`, `false`, `no`, `off`. |
 
 ### Network
 
@@ -205,6 +207,7 @@ Top-level configuration container.
 | `method_display_name` | `str` | `""` | The name VENUS shows for the session, for a VENUS on this PC. For a VENUS on another PC (`base_url` not loopback) the executor is loaded as installed, so VENUS shows `VENUS_SDK_Executor` whatever this is set to. |
 | `disable_status_communication` | `bool` | `True` | Sent to the method as `disableStatusCommunication` (1/0) before it starts. `True` skips VENUS's per-command status messages on the `communication` channel ("Command Received", "Pickup tips...", "Command finished ..."), which saves several VENUS HTTP round trips per command; those messages only feed the run log's `command_communication` entries. |
 | `disable_idle_communication` | `bool` | `True` | Sent to the method as `disableIdleCommunication` (1/0) before it starts. `True` stops VENUS posting its busy/idle flag to the `idle` channel on every command, and `instrument_is_idle()` answers from the client itself (idle when none of its commands is in flight) instead of reading that channel. `False` restores the channel for both. |
+| `raise_venus_windows` | `bool` | `True` | With VENUS on this PC, bring windows a run opens (HSL dialogs, status windows) in front of the VENUS window. |
 
 #### `TimeoutConfig`
 

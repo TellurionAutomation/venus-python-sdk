@@ -43,7 +43,7 @@
   },
   "deck.importDeck": {
     "nameSpace": "Deck",
-    "description": "Imports carriers and labware from a .lay layout file into the current deck.",
+    "description": "Imports the carriers (not the plates, tip racks or tip pools) from a .lay layout file into the current deck.",
     "enabled": true,
     "requireDevice": true,
     "controller": "DeckController.smt"
@@ -216,6 +216,13 @@
     "requireDevice": true,
     "controller": "LayoutController.smt"
   },
+  "labware.addLabwareProperty": {
+    "nameSpace": "Layout",
+    "description": "Sets a named property on a labware item of the deck layout (replaces it if it exists) and saves the layout. The value is a string.",
+    "enabled": true,
+    "requireDevice": true,
+    "controller": "LayoutController.smt"
+  },
   "labware.removeLabware": {
     "nameSpace": "Layout",
     "description": "Removes a labware item from the deck.",
@@ -291,6 +298,13 @@
     "description": "Returns the list of unoccupied tracks on the deck.",
     "enabled": true,
     "requireDevice": false,
+    "controller": "LayoutQueryController.smt"
+  },
+  "labware.getLabwareProperties": {
+    "nameSpace": "LayoutQueryController",
+    "description": "Returns every property stored on a carrier or rack: propertyCount and a properties object of name/value pairs.",
+    "enabled": true,
+    "requireDevice": true,
     "controller": "LayoutQueryController.smt"
   },
   "status.getLabwareCoordinates": {

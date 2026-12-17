@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
@@ -612,3 +613,37 @@ def test_set_folder_permissions_handles_exception(tmp_path: Path, caplog, monkey
     with caplog.at_level(logging.WARNING):
         structure.set_folder_permissions(target)
     assert "Failed to set folder permissions" in caplog.text
+
+
+def _write(root: Path, name: str, text: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_copy_tree_overwrite_keeps_the_users_files(tmp_path: Path) -> None:
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    shipped = {
+        "Config/Custom.json": '{"template.example": 1}',
+        "Config/VenusSettings.json": '{"Port": "1"}',
+        "Config/System.json": '{"a": 2}',
+        "Library/Controllers/CustomController.hsi": "shipped",
+        "Library/Controllers/DeckController.hsi": "new release",
+    }
+    for name, text in shipped.items():
+        _write(src, name, text)
+    _write(dst, "Config/Custom.json", '{"my.command": 2}')
+    _write(dst, "Config/VenusSettings.json", '{"Port": "2"}')
+    _write(dst, "Config/System.json", '{"a": 1}')
+    _write(dst, "Library/Controllers/CustomController.hsi", "mine")
+    _write(dst, "Library/Controllers/DeckController.hsi", "old release")
+
+    structure.copy_tree(src, dst, overwrite=True)
+
+    assert json.loads((dst / "Config/Custom.json").read_text()) == {"template.example": 1, "my.command": 2}
+    assert (dst / "Config/VenusSettings.json").read_text() == '{"Port": "2"}'
+    assert (dst / "Library/Controllers/CustomController.hsi").read_text() == "mine"
+    assert (dst / "Library/Controllers/DeckController.hsi").read_text() == "new release"
+    assert (dst / "Config/System.json").read_text() == '{"a": 2}'
+    [backup] = (dst / "_backup").rglob("System.json")
+    assert backup.read_text() == '{"a": 1}'

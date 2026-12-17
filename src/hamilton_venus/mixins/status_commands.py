@@ -123,6 +123,9 @@ class StatusCommandsMixin:
     def instrument_init(self, force_init: bool = False) -> StatusInitResponse:
         """Initialize the instrument, optionally forcing re-initialization.
 
+        If an autoload is configured, it then moves to its park track (the
+        highest load track), so keep that area clear.
+
         Args:
             force_init: If True, force re-initialization even if already initialized.
 

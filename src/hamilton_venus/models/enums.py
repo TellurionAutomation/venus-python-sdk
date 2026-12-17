@@ -555,3 +555,35 @@ __all__ = [
     "TrackedLabwareType",
     "WellOrder",
 ]
+
+
+class TravelLaneSite(IntEnum):
+    """Where the channels line up in Y while the arm travels in X.
+
+    The carrier sites are the five sites of a plate or tip carrier, numbered as on the deck:
+    site 1 is at the back, site 5 at the front. For a site, channel 1 is placed at the back of
+    that site and the other channels follow toward the front at their normal spacing.
+    """
+
+    MIDDLE_GAP = 0
+    """No site: the back half of the channels goes to the back limit and the front half to the
+    front limit, leaving the middle of the deck free."""
+    CARRIER_SITE_1 = 1
+    """Rearmost site, Y 530 mm."""
+    CARRIER_SITE_2 = 2
+    """Second site from the back, Y 434 mm."""
+    CARRIER_SITE_3 = 3
+    """Middle site, Y 338 mm."""
+    CARRIER_SITE_4 = 4
+    """Fourth site from the back, Y 242 mm."""
+    CARRIER_SITE_5 = 5
+    """Front site, Y 146 mm."""
+
+
+class FixedHeightEndPosition(StrEnum):
+    """Where the channels or head stop in Z after a fixed-height step."""
+
+    TRAVERSE = "traverse"
+    ABOVE_LABWARE = "above_labware"
+    CONTAINER_TOP = "container_top"
+    PIPETTING_HEIGHT = "pipetting_height"

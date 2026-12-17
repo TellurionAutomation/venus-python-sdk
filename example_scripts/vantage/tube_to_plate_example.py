@@ -93,140 +93,145 @@ try:
     with VantageClient(simulate=True) as vantage:
         print("Connected - building deck layout")
 
-        returnValue = vantage.add_carrier(
-            labware_definition=TIP_CARRIER,
-            left_track=10,
-        )
-        tipCarrier = parseLabwareReturn(returnValue)
-        
-        returnValue = vantage.add_carrier(
-            labware_definition=REAGENT_CARRIER,
-            left_track=16,
-        )
-        reagentCarrier = parseLabwareReturn(returnValue)
-        
-        sampleCarriers = []
-        for i in range(NUM_SAMPLE_CARRIERS):
-            returnValue = vantage.add_tube_carrier(
-                labware_definition=SAMPLE_CARRIER,
-                left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+        with vantage.section("Deck layout"):
+            returnValue = vantage.add_carrier(
+                labware_definition=TIP_CARRIER,
+                left_track=10,
             )
-            sampleCarriers.append(parseLabwareReturn(returnValue))
-
-        returnValue = vantage.add_carrier(
-            labware_definition=PLATE_CARRIER,
-            left_track=21,
-        )
-        plateCarrier = parseLabwareReturn(returnValue)
-
-        returnValue = vantage.add_reservoir(
-            labware_definition=RESERVOIR,
-            carrier_id=reagentCarrier,
-            site="5",
-            labware_id="BUFFER",
-        )
-        reservoirBuffer = parseLabwareReturn(returnValue)
+            tipCarrier = parseLabwareReturn(returnValue)
         
-        returnValue = vantage.add_reservoir(
-            labware_definition=RESERVOIR,
-            carrier_id=reagentCarrier,
-            site="4",
-            labware_id="ENZYME",
-        )
-        reservoirEnzyme = parseLabwareReturn(returnValue)
-
-        for site in range(1, 3):
-            vantage.add_tip_rack(
-                labware_definition=TIP_RACK_HIGH,
-                carrier_id=tipCarrier,
-                site=str(site),
-                tip_pool=TIP_POOL_HIGH,
+            returnValue = vantage.add_carrier(
+                labware_definition=REAGENT_CARRIER,
+                left_track=16,
             )
+            reagentCarrier = parseLabwareReturn(returnValue)
+        
+            sampleCarriers = []
+            for i in range(NUM_SAMPLE_CARRIERS):
+                returnValue = vantage.add_tube_carrier(
+                    labware_definition=SAMPLE_CARRIER,
+                    left_track=SAMPLE_CARRIER_FIRST_TRACK + i * SAMPLE_CARRIER_TRACK_WIDTH,
+                )
+                sampleCarriers.append(parseLabwareReturn(returnValue))
+
+            returnValue = vantage.add_carrier(
+                labware_definition=PLATE_CARRIER,
+                left_track=21,
+            )
+            plateCarrier = parseLabwareReturn(returnValue)
+
+            returnValue = vantage.add_reservoir(
+                labware_definition=RESERVOIR,
+                carrier_id=reagentCarrier,
+                site="5",
+                labware_id="BUFFER",
+            )
+            reservoirBuffer = parseLabwareReturn(returnValue)
+        
+            returnValue = vantage.add_reservoir(
+                labware_definition=RESERVOIR,
+                carrier_id=reagentCarrier,
+                site="4",
+                labware_id="ENZYME",
+            )
+            reservoirEnzyme = parseLabwareReturn(returnValue)
+
+            for site in range(1, 3):
+                vantage.add_tip_rack(
+                    labware_definition=TIP_RACK_HIGH,
+                    carrier_id=tipCarrier,
+                    site=str(site),
+                    tip_pool=TIP_POOL_HIGH,
+                )
             
-        for site in range(3, 6):
-            vantage.add_tip_rack(
-                labware_definition=TIP_RACK_STANDARD,
-                carrier_id=tipCarrier,
-                site=str(site),
-                tip_pool=TIP_POOL_STANDARD,
+            for site in range(3, 6):
+                vantage.add_tip_rack(
+                    labware_definition=TIP_RACK_STANDARD,
+                    carrier_id=tipCarrier,
+                    site=str(site),
+                    tip_pool=TIP_POOL_STANDARD,
+                )
+
+            returnValue = vantage.add_plate(
+                labware_definition=PLATE,
+                carrier_id=plateCarrier,
+                site="1"
             )
-
-        returnValue = vantage.add_plate(
-            labware_definition=PLATE,
-            carrier_id=plateCarrier,
-            site="1"
-        )
-        plateTarget = parseLabwareReturn(returnValue)
+            plateTarget = parseLabwareReturn(returnValue)
         
-        vantage.add_qcg(qcg_type=QCGType.QCG)
+            vantage.add_qcg(qcg_type=QCGType.QCG)
 
-        print("Deck layout built successfully")
+            print("Deck layout built successfully")
 
-        vantage.tip_pool_show_tip_counter(TIP_POOL_HIGH)
-        vantage.tip_pool_show_tip_counter(TIP_POOL_STANDARD)
+            vantage.tip_pool_show_tip_counter(TIP_POOL_HIGH)
+            vantage.tip_pool_show_tip_counter(TIP_POOL_STANDARD)
 
-        vantage.status_light_set_front_light(color=LightColor.GREEN, progress=0)
+        with vantage.section("Load samples", samples=TOTAL_SAMPLES, carriers=NUM_SAMPLE_CARRIERS):
+            vantage.status_light_set_front_light(color=LightColor.GREEN, progress=0)
         
-        samplesRemaining = TOTAL_SAMPLES
-        sampleCarrierLoads = []
-        for carrierId in sampleCarriers:
-            positionCount = min(samplesRemaining, SAMPLE_CARRIER_POSITIONS)
-            sampleCarrierLoads.append((carrierId, positionCount))
-            samplesRemaining -= positionCount
+            samplesRemaining = TOTAL_SAMPLES
+            sampleCarrierLoads = []
+            for carrierId in sampleCarriers:
+                positionCount = min(samplesRemaining, SAMPLE_CARRIER_POSITIONS)
+                sampleCarrierLoads.append((carrierId, positionCount))
+                samplesRemaining -= positionCount
 
-        # Lower the load tray once for all the loading, park the autoload to the right after
-        # the last scan, then raise the tray again.
-        vantage.load_tray_lower()
-        for carrierId, positionCount in sampleCarrierLoads:
-            vantage.autoload_load_carrier_by_id(
-                carrier_id=carrierId,
-                scan_positions=list(range(1, positionCount + 1)),
-            )
-        vantage.autoload_park_right()
-        vantage.load_tray_raise()
+            # Lower the load tray once for all the loading, park the autoload to the right after
+            # the last scan, then raise the tray again.
+            vantage.load_tray_lower()
+            for carrierId, positionCount in sampleCarrierLoads:
+                vantage.autoload_load_carrier_by_id(
+                    carrier_id=carrierId,
+                    scan_positions=list(range(1, positionCount + 1)),
+                )
+            vantage.autoload_park_right()
+            vantage.load_tray_raise()
 
         targetPositions = normalize_positions(plateTarget+"@all", well_order=WellOrder.COL_ASC, total_wells=TOTAL_SAMPLES)
 
-        vantage.add_reagent(
-            reagent_source=reservoirEnzyme,
-            dest_plate=targetPositions,
-            volume=volumeEnzyme,
-            tip_pool=TIP_POOL_STANDARD,
-            liquid_class=liquidClassEnzyme,
-            multi_dispense=False,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_enzyme,
-            optimized_tip_pickup=True,
-            reuse_tips=True
-        )
+        with vantage.section("Add enzyme", volume_ul=volumeEnzyme):
+            vantage.add_reagent(
+                reagent_source=reservoirEnzyme,
+                dest_plate=targetPositions,
+                volume=volumeEnzyme,
+                tip_pool=TIP_POOL_STANDARD,
+                liquid_class=liquidClassEnzyme,
+                multi_dispense=False,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_enzyme,
+                optimized_tip_pickup=True,
+                reuse_tips=True
+            )
         
-        vantage.add_reagent(
-            reagent_source=reservoirBuffer,
-            dest_plate=targetPositions,
-            volume=volumeBuffer,
-            tip_pool=TIP_POOL_HIGH,
-            liquid_class=liquidClassBuffer,
-            multi_dispense=False,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_buffer,
-            optimized_tip_pickup=True,
-            reuse_tips=True,
-        )
+        with vantage.section("Add buffer", volume_ul=volumeBuffer):
+            vantage.add_reagent(
+                reagent_source=reservoirBuffer,
+                dest_plate=targetPositions,
+                volume=volumeBuffer,
+                tip_pool=TIP_POOL_HIGH,
+                liquid_class=liquidClassBuffer,
+                multi_dispense=False,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_buffer,
+                optimized_tip_pickup=True,
+                reuse_tips=True,
+            )
         
-        sourcePositions = [
-            f"{carrierId}@1:{positionCount}" for carrierId, positionCount in sampleCarrierLoads
-        ]
+        with vantage.section("Transfer samples", volume_ul=volumeSample):
+            sourcePositions = [
+                f"{carrierId}@1:{positionCount}" for carrierId, positionCount in sampleCarrierLoads
+            ]
 
-        vantage.replicate_samples(
-            source_plate=sourcePositions,
-            dest_plate=targetPositions,
-            volume_per_replicate=volumeSample,
-            liquid_class=liquidClassSample,
-            tip_pool=TIP_POOL_STANDARD,
-            replicates_per_source=1,
-            aspirate_settings=aspirate_settings,
-            dispense_settings=dispense_settings_sample,
-        )
+            vantage.replicate_samples(
+                source_plate=sourcePositions,
+                dest_plate=targetPositions,
+                volume_per_replicate=volumeSample,
+                liquid_class=liquidClassSample,
+                tip_pool=TIP_POOL_STANDARD,
+                replicates_per_source=1,
+                aspirate_settings=aspirate_settings,
+                dispense_settings=dispense_settings_sample,
+            )
         
         
 except VenusTimeoutError as e:

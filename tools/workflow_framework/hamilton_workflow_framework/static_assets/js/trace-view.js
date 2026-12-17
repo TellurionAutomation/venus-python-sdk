@@ -16,6 +16,7 @@
 
 const CATEGORIES = [
   { id: "terminal", label: "Terminal" },
+  { id: "section", label: "Section" },
   { id: "venus", label: "VENUS" },
   { id: "communication", label: "Communication" },
   { id: "comtrace", label: "COM Trace" },
@@ -24,6 +25,11 @@ const CATEGORIES = [
   { id: "error", label: "Error" },
 ];
 const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.label]));
+// Run log sections (star.section(...)) in a loaded run log (Log Viewer) have no filter
+// chip: they are always shown, as collapsible headers that indent the lines inside them.
+// Live (Script Manager), the SDK's "Section started: ..." / "Section completed: ..." log
+// lines are plain Info lines, shown as they arrive.
+CATEGORY_LABEL.section = "Section";
 // COM Trace is the raw firmware < / > exchange scraped from VENUS's .trc --
 // high volume, so it starts hidden (like Debug); click the chip to reveal it.
 const DEFAULT_HIDDEN_CATEGORIES = new Set(["comtrace", "debug"]);
@@ -31,6 +37,7 @@ const DEFAULT_HIDDEN_CATEGORIES = new Set(["comtrace", "debug"]);
 const HIDDEN_CATEGORIES_KEY = "hamiltonScriptManager.trace.hiddenCategories";
 const WORD_WRAP_KEY = "hamiltonScriptManager.trace.wordWrap";
 const AUTO_SCROLL_KEY = "hamiltonScriptManager.trace.autoScroll";
+
 
 const TRACEBACK_START_RE = /^Traceback \(most recent call last\):/;
 const EXCEPTION_LINE_RE = /^[\w.]+(Error|Exception)(:|$)/;
@@ -258,12 +265,41 @@ function sortKeyOf(entry) {
   return null;
 }
 
+// "completed, 6.135 s — VenusError: ..." for a section's end ({status, duration_seconds, error}).
+function sectionStatusText(end) {
+  const parts = [end.status || "?"];
+  if (end.duration_seconds !== undefined && end.duration_seconds !== null && end.duration_seconds !== "") {
+    parts.push(`${end.duration_seconds} s`);
+  }
+  return parts.join(", ") + (end.error ? ` — ${end.error}` : "");
+}
+
+// A section line's body. The header ("▼ name") gets the section's metadata and, once
+// it has ended, its status; "▶" while collapsed.
+function sectionLineHtml(section, info) {
+  const statusHtml = (end) =>
+    `<span class="trace-sec-status${end.status === "failed" ? " trace-sec-failed" : ""}">${escapeHtml(sectionStatusText(end))}</span>`;
+  if (section.event === "start") {
+    let html =
+      `<span class="trace-sec-caret">${info && info.collapsed ? "▶" : "▼"}</span>` +
+      `<span class="trace-sec-name">${escapeHtml(section.name)}</span>`;
+    if (section.metadata) html += ` <span class="trace-sec-meta">${escapeHtml(section.metadata)}</span>`;
+    if (info && info.end) html += ` ${statusHtml(info.end.section)}`;
+    return html;
+  }
+  return `<span class="trace-sec-caret">▲</span><span class="trace-sec-name">${escapeHtml(section.name)}</span> ${statusHtml(section)}`;
+}
+
 // Full innerHTML for one entry: "[time] Label: body". COM Trace builds its own
-// label; Terminal gets no label (its lines already read cleanly).
-function traceLineHtml(entry) {
+// label; Terminal gets no label (its lines already read cleanly). A section line
+// (entry.section set) is drawn as a header or end marker, with no label.
+function traceLineHtml(entry, sectionInfo) {
   const tsHtml = (t) => `<span class="log-ts">[${escapeHtml(t)}]</span> `;
   if (entry.category === "comtrace") {
     return tsHtml(localClock(entry.timestamp) || "") + renderComTrace(entry.text);
+  }
+  if (entry.category === "section" && entry.section) {
+    return tsHtml(splitTraceLine(entry).time) + sectionLineHtml(entry.section, sectionInfo);
   }
   const { time, body } = splitTraceLine(entry);
   const label = entry.category === "terminal" ? "" : CATEGORY_LABEL[entry.category] || "";
@@ -382,6 +418,12 @@ class TraceView {
     // (continuation lines, bare print()s with an unparseable timestamp) inherit
     // it so they stay glued to whatever preceded them.
     this._lastKey = null;
+    // Run log sections seen so far: id -> { name, sid, collapsed, start, end } (start
+    // and end are their entries). Each entry carries _open, the ids of the sections
+    // around it (outermost first, which sets its indent), and _after, the ids open
+    // after it, which the next entry starts from.
+    this._sections = new Map();
+    this._sectionSeq = 0;
     this.hiddenCategories = loadSet(HIDDEN_CATEGORIES_KEY, DEFAULT_HIDDEN_CATEGORIES);
     this.searchTerm = "";
 
@@ -431,7 +473,68 @@ class TraceView {
   clear() {
     this.entries = [];
     this._lastKey = null;
+    this._sections = new Map();
+    this._sectionSeq = 0;
     this.linesEl.innerHTML = "";
+  }
+
+  // Places *entry* in the section structure from *base*, the ids open just before it.
+  // A start line opens a new section; an end line closes the innermost open section
+  // with its id (or, without one, its name), and anything opened inside it.
+  _nest(entry, base) {
+    entry._open = base;
+    entry._after = base;
+    const s = entry.section;
+    if (!s) return;
+    if (s.event === "start") {
+      const parents = base;
+      const id = `section-${++this._sectionSeq}`;
+      this._sections.set(id, { name: s.name, sid: s.id, collapsed: false, start: entry, end: null });
+      entry._sectionId = id;
+      entry._open = parents;
+      entry._after = [...parents, id];
+      return;
+    }
+    for (let i = base.length - 1; i >= 0; i--) {
+      const info = this._sections.get(base[i]);
+      if (s.id !== undefined && s.id !== null ? info.sid === s.id : info.name === s.name) {
+        info.end = entry;
+        entry._sectionId = base[i];
+        entry._open = base.slice(0, i);
+        entry._after = entry._open;
+        // The header shows the section's status once it has ended.
+        if (info.start._el) this._fillLine(info.start._el, info.start);
+        return;
+      }
+    }
+  }
+
+  // Collapse or expand one section, keeping its header where it is on screen.
+  toggleSection(id) {
+    const info = this._sections.get(id);
+    if (!info) return;
+    info.collapsed = !info.collapsed;
+    const head = info.start._el;
+    const before = head && head.isConnected ? head.getBoundingClientRect().top : null;
+    this._rerender({ keepScroll: true });
+    if (before !== null && info.start._el && info.start._el.isConnected) {
+      this.linesEl.scrollTop += info.start._el.getBoundingClientRect().top - before;
+    }
+  }
+
+  // Expand every section around *entry* (and its own, for an end line).
+  _expandAround(entry) {
+    let changed = false;
+    const ids = [...(entry._open || [])];
+    if (entry._sectionId && entry.section && entry.section.event === "end") ids.push(entry._sectionId);
+    ids.forEach((id) => {
+      const info = this._sections.get(id);
+      if (info && info.collapsed) {
+        info.collapsed = false;
+        changed = true;
+      }
+    });
+    return changed;
   }
 
   get _autoScroll() {
@@ -441,14 +544,22 @@ class TraceView {
   // A whole, already time-ordered trace at once ({timestamp, category, source, text}):
   // one render instead of one DOM insert per line.
   loadAll(lines) {
+    this._sections = new Map();
+    this._sectionSeq = 0;
     this.entries = lines.map((line, index) => ({
       source: line.source,
       level: "OTHER",
       text: simplifyDispatcherLine(typeof line.text === "string" ? line.text : String(line.text ?? "")),
       timestamp: line.timestamp,
       category: line.category,
+      section: line.section && typeof line.section === "object" ? line.section : undefined,
       _key: index,
     }));
+    let base = [];
+    this.entries.forEach((entry) => {
+      this._nest(entry, base);
+      base = entry._after;
+    });
     this._lastKey = this.entries.length;
     this._rerender();
   }
@@ -463,6 +574,7 @@ class TraceView {
     if (!entry) {
       entry = this.entries.find(atOrAfter);
       if (!entry) return false;
+      this._expandAround(entry);
       if (this.hiddenCategories.delete(entry.category)) {
         saveSet(HIDDEN_CATEGORIES_KEY, this.hiddenCategories);
         this._renderFilters();
@@ -505,6 +617,7 @@ class TraceView {
     while (idx > 0 && this.entries[idx - 1]._key > key) idx--;
     if (this.entries.length - idx > REORDER_WINDOW) idx = this.entries.length;
     this.entries.splice(idx, 0, entry);
+    this._nest(entry, idx > 0 ? this.entries[idx - 1]._after || [] : []);
 
     while (this.entries.length > this.maxEntries) {
       const dropped = this.entries.shift();
@@ -519,7 +632,19 @@ class TraceView {
   }
 
   _isVisible(entry) {
-    if (this.hiddenCategories.has(entry.category)) return false;
+    if (entry._open && entry._open.some((id) => this._sections.get(id)?.collapsed)) return false;
+    const isSection = entry.category === "section";
+    if (isSection && entry.section) {
+      const info = this._sections.get(entry._sectionId);
+      // A collapsed section shows only its header (which carries the status).
+      if (entry.section.event === "end") return !(info && info.collapsed) && this._matchesSearch(entry);
+      return true; // headers stay, also while searching, to show where matches are
+    }
+    if (!isSection && this.hiddenCategories.has(entry.category)) return false;
+    return this._matchesSearch(entry);
+  }
+
+  _matchesSearch(entry) {
     if (this.searchTerm) {
       const hay = `${CATEGORY_LABEL[entry.category] || ""} ${entry.text || ""}`.toLowerCase();
       if (!hay.includes(this.searchTerm)) return false;
@@ -531,16 +656,42 @@ class TraceView {
     this.linesEl.scrollTop = this.linesEl.scrollHeight;
   }
 
-  _appendLine(entry) {
-    const line = document.createElement("div");
-    line.className = `log-line log-cat-${entry.category}`;
+  // Builds or refreshes one line's element: indent by the sections around it, and a
+  // section header collapses or expands its section on click.
+  _fillLine(line, entry) {
+    const depth = entry._open ? entry._open.length : 0;
+    const info = entry._sectionId ? this._sections.get(entry._sectionId) : null;
+    const isHead = Boolean(info && entry.section && entry.section.event === "start");
+    let cls = `log-line log-cat-${entry.category}`;
+    if (depth) cls += " trace-in-sec";
+    if (isHead) cls += " trace-sec-head" + (info.collapsed ? " trace-sec-collapsed" : "");
+    else if (entry.category === "section" && entry.section) cls += " trace-sec-endline";
+    line.className = cls;
+    if (depth) line.style.setProperty("--trace-depth", String(depth));
+    else line.style.removeProperty("--trace-depth");
     try {
-      line.innerHTML = traceLineHtml(entry);
+      line.innerHTML = traceLineHtml(entry, info);
     } catch (err) {
       line.textContent = entry.text || "";
     }
+    if (isHead) {
+      line.title = info.collapsed ? "Expand section" : "Collapse section";
+      line.onclick = () => this.toggleSection(entry._sectionId);
+    } else {
+      line.removeAttribute("title");
+      line.onclick = null;
+    }
+  }
+
+  _makeLine(entry) {
+    const line = document.createElement("div");
+    this._fillLine(line, entry);
     entry._el = line;
-    this.linesEl.appendChild(line);
+    return line;
+  }
+
+  _appendLine(entry) {
+    this.linesEl.appendChild(this._makeLine(entry));
     if (this._autoScroll) this._scrollToBottom();
   }
 
@@ -549,14 +700,7 @@ class TraceView {
   // occasional COM-trace line that arrives once later-timestamped lines are
   // already on screen.
   _insertLine(entry, idx) {
-    const line = document.createElement("div");
-    line.className = `log-line log-cat-${entry.category}`;
-    try {
-      line.innerHTML = traceLineHtml(entry);
-    } catch (err) {
-      line.textContent = entry.text || "";
-    }
-    entry._el = line;
+    const line = this._makeLine(entry);
     let ref = null;
     for (let i = idx + 1; i < this.entries.length; i++) {
       const el = this.entries[i]._el;
@@ -569,10 +713,12 @@ class TraceView {
     if (this._autoScroll) this._scrollToBottom();
   }
 
-  _rerender() {
+  // keepScroll: leave the scroll position to the caller (collapsing a section).
+  _rerender({ keepScroll = false } = {}) {
     this.linesEl.innerHTML = "";
     const frag = document.createDocumentFragment();
     this.entries.forEach((e) => {
+      e._el = null;
       let visible;
       try {
         visible = this._isVisible(e);
@@ -580,17 +726,9 @@ class TraceView {
         visible = true;
       }
       if (!visible) return;
-      const line = document.createElement("div");
-      line.className = `log-line log-cat-${e.category}`;
-      try {
-        line.innerHTML = traceLineHtml(e);
-      } catch (err) {
-        line.textContent = e.text || "";
-      }
-      e._el = line;
-      frag.appendChild(line);
+      frag.appendChild(this._makeLine(e));
     });
     this.linesEl.appendChild(frag);
-    if (this._autoScroll) this._scrollToBottom();
+    if (!keepScroll && this._autoScroll) this._scrollToBottom();
   }
 }

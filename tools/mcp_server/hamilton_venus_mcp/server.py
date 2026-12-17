@@ -47,11 +47,11 @@ from hamilton_venus.tools.generate_catalog import regenerate_catalog as _regener
 from hamilton_workflow_framework import WorkflowBackendConfig, WorkflowSession
 from hamilton_workflow_framework.session import BUSY_RUN_STATES
 
-from hamilton_venus_mcp import deck_tracks, venus_api
+from hamilton_venus_mcp import deck_tracks, error_advice, simulation_steps, transport_clearance, venus_api
 from hamilton_venus_mcp.auth import configured_token
 from hamilton_venus_mcp.catalog import CATALOG_BY_INSTRUMENT, CommandSpec, describe_command
 from hamilton_venus_mcp.command_kinds import is_query_command
-from hamilton_venus_mcp.coercion import coerce_kwargs, serialize_result
+from hamilton_venus_mcp.coercion import coerce_kwargs, resolve_labware_constants, serialize_result
 from hamilton_venus_mcp.docs_catalog import DOCS_BY_PATH, DOCS_CATALOG, read_doc_text
 from hamilton_venus_mcp.labware_catalog import LABWARE_CATALOG
 from hamilton_venus_mcp.run_control import RunControl, RunControlError
@@ -175,6 +175,13 @@ _GUIDE = (
     "(from step 2 above) rather than assuming every labware on the deck is reachable by "
     "every tool -- this matters most on a dual-arm Vantage, or any deck with labware placed "
     "on a far track.\n\n"
+    "iSWAP / IPG clearance: the gripper's wrist reaches up to 3 tracks to one side of the carrier "
+    "(or over the site in front or behind), and its fingers take two faces of the plate; portrait "
+    "carriers turn this by 90 degrees. Run check_transport_clearance before a move and pass the "
+    "grip_width / grip_inverse it calls safe; a conflicting move is refused. Check again after any deck "
+    "change: a neighbouring carrier counts. Example: a short plate "
+    "with a tip carrier on its left needs a narrow grip facing the deck's left. Facing is relative "
+    "to the plate: on a plate rotated 180 degrees, flip grip_inverse.\n\n"
     "Moving labware: use the CO-RE grips (add_1ml_core_grip on Legacy STAR channels, add_qcg on "
     "Fluid Motion channels or a Vantage) for on-deck moves whenever the instrument has them -- "
     "they come straight down and need no side clearance. The CO-RE grips are a separate tool, "
@@ -236,6 +243,14 @@ _GUIDE = (
     "tip_eject_mph384, ...) always uses all 384 tips: no partial pickup, tip support or well "
     "subset. To see which wells a selector such as \"Plate1@A1:C3\" expands to without touching "
     "the instrument, call the normalize_positions tool (rows/cols or labware_layouts set the grid).\n\n"
+    "Labware properties (named values on a carrier or rack, e.g. barcode positions or waste "
+    "flags): get_labware_properties(labware_name) reads them, add_labware_property sets one. Names "
+    "are CASE SENSITIVE and most lengths VENUS stores are tenths of a millimetre "
+    "(MlStarCarrierBarcodePos 43 = 4.3 mm), so read_sdk_doc(\"labware_properties.md\") before "
+    "interpreting or setting an MlStar / VStar property: it gives each name, unit, default and whether "
+    "it is for STAR or Vantage. Set the raw "
+    "VENUS number (43, not 4.3; flags 1 or 0), and ask the user before changing one, "
+    "because it can change what the instrument does.\n\n"
     "Replacing a labware definition (e.g. a corrected custom one): register it under a NEW name "
     "-- a definition added with the name of one already loaded is not loaded -- and use that "
     "new name from then on.\n\n"
@@ -308,8 +323,8 @@ _GUIDE = (
     "\"warnings\" must be shown to the user before you continue -- say what the risk is and offer "
     "the longer tips it names.\n\n"
     "To exercise error-recovery in a simulated session: set_simulated_error(module, "
-    "step, error) before a step to make it fail, then clear_simulated_errors() to "
-    "restore normal replies. list_simulatable_errors(module) shows valid values.\n\n"
+    "error, command) before running that command, then clear_simulated_errors(). "
+    "list_simulatable_errors(module) shows the exact texts to use.\n\n"
     "IMPORTANT -- tip_pool_show_tip_counter/tip_pool_show_tip_counters: these open a dialog "
     "on VENUS's own screen, on the instrument PC. Called through this server (locally or "
     "through a hub), there is no way to see or interact with that dialog -- the call simply "
@@ -493,7 +508,7 @@ _INSTRUCTIONS = (
     "the first tip pickup. A script does it itself: if star.simulate reset, else show them.\n\n"
     "Moving labware: CO-RE grips for on-deck moves when the system has them; the iSWAP / IPG "
     "only for off-deck or extended-reach moves, rotations, no CO-RE grips, or when asked (it "
-    "grips from the sides and can hit taller labware next to the target). Keep the grips on for "
+    "can hit taller labware: run check_transport_clearance first). Keep the grips on for "
     "a series of moves and eject them after the last; park the iSWAP after its series.\n\n"
     "Liquid classes: ask what the liquid is if the user hasn't said, then pick with "
     "find_liquid_classes (device, tip, dispense mode, volume), never by name; judge a class by its "
@@ -1499,9 +1514,13 @@ async def connect_instrument(
             active now instead of silently connecting the wrong one. See
             get_session_status to look the current value up if it wasn't captured
             earlier.
+
+    When the user picks the deck layout on a form here, the result's "deck_layout" says which
+    one was loaded.
     """
     _check_connection(expected_connection_id)
     global _deck_choice_pending, _deck_loaded
+    loaded: dict[str, Any] = {}  # the layout picked on the form here, which the AI hasn't seen
     if _deck_choice_pending:
         # The layout is only needed now: ask here (a form when the app can show one), else hand the
         # options back so the AI asks in the chat and calls select_deck_layout.
@@ -1526,12 +1545,20 @@ async def connect_instrument(
             await _session.load_deck(chosen_name, previous=previous)
         _deck_choice_pending = False
         _deck_loaded = chosen_name is not None or previous
+        loaded["deck_layout"] = _deck_label(chosen_name, previous)
+        if previous and options.get("last_layout_summary"):
+            loaded["deck_summary"] = options["last_layout_summary"]
+        loaded["next_step"] = (
+            "The user chose this layout on the form and it is loaded: don't ask for it again. "
+            + ('Before relying on what is on the deck, read it with call_sdk_command("deck_get_current_layout").'
+               if _deck_loaded else "The deck is empty.")
+        )
     async with _lock:
         await _session.connect_instrument(initialize=initialize)
     _status_light.reset()
     _status_light.status("idle")
     await _status_light.set(LightColor.WHITE)
-    return {"connected": _session.is_connected(), "connection_id": _session.connection_id}
+    return {"connected": _session.is_connected(), "connection_id": _session.connection_id, **loaded}
 
 
 @mcp.tool()
@@ -1551,6 +1578,7 @@ async def close_session(expected_connection_id: str | None = None) -> dict[str, 
         await _session.close()
     _deck_choice_pending = _deck_loaded = False
     _deck_suggestion = None
+    _clearance_plans.clear()
     _run_control.reset()
     return {"closed": True}
 
@@ -1709,6 +1737,9 @@ def search_labware(category: str | None = None, search: str | None = None) -> li
         category: Restrict to one category from list_labware_categories (case-insensitive).
         search: Case-insensitive substring match over each entry's name and labware id.
 
+    Pass an entry's "labware_id" as the labware definition to call_sdk_command; "access_path"
+    is only for writing Python scripts.
+
     Carriers (and sample/tube carriers) come with "width_tracks": how many deck tracks they
     take, from their definition. Plan left_track values from it -- never assume a width.
     """
@@ -1804,9 +1835,12 @@ async def _dispatch_sdk_command(name: str, kwargs: dict[str, Any] | None) -> dic
         try:
             result = await asyncio.to_thread(lambda: method(**call_kwargs))
         except VenusError as exc:
-            return _with_command_warnings(
-                {"command": name, "status": "error", "timestamp": time.time(), **_describe_venus_error(exc)}
-            )
+            failure = {"command": name, "status": "error", "timestamp": time.time(), **_describe_venus_error(exc)}
+            if failure.get("error_type") == "VenusCommandFailedError" and not error_advice.is_hardware_command(name):
+                failure["hardware"] = False  # a wrong request, e.g. an unknown labware name: never held
+            elif failure.get("error_type") in error_advice.INSTRUMENT_ERROR_TYPES:
+                failure["advice"] = error_advice.advise(name, failure.get("error_type"), failure.get("message"))
+            return _with_command_warnings(failure)
         return _with_command_warnings({
             "command": name,
             "status": "success",
@@ -1838,6 +1872,7 @@ async def call_sdk_command(
     kwargs: dict[str, Any] | None = None,
     expected_connection_id: str | None = None,
     recovery: bool = False,
+    ignore_clearance_warning: bool = False,
 ) -> dict[str, Any]:
     """Call an SDK command by name (as returned by list_sdk_commands for the active
     session's instrument type), with keyword arguments matching describe_sdk_command's
@@ -1857,6 +1892,9 @@ async def call_sdk_command(
             stop_commands), is journaled without a step number, and is never replayed by
             resume_commands_from. Use for door unlock/lock, tip eject/pickup and the like
             while recovering from a hold.
+        ignore_clearance_warning: iSWAP / IPG moves are refused when the gripper would hit
+            taller labware (see check_transport_clearance). Set True only after the user has
+            looked at the deck and said to go ahead anyway.
 
     Every normal STAR/Vantage command is numbered: its result carries "step". With
     hold_on_error on (start_session / set_hold_on_error), a Cancel-answered instrument
@@ -1869,7 +1907,7 @@ async def call_sdk_command(
     if find_standalone_device(name) is not None:
         return await _dispatch_sdk_command(name, kwargs)
     _prepare_sdk_command(name, kwargs)  # reject a bad name/kwargs before it gets a step number
-    kwargs = dict(kwargs or {})
+    kwargs = resolve_labware_constants(name, dict(kwargs or {}))
     # Carriers by their real width: refuse one that would run off the deck or overlap another
     # (VENUS doesn't catch every overlap), and say which tracks a placed one took.
     placement_problem, placement = deck_tracks.check(name, kwargs)
@@ -1877,6 +1915,12 @@ async def call_sdk_command(
         raise ValueError(placement_problem)
     if recovery:
         return await _run_control.run_recovery(name, kwargs, _dispatch_sdk_command)
+    clearance = await _transport_clearance(name, kwargs) if name in _CLEARANCE_COMMANDS else None
+    if clearance and not clearance["safe"] and not ignore_clearance_warning:
+        raise ValueError(
+            f"{name} not sent. {clearance['message']} Tell the user; if they have checked the deck and "
+            "want this move anyway, repeat it with ignore_clearance_warning=True."
+        )
     # A read-only query (get_*, is_*, ...) leaves the light and the spoke status alone: polling
     # an idle instrument should neither turn it green nor pay a light change first.
     activity = not is_query_command(name)
@@ -1888,6 +1932,11 @@ async def call_sdk_command(
             _status_light.schedule_idle()
         if placement and isinstance(result, dict) and result.get("status") == "success":
             result["deck_tracks"] = placement
+        if clearance and not clearance["safe"] and isinstance(result, dict):  # the user said go ahead
+            result["clearance_warning"] = clearance["message"]
+        # Before _remember_grip: a put has no labware_name, so its plan is found by the held grip.
+        await _recheck_clearance(name, kwargs, result)
+        _remember_grip(name, kwargs, result)
         if name == "instrument_get_configuration" and isinstance(result, dict) and result.get("status") == "success":
             result["note"] = CORE_GRIP_CONFIG_NOTE
         return result
@@ -1900,6 +1949,135 @@ async def call_sdk_command(
             "hold": _run_control.hold,
             "timestamp": time.time(),
         }
+
+
+# -- transport clearance -------------------------------------------------------------------
+#
+# Taller labware beside a plate is checked before an iSWAP / IPG move (see
+# transport_clearance.py), and a move that would hit something is refused. CO-RE grips stay
+# inside the plate's footprint, so their moves aren't checked.
+
+_CLEARANCE_COMMANDS = frozenset({
+    "iswap_transport", "iswap_get_labware", "iswap_put_labware", "iswap_get_labware_complex_movement",
+    "iswap_put_labware_complex_movement",
+})
+# The grip of the labware the iSWAP holds (the kwargs of its get), for checking the put.
+_held_grip: dict[str, Any] | None = None
+# Moves that were asked about and not made yet: labware -> (check arguments, conflicts last
+# reported). An answer only holds for the deck it was worked out on, so these are checked again
+# whenever the deck changes.
+_clearance_plans: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+
+
+def _clearance_arguments(name: str, kwargs: dict[str, Any]) -> dict[str, Any] | None:
+    """transport_clearance.check's arguments for a transport command, or None if there is
+    nothing to check (a put whose get this server didn't see)."""
+    put = name.startswith("iswap_put_")
+    grip = _held_grip if put else kwargs
+    if not grip:
+        return None
+    inverse = grip.get("grip_inverse")
+    rotation = kwargs.get("place_rotation")
+    orientation = kwargs.get("orientation")
+    return {
+        "labware_name": grip.get("labware_name"),
+        "grip_height_above_bottom": grip.get("grip_height_above_bottom"),
+        "grip_width": grip.get("grip_width"),
+        "grip_inverse": getattr(inverse, "value", inverse) is True,
+        "carrier": kwargs.get("carrier"),
+        "site": kwargs.get("site"),
+        "place_rotation": None if rotation is None else (int(rotation) - 1) * 90,
+        "orientation": None if orientation is None else orientation.name.lower(),
+        "pick_up": not put,
+    }
+
+
+async def _transport_clearance(name: str, kwargs: dict[str, Any]) -> dict[str, Any] | None:
+    """The clearance check for a transport command. Never stops a move by failing itself."""
+    try:
+        arguments = _clearance_arguments(name, _prepare_sdk_command(name, kwargs)[1])
+        if arguments is None:
+            return None
+        async with _lock:
+            layout = await asyncio.to_thread(_active_star().deck_get_current_layout)
+        return transport_clearance.check(layout, **arguments)
+    except Exception:  # noqa: BLE001 - an unreadable layout must not block the instrument
+        _logger.warning("Could not check the clearance for %s", name, exc_info=True)
+        return None
+
+
+async def _recheck_clearance(name: str, kwargs: dict[str, Any], result: Any) -> None:
+    """Say so on *result* when a deck change makes an earlier clearance answer wrong."""
+    if not (_clearance_plans and isinstance(result, dict) and result.get("status") == "success"):
+        return
+    if name in _CLEARANCE_COMMANDS:
+        _clearance_plans.pop(str(kwargs.get("labware_name") or (_held_grip or {}).get("labware_name")).lower(), None)
+        return
+    if error_advice.is_hardware_command(name) or is_query_command(name):
+        return
+    try:
+        async with _lock:
+            layout = await asyncio.to_thread(_active_star().deck_get_current_layout)
+        notes = []
+        for labware, (arguments, before) in list(_clearance_plans.items()):
+            now = transport_clearance.check(layout, **arguments)
+            if not now["checked"]:
+                del _clearance_plans[labware]
+            elif now["conflicts"] != before:
+                _clearance_plans[labware] = (arguments, now["conflicts"])
+                notes.append(f"{labware}: {now['message']}")
+        if notes:
+            result["clearance_warning"] = (
+                "The deck changed, so the earlier clearance check no longer holds. Tell the user. "
+                + " ".join(notes))
+    except Exception:  # noqa: BLE001 - the deck change itself succeeded
+        _logger.warning("Could not check the clearance again after %s", name, exc_info=True)
+
+
+def _remember_grip(name: str, kwargs: dict[str, Any], result: Any) -> None:
+    global _held_grip
+    if not (name.startswith("iswap_") and isinstance(result, dict) and result.get("status") == "success"):
+        return
+    _held_grip = _prepare_sdk_command(name, kwargs)[1] if name.startswith("iswap_get_labware") else None
+
+
+@mcp.tool()
+async def check_transport_clearance(
+    labware_name: str,
+    grip_height_above_bottom: float,
+    carrier: str | None = None,
+    site: str | None = None,
+    grip_width: float | None = None,
+    grip_inverse: bool = False,
+    place_rotation: int | None = None,
+) -> dict[str, Any]:
+    """Before moving labware with the iSWAP / IPG: would the gripper hit anything taller
+    around the pick-up or the destination, and which grip is clear? Moves nothing. Returns
+    "conflicts" (what, on which side) and "safe_options" (grip_width and grip_inverse to
+    pass to the transport command). Needs a connected instrument.
+
+    The answer holds only for the deck as it is now: after anything is added, moved or removed
+    (on the neighbouring carriers too), check again before saying a move is clear.
+
+    Args:
+        labware_name: The labware to move.
+        grip_height_above_bottom: As for the transport command.
+        carrier: Destination carrier (with site), if known.
+        site: Destination site.
+        grip_width: The grip width to check; 100 mm or more is a wide grip.
+        grip_inverse: As for the transport command (true = GRIP_FROM_LEFT).
+        place_rotation: Degrees the iSWAP turns before placing, when not the site's own.
+    """
+    async with _lock:
+        layout = await asyncio.to_thread(_active_star().deck_get_current_layout)
+    arguments = {
+        "labware_name": labware_name, "grip_height_above_bottom": grip_height_above_bottom, "carrier": carrier,
+        "site": site, "grip_width": grip_width, "grip_inverse": grip_inverse, "place_rotation": place_rotation,
+    }
+    answer = transport_clearance.check(layout, **arguments)
+    if answer["checked"]:
+        _clearance_plans[labware_name.lower()] = (arguments, answer["conflicts"])
+    return answer
 
 
 # -- stop / resume / resume from ----------------------------------------------------------
@@ -2239,30 +2417,38 @@ async def send_raw_command(
 
 @mcp.tool()
 async def set_simulated_error(
-    module: str, step: str, error: str, channels: list[int] | None = None
+    module: str, error: str, command: str, step: str | None = None, channels: list[int] | None = None
 ) -> dict[str, Any]:
-    """Make the next *step* on *module* fail with *error* on the active (simulated)
-    session's instrument. Writes the chosen error into ``<instrument>_Simulator.cfg``.
+    """Make *command* fail with *error* on the active (simulated) session's instrument. Run
+    that command next, then clear_simulated_errors().
 
-    Only one simulated error is active at a time -- this clears any previous one
-    first (VENUS's firmware simulator misbehaves with several at once), so call
-    it immediately before the step it targets.
+    Nothing is guessed: error and step are the SDK's constant texts exactly (see
+    list_simulatable_errors), and a step the command never sends is refused. Only one simulated
+    error is active at a time; this clears any previous one.
 
     Args:
         module: one of list_simulatable_errors' modules, e.g. "1mL", "IPG", "MPH96".
-        step: firmware step description, e.g. "Aspirate", "Tip Pick Up" (fuzzy-matched).
-        error: error description, e.g. "No tip picked up" (fuzzy-matched), or a
-            "1.<desc>;2.<desc>" per-channel string.
+        error: exact error text, e.g. "Z drive: Step lost.", or a per-channel
+            "1.<text>;2.<text>" string.
+        command: the SDK command that should fail, e.g. "iswap_transport".
+        step: only to pick among the command's steps (iswap_transport: "Get Plate" fails the
+            pick-up, the default; "Place Plate" fails the put-down).
         channels: for a per-channel module (1mL/5mL/X1/MagPip), the channels to
             apply the error to; omit to apply it to all 8 channels.
     """
     star = _active_star()
     async with _lock:
         try:
-            await asyncio.to_thread(star.simulate_error, module, step, error, channels=channels)
+            steps = await asyncio.to_thread(star.list_simulatable_steps, module)
+            errors = await asyncio.to_thread(star.list_simulatable_errors, module)
+            step = simulation_steps.choose_step(command, step, steps)
+            error = simulation_steps.choose_error(error, errors)
+            await asyncio.to_thread(star.simulate_error, module, simulation_steps.exact(step),
+                                    simulation_steps.exact(error), channels=channels)
         except VenusError as exc:
             return {"status": "error", **_describe_venus_error(exc)}
-    return {"status": "success"}
+    return {"status": "success", "armed": {"module": module, "step": step, "error": error},
+            "next": f"Run {command} now."}
 
 
 @mcp.tool()
@@ -2298,11 +2484,14 @@ async def clear_simulated_errors() -> dict[str, Any]:
 @mcp.tool()
 async def list_simulatable_errors(module: str) -> dict[str, Any]:
     """List the error descriptions known for *module* on the active session's
-    instrument (use with set_simulated_error)."""
+    instrument (use with set_simulated_error, which takes these texts exactly).
+    "command_steps" says which steps each SDK command sends."""
     star = _active_star()
     errors = await asyncio.to_thread(star.list_simulatable_errors, module)
     steps = await asyncio.to_thread(star.list_simulatable_steps, module)
-    return {"module": module, "steps": steps, "errors": errors}
+    command_steps = {name: list(sent) for name, sent in simulation_steps.COMMAND_STEPS.items()
+                     if set(sent) <= set(steps)}
+    return {"module": module, "steps": steps, "errors": errors, "command_steps": command_steps}
 
 
 # -- catalog maintenance --------------------------------------------------------------

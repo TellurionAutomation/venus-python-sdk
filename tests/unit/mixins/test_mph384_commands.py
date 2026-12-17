@@ -172,6 +172,7 @@ class TestMPH384Commands:
                 "mixVolume": 0.0,
                 "airTransportRetractDist": 5.0,
                 "useSideTouch": False,
+                "minimizeZMove": False,
             },
         )
 
@@ -184,7 +185,7 @@ class TestMPH384Commands:
         assert params["dispenseMode"] == DispenseMode.JET_EMPTY_TIP.value
         assert params["useSideTouch"] is True
         assert "mphSelection" not in params
-        assert "minimizeZMove" not in params
+        assert params["minimizeZMove"] is False
 
     @pytest.mark.parametrize(
         ("method", "action"), [("mph384_park_back", "parkBack"), ("mph384_park_front", "parkFront")]

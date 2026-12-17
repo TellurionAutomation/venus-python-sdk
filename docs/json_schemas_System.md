@@ -923,6 +923,43 @@ Writes the layout file on the VENUS PC from the sections given, so a layout buil
 }
 ```
 
+#### labware.addLabwareProperty
+Sets a property on a labware item of the deck layout (replacing it if it exists) and saves the layout. `propertyValue` is a string; put JSON text in it for any other type. Carriers are where properties are usually found.
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Deck Layout",
+    "actionName": "labware.addLabwareProperty",
+    "parameters": { "labwareName": "Carrier 1", "propertyName": "MaxPlates", "propertyValue": "5" }
+  }
+}
+```
+
+#### labware.getLabwareProperties
+Returns the properties in the definition of a carrier (`.tml`) or rack (`.rck`); `properties` is left out when there are none. Properties set with `labware.addLabwareProperty` are **not** in this response: they are the labware's `LwProperties` in `deck.getCurrentLayout`. The SDK's `get_labware_properties` merges the two.
+```json
+{
+  "channel": "action",
+  "data": {
+    "category": "Deck Layout",
+    "actionName": "labware.getLabwareProperties",
+    "parameters": { "labwareName": "Carrier 1" }
+  }
+}
+```
+
+**Returns:**
+```json
+{
+  "message": "Labware is a template",
+  "propertyCount": 1,
+  "properties": {
+    "MaxPlates": "5"
+  }
+}
+```
+
 #### labware.removeLabware
 ```json
 {

@@ -36,6 +36,10 @@ The tools are under [`tools/`](../tools/), and each desktop app's folder there i
 | Guide | What it covers |
 |-------|----------------|
 | [Common Patterns](examples/common_patterns.md) | Recommended patterns for transfers, error handling, TADM, and status lights |
+| [Stay-Low Pipetting](examples/stay_low_pipetting.md) | `aspirate_stay_low()`, `dispense_stay_low()`, `mix()`: fixed heights without lifting between steps |
+| [Channel Access](examples/channel_access.md) | `plan_channel_access()`: which channel reaches which position |
+| [Piercing a Foil Seal](examples/pierce_seal.md) | `move_axis_pierce_seal()` |
+| [Travel Lanes](examples/travel_lanes.md) | Lining channels up while the arm moves in X |
 | [Liquid Handling](examples/liquid_handling.md) | `aspirate()`, `dispense()`, `detect_liquid_level()`, settings, non-standard labware, 5mL (XL) channels |
 | [Position and Well Selection](examples/position_and_well_selection.md) | Selector DSL, `normalize_positions`, `SpecResolver`, labware specs |
 | [Deck and Layout](examples/deck_and_layout.md) | `add_carrier()`, `add_plate()`, `add_tip_rack()`, lidded plates |
@@ -72,6 +76,7 @@ The tools are under [`tools/`](../tools/), and each desktop app's folder there i
 |-------|----------------|
 | [StarClient API Reference](star_commands.md) | Complete method listing with signatures and return types (STAR) |
 | [VantageClient API Reference](vantage_commands.md) | Complete method listing with signatures and return types (Vantage) |
+| [Labware Properties](labware_properties.md) | The property names VENUS acts on, their units and defaults |
 | [Static Catalogs](static_catalogs.md) | `LABWARE` and `LIQUID_CLASSES` catalog constants |
 | [Automated Teaching](teaching.md) | Teaching plate positions with the teaching needle and Z-stall searches (`teach_well`) |
 

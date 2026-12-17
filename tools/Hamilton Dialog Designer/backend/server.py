@@ -29,6 +29,8 @@ MAX_LOGO_BYTES = 2 * 1024 * 1024
 THEME_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_\- ]{0,79}\.json$")
 THEME_FORMAT = "hamilton-dialog-theme"
 THEME_COLORS = {"primary", "primaryHover", "sidebar", "accent", "appBackground"}
+# Header text and footer colors were added later, so they are optional: themes saved before them stay valid.
+THEME_OPTIONAL_COLORS = {"headerText", "footerBackground", "footerButton", "footerButtonText"}
 HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 LOGO_DATA = re.compile(r"^data:image/(png|jpeg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/]+=*)$", re.IGNORECASE)
 MAX_BODY = 20 * 1024 * 1024
@@ -84,11 +86,17 @@ def require_sdk_layout() -> None:
 
 
 def ensure_runtime_support() -> None:
-    """Create the loader that exported dialogs import, if the SDK folder lacks it."""
-    loader = DIALOGS_DIR / "runtime.py"
+    """Create the loader and package init that exported dialogs import, if the default SDK dialogs folder lacks them.
+
+    Always targets the built-in package folder, never a custom scripts folder: dialogs import
+    ``hamilton_venus.dialogs.runtime``, so copies elsewhere would never be used.
+    """
+    package = DEFAULT_FOLDERS["scriptsDir"]
+    package.mkdir(exist_ok=True)
+    loader = package / "runtime.py"
     if not loader.exists():
         shutil.copyfile(Path(__file__).with_name("runtime_loader.py"), loader)
-    init = DIALOGS_DIR / "__init__.py"
+    init = package / "__init__.py"
     if not init.exists():
         init.write_text(INIT_SOURCE, encoding="utf-8", newline="\n")
 
@@ -198,7 +206,7 @@ def validate_theme(content: object) -> dict:
         raise ValueError("Unsupported theme template format.")
     colors = content.get("colors")
     # Only the canvas background may be "transparent" (a clear canvas); every other color stays six-digit hex.
-    if not isinstance(colors, dict) or set(colors) != THEME_COLORS or any(
+    if not isinstance(colors, dict) or not THEME_COLORS <= set(colors) <= THEME_COLORS | THEME_OPTIONAL_COLORS or any(
         not isinstance(value, str) or not (HEX_COLOR.fullmatch(value) or (key == "appBackground" and value == "transparent"))
         for key, value in colors.items()
     ):

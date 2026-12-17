@@ -11,6 +11,8 @@ namespace Instruments
 
 function HSLExecuteCommand(variable i_strNamespace, variable i_strCommand, variable i_blnUseDevice);
 
+function OnAbort(  ) void;
+
 namespace VenusSDK
 {
 
@@ -20,6 +22,7 @@ namespace VenusSDK
 
  #include "ASWStandard\\TraceLevel\\TraceLevel.hsl" 
  #include "HSLStrLib.hsl"
+ #include "HSLJson\\HSLJson.hsl"
  #include "..\\Library\\API_Helper.hs_"
  #include "..\\Library\\DeckLoad_Helper.hs_"
  #include "..\\Library\\SDK_GlobalVariables.hsl" 
@@ -47,6 +50,12 @@ function InitializeCommands()
 
 function CallFunctions()
 {
+   object objReturn;
+   object objStatus;
+   object objEntry;
+   variable strReturn;
+   variable strStatusFile(SDK::ActiveLayoutPath + "\\LibraryInitializeStatus.json");
+
    functionFound = API_Helper::GetCurrentCommandDetails(nameSpace, useDevice);
    onerror goto HandleError;
    //Initialize controllers as they are used for the first time
@@ -59,7 +68,33 @@ function CallFunctions()
 
    onerror goto 0;
    return;
-   HandleError : {Trace("Command failed to load...");}
+   HandleError : {
+   variable strError(err.GetDescription());
+   Trace("Command failed to load: ", strError);
+   functionFound = hslFalse;
+
+   HSLJsonLib::Create(objReturn);
+   HSLJsonLib::SetStringProperty(objReturn, "message", "Command failed to load: " + strError);
+   HSLJsonLib::GetJson(objReturn, strReturn);
+   HSLJsonLib::Release(objReturn);
+
+   //Reset the library load status because it failed to load
+   HSLJsonLib::Create(objStatus);
+   HSLJsonLib::Load(objStatus, strStatusFile);
+   HSLJsonLib::Create(objEntry);
+   HSLJsonLib::GetJsonProperty(objStatus, nameSpace, objEntry);
+   HSLJsonLib::SetBooleanProperty(objEntry, "initialized", 0);
+   HSLJsonLib::SetJsonProperty(objStatus, nameSpace, objEntry);
+   HSLJsonLib::Save(objStatus, strStatusFile, 1);
+   HSLJsonLib::Release(objEntry);
+   HSLJsonLib::Release(objStatus);
+  
+   onerror goto 0;
+   API_Helper::Command_Finish(SDK::CurrentID, hslFalse, strReturn);
+   objReturn.ReleaseObject();
+   objStatus.ReleaseObject();
+   objEntry.ReleaseObject();
+}
 }
 
 function LoadAndWaitForCommands()
@@ -93,11 +128,24 @@ function LoadAndWaitForCommands()
    API_Helper::SetCommunicationStatus("Terminate");
 }
 
+function OnAbort(  ) void {
+   SDK::DisableIdleCommunication = 0;
+   SDK::DisableStatusCommunication = 0;
+   SDK::CurrentCommand = "";
+   SDK::CurrentCategory = "";
+   SDK::CurrentCommand = "";
+   API_Helper::SetCommunicationStatus("VENUS Aborted");
+   SDK::IsConnected = hslFalse;
+   API_Helper::SetConnectionStatus();
+   API_Helper::SetIdleStatus(hslTrue);
+}
+
    method main()
    {
       private variable l_strController;
       private variable l_intDeviceIndex;
       private variable l_strDeviceController;
+      ::RegisterAbortHandler( "OnAbort");
       Trace("Instrument Type:  ",instrumentType);
       SDK::BearerToken = bearerToken;
       SDK::InstrumentType = instrumentType;
@@ -165,4 +213,4 @@ function LoadAndWaitForCommands()
    }
 
 } // namespace VenusSDK
-// $$author=Bare_B$$valid=0$$time=2026-10-23 12:16$$checksum=6b3451c6$$length=085$$
+// $$author=Bare_B$$valid=0$$time=2026-12-10 18:06$$checksum=4ffbae07$$length=085$$

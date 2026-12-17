@@ -249,3 +249,8 @@ class TestMagPipAxisStatus:
             names.append(instrument.venus.send_command.await_args.kwargs["action_name"])
 
         assert names == ["channels.MagPip.moveAxis", "channels.MagPip.getStatus"]
+
+
+def test_dispense_magpip_rejects_minimize_z_move(config, mock_async_instrument_class):
+    with VantageClient(config) as client, pytest.raises(ValueError, match="minimize_z_move"):
+        client.dispense_magpip("Plate1@col:1", volumes=10, settings=DispenseSettings(minimize_z_move=True))

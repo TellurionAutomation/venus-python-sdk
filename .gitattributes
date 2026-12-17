@@ -51,3 +51,10 @@ SECURITY.md         export-ignore
 CHANGELOG.md        export-ignore
 *.exe filter=lfs diff=lfs merge=lfs -text
 *.msi filter=lfs diff=lfs merge=lfs -text
+*.vsix binary
+
+# VENUS files (HSL, cfg, layouts) carry a checksum computed over CRLF bytes.
+# Store and check them out byte for byte so every clone or zip download matches.
+sdk_method_structure/** -text
+
+*.sh text eol=lf

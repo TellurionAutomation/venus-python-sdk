@@ -2,7 +2,8 @@
 
 The dialog was built in Hamilton Dialog Designer (tools\\Hamilton Dialog Designer) and exported as
 hamilton_venus.dialogs.Reagent_Addition_Setup. show() blocks until the operator presses Start or
-Cancel, then returns a dict of what was entered, or None if the dialog was cancelled or closed.
+Cancel, then returns a dict of what was entered. The Cancel button sets cancel_button in that dict;
+Esc or closing the window returns None.
 
 Returned keys (see the docstring of the exported module):
     run_name        str    free text
@@ -43,7 +44,7 @@ values = Reagent_Addition_Setup.show(
     suggested_run="Reagent-2026-11-13",
     plate_types=["COS_96_DW_1ML", "COS_96_DW_2ML", "COS_96_DW_500UL"],
 )
-if values is None:
+if values is None or values["cancel_button"]:
     raise SystemExit("Operator cancelled the setup.")
 
 # Values come back as typed in the dialog, so check them before touching the instrument.

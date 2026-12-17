@@ -29,6 +29,7 @@ from hamilton_venus.mixins import (
     AutoloadCommandsMixin,
     ChannelCommandsMixin,
     Channels5mLCommandsMixin,
+    ChannelToolsCommandsMixin,
     CompoundCommandsMixin,
     ConfigurationCommandsMixin,
     DeckCommandsMixin,
@@ -44,6 +45,7 @@ from hamilton_venus.mixins import (
     MPH96CommandsMixin,
     MPH384CommandsMixin,
     PipettingArmCommandsMixin,
+    PipettingToolsCommandsMixin,
     SampleTrackingCommandsMixin,
     SplitWellCommandsMixin,
     StatusCommandsMixin,
@@ -65,6 +67,7 @@ class StarClient(
     FirmwareCommandsMixin,
     ErrorSimulatorCommandsMixin,
     PipettingArmCommandsMixin,
+    PipettingToolsCommandsMixin,
     AutoloadCommandsMixin,
     StatusLightCommandsMixin,
     DeckCommandsMixin,
@@ -75,6 +78,7 @@ class StarClient(
     LabwareDefinitionCommandsMixin,
     ChannelCommandsMixin,
     Channels5mLCommandsMixin,
+    ChannelToolsCommandsMixin,
     MPH96CommandsMixin,
     MPH384CommandsMixin,
     TransportCommandsMixin,
@@ -123,6 +127,10 @@ class StarClient(
     - :class:`~hamilton_venus.mixins.LabwareCommandsMixin` — deck labware management
     - :class:`~hamilton_venus.mixins.LabwareDefinitionCommandsMixin` — labware definitions
     - :class:`~hamilton_venus.mixins.ChannelCommandsMixin` — pipetting commands
+    - :class:`~hamilton_venus.mixins.ChannelToolsCommandsMixin` — channel access planning, travel
+      lanes, foil piercing, volume/height calculations and liquid volume measurement
+    - :class:`~hamilton_venus.mixins.PipettingToolsCommandsMixin` — fixed-height pipetting over
+      firmware
     - :class:`~hamilton_venus.mixins.MPH96CommandsMixin` — 96-channel head commands
     - :class:`~hamilton_venus.mixins.MPH384CommandsMixin` — 384-channel head commands
     - :class:`~hamilton_venus.mixins.TransportCommandsMixin` — transport commands

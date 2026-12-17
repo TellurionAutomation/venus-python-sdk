@@ -1150,10 +1150,17 @@ def _run_tip_reload_prompt_cycle(client, tip_pool, required, available, *, comma
         )
         return False, available, None
 
+    # The operator has to reach the deck to reload: unlock the front cover
+    # (and lower the Vantage load tray) before VENUS's tip counter dialog
+    # opens, then make sure the cover is closed again, lock it (and raise the
+    # tray) once the dialog is closed, before the run carries on.
+    _open_deck_for_operator(client)
     try:
         client.tip_pool_show_tip_counter(tip_pool)
     except Exception as exc:
         print(f"[script-runner] Tip counter dialog for {tip_pool!r} failed: {exc}", flush=True)
+    finally:
+        _secure_deck_after_operator(client)
     # Re-query rather than trust anything off the dialog's own response --
     # reloading is exactly when rack composition (and so total_capacity)
     # changes, so this is the one moment it's worth paying for a fresh
@@ -1171,6 +1178,55 @@ def _run_tip_reload_prompt_cycle(client, tip_pool, required, available, *, comma
         flush=True,
     )
     return True, available, total_capacity
+
+
+def _open_deck_for_operator(client):
+    # Unlock the front cover, and lower the load tray on a Vantage (only
+    # VantageClient has load_tray_lower), so the operator can reach the deck.
+    # Best-effort: a failure is logged and the reload carries on.
+    try:
+        client.front_cover_unlock()
+    except Exception as exc:
+        print(f"[script-runner] Could not unlock the front cover: {exc}", flush=True)
+    if hasattr(client, "load_tray_lower"):
+        try:
+            client.load_tray_lower()
+        except Exception as exc:
+            print(f"[script-runner] Could not lower the load tray: {exc}", flush=True)
+
+
+def _secure_deck_after_operator(client):
+    # After the operator is done at the deck: wait for the front cover to be
+    # closed (prompting until it is; a simulated run assumes it is closed),
+    # lock it, then raise the load tray on a Vantage. The prompt has only an
+    # OK button -- no Cancel, so a misclick can't end the run. Its only other
+    # answer is None, when STOP clears pending dialogs: the run is ending, so
+    # nothing is locked or moved with the cover open.
+    if not getattr(client, "simulate", False):
+        while True:
+            try:
+                closed = client.front_cover_is_closed().return_parameters.is_closed
+            except Exception as exc:
+                print(f"[script-runner] Could not read the front cover state: {exc}", flush=True)
+                break
+            if closed:
+                break
+            if _tk_dialog_request(
+                "showwarning",
+                "Close the front cover",
+                "The front cover is open. Close it, then press OK to lock it and continue the run.",
+            ) is None:
+                print("[script-runner] Run stopped while waiting for the front cover to be closed.", flush=True)
+                return
+    try:
+        client.front_cover_lock()
+    except Exception as exc:
+        print(f"[script-runner] Could not lock the front cover: {exc}", flush=True)
+    if hasattr(client, "load_tray_raise"):
+        try:
+            client.load_tray_raise()
+        except Exception as exc:
+            print(f"[script-runner] Could not raise the load tray: {exc}", flush=True)
 
 
 def _ensure_tip_availability(client, tip_pool, required):
@@ -1219,16 +1275,27 @@ def _make_tip_reload_prompt(client):
 
     Unlike `_ensure_tip_availability` above, this runs exactly one prompt
     cycle per call -- `ensure_tips_available` owns the retry loop itself (it
-    re-checks availability via `tip_pool_reset_tip_counter` +
-    `tip_pool_get_available_tips` after a truthy return, and re-invokes this
-    callback, with `attempt` incremented, if still short).
+    re-checks availability via `tip_pool_get_available_tips` after a truthy
+    return, and re-invokes this callback, with `attempt` incremented, if
+    still short).
+
+    The operator updates the counter in VENUS's tip counter dialog, so a
+    successful cycle returns `TipReloadResult.COUNTER_UPDATED`: the SDK then
+    re-checks without `tip_pool_reset_tip_counter`, which would mark every
+    position full and undo the operator's edits. An SDK without
+    `TipReloadResult` gets a plain True (and still resets).
     """
+    try:
+        from hamilton_venus import TipReloadResult
+        updated = TipReloadResult.COUNTER_UPDATED
+    except ImportError:
+        updated = True
 
     def _on_tip_reload_prompt(context):
         reloaded, _available, _capacity = _run_tip_reload_prompt_cycle(
             client, context.tip_pool, context.required, context.available, command=context.command
         )
-        return reloaded
+        return updated if reloaded else False
 
     return _on_tip_reload_prompt
 

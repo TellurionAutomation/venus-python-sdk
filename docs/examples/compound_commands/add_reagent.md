@@ -283,6 +283,8 @@ with StarClient(deck_name="MyDeck", on_tip_reload_prompt=on_reload) as star:
 	)
 ```
 
+Returning `True` tells the SDK that full racks were loaded, so it resets the tip counter before checking again. If the callback updates the counter itself, for example with `star.tip_pool_show_tip_counter(ctx.tip_pool)` so the operator marks which positions hold tips, return `TipReloadResult.COUNTER_UPDATED` (from `hamilton_venus`) instead. The SDK then checks again without a reset, which would otherwise undo the operator's edits.
+
 The callback receives a context object with:
 
 | Attribute | Type | Description |

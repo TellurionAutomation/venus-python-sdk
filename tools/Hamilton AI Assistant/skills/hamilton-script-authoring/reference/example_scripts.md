@@ -24,9 +24,13 @@ Where the Vantage version differs from the STAR one beyond the client and the st
 
 | Script | Shows |
 |---|---|
+| `stay_low_pipetting.py` | Aspirate, dispense and mix at fixed heights with `*_stay_low` / `mix` (firmware moves); 5 mL and 96 head parts on a STAR |
+| `channel_access.py` | `plan_channel_access`: which channel reaches which position, for wells and tube carriers |
+| `pierce_seal.py` | Pierce a foil with `move_axis_pierce_seal`, then pipette through it |
+| `travel_lanes.py` | Line the channels up in travel lanes while the arm moves in X (`TravelLaneSite`) |
 | `aspirate_liquid_level.py` | Aspirate from a trough with capacitive LLD and read the detected liquid level |
-| `tube_to_plate_example.py` | Tubes to a deep well plate with `add_reagent` and `replicate_samples`, two tip pools, autoload with barcode scan. **Dialogs** |
-| `tube_carriers_to_deep_well_plate.py` | Tubes to a deep well plate with low-level `tip_pickup` / `aspirate` / `dispense` / `tip_eject` in batches of 8; simulated error injection. **Dialogs** |
+| `tube_to_plate_example.py` | Tubes to a deep well plate with `add_reagent` and `replicate_samples`, two tip pools, autoload with barcode scan; split into run log sections. **Dialogs** |
+| `tube_carriers_to_deep_well_plate.py` | Tubes to a deep well plate with low-level `tip_pickup` / `aspirate` / `dispense` / `tip_eject` in batches of 8 (a nested section per batch); simulated error injection. **Dialogs** |
 | `mastermix_tubes_to_384_plate.py` | 4 tubes to every well of a 384 plate, tips reused, custom dispense order around the 9 mm channel pitch |
 | `normalize_samples_pandas.py` | Worklist built with pandas: per-well sample and diluent volumes to a target concentration |
 | `magnet_elution_transfer.py` | Move a plate onto an Alpaqua magnet, then transfer the cleared eluent to a clean plate |
@@ -67,6 +71,7 @@ Where the Vantage version differs from the STAR one beyond the client and the st
 | `copy_liquid_class.py` | Copy a liquid class under a new name and push it to the database |
 | `simulate_firmware_error.py` | Inject a simulated firmware error and watch the error profile recover it |
 | `run_log_com_trace.py` | Run log with the firmware COM trace embedded |
+| `run_log_sections.py` | Named, nested run log sections (`star.section(...)` as `with` and as a decorator), then the finished run's section tree (`build_section_tree`) |
 | `teach_plate_well.py` | Teach a plate's position with the teaching needle and save it |
 | `register_taught_locations.py` | Write taught offsets and positions for VENUS to apply |
 

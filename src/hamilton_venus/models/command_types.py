@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeAlias
 
@@ -234,6 +235,10 @@ class SetTipCounterParameters(_WireModel):
 
 class ShowTipCountersParameters(_WireModel):
     tip_pools: list[str] | None = Field(None, alias="tipPools")
+
+
+class ResetTipCountersParameters(_WireModel):
+    tip_pools: list[str] = Field(..., alias="tipPools", min_length=1)
 
 
 class LayoutCarrierSiteParameters(_WireModel):
@@ -575,6 +580,7 @@ class DispenseParameters(_WireModel):
     touch_off: int | list[int] = Field(0, alias="touchOff")
     touch_off_height: float | list[float] = Field(1.0, alias="touchOffHeight")
     use_side_touch: bool = Field(False, alias="useSideTouch")
+    minimize_z_move: bool = Field(False, alias="minimizeZMove")
     adc: bool | None = Field(None, alias="ADC")
 
 
@@ -672,7 +678,7 @@ class MagPipDispenseOnTheFlyParameters(_WireModel):
 
 
 class MPH96TipPickupParameters(_WireModel):
-    labware_id: str | None = Field(None, alias="labwareId")
+    labware_id: str | None = Field(None, alias="labwareName", validation_alias=AliasChoices("labwareName", "labwareId"))
     tip_pool: str | None = Field(None, alias="tipPool")
     pre_air_aspirate: MPH96PreAirAspirate = Field(MPH96PreAirAspirate.DISABLED, alias="preAirAspirate")
     pre_air_volume: float | None = Field(None, alias="preAirVolume")
@@ -728,6 +734,7 @@ class MPH96TipEjectParameters(_WireModel):
         validation_alias=AliasChoices("mphSelection", "mphPattern"),
     )
     eject_mode: EjectMode = Field(EjectMode.WASTE, alias="ejectMode")
+    tip_pool: str | None = Field(None, alias="tipPool")
 
 
 class MPH96DetectLiquidLevelParameters(_WireModel):
@@ -772,6 +779,7 @@ class MPH384LiquidHandlingParameters(_WireModel):
     mix_volume: float = Field(0.0, alias="mixVolume")
     air_transport_retract_dist: float = Field(5.0, alias="airTransportRetractDist")
     use_side_touch: bool | None = Field(None, alias="useSideTouch")
+    minimize_z_move: bool | None = Field(None, alias="minimizeZMove")
 
 
 class MPH384MoveAxisParameters(_WireModel):
@@ -1197,6 +1205,25 @@ class ChannelTADM(_ResponseModel):
     tadm_curves: list[ChannelTADMCurve] = Field(default_factory=list, alias="tadmCurves")
 
 
+class LiquidLevelChannelData(_ResponseModel):
+    """What one channel found: height above the container bottom and the matching volume."""
+
+    channel: int = 0
+    liquid_level_mm: float = Field(0.0, alias="liquidLevel_mm")
+    liquid_volume_ul: float = Field(0.0, alias="liquidVolume_uL")
+
+
+class DetectLiquidLevelReturnParameters(_ResponseModel):
+    channels: list[LiquidLevelChannelData] = Field(default_factory=list)
+
+
+class DetectLiquidLevelResponse(CommandResponse):
+    return_parameters: DetectLiquidLevelReturnParameters = Field(
+        default_factory=DetectLiquidLevelReturnParameters,
+        alias="returnParameters",
+    )
+
+
 class AspirationChannelData(_ResponseModel):
     """Per-channel result of a 1mL-channel aspirate.
 
@@ -1449,6 +1476,10 @@ class TipCounterSummary(_ResponseModel):
 class ShowTipCountersReturnParameters(_ResponseModel):
     tip_counters: list[TipCounterSummary] = Field(default_factory=list, alias="tipCounters")
     cancel_selected: bool = Field(False, alias="cancelSelected")
+
+
+class ResetTipCountersReturnParameters(_ResponseModel):
+    tip_counters_reset: list[str] = Field(default_factory=list, alias="tipCountersReset")
 
 
 class ShowTipCounterReturnParameters(_ResponseModel):
@@ -1755,6 +1786,13 @@ class ShowTipCounterResponse(CommandResponse):
 class ShowTipCountersResponse(CommandResponse):
     return_parameters: ShowTipCountersReturnParameters = Field(
         default_factory=ShowTipCountersReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class ResetTipCountersResponse(CommandResponse):
+    return_parameters: ResetTipCountersReturnParameters = Field(
+        default_factory=ResetTipCountersReturnParameters,
         alias="returnParameters",
     )
 
@@ -2302,6 +2340,54 @@ class LabwareCoordinatesResponse(CommandResponse):
         default_factory=LabwareCoordinatesReturnParameters,
         alias="returnParameters",
     )
+
+
+class LabwarePropertiesParameters(_WireModel):
+    labware_name: str = Field(..., alias="labwareName")
+
+
+class LabwarePropertiesReturnParameters(_ResponseModel):
+    """What ``labware.getLabwareProperties`` returns: the properties stored on a carrier or rack.
+
+    ``properties`` maps each property name to its stored value. A value from the labware
+    definition or from the deck layout can already be a number, list or dict; :meth:`decoded`
+    also turns a string that holds JSON (such as ``"true"``) into a Python value.
+    ``properties`` is empty when the labware has none.
+    """
+
+    message: str = ""
+    property_count: int = Field(0, alias="propertyCount")
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+    def decoded(self, name: str, default: Any = None) -> Any:
+        """Return property *name* with JSON text decoded (``"5"`` -> ``5``, ``'{"a": 1}'`` -> ``{"a": 1}``).
+
+        Text that is not valid JSON is returned as it is, so a plain string comes back unchanged.
+        A string that happens to look like JSON (``"5"``) cannot be told apart from a number.
+        Property names are case sensitive. *default* is returned for an unknown name.
+        """
+        if name not in self.properties:
+            return default
+        value = self.properties[name]
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return value
+        return value
+
+
+class LabwarePropertiesResponse(CommandResponse):
+    return_parameters: LabwarePropertiesReturnParameters = Field(
+        default_factory=LabwarePropertiesReturnParameters,
+        alias="returnParameters",
+    )
+
+
+class LayoutAddLabwarePropertyParameters(_WireModel):
+    labware_name: str = Field(..., alias="labwareName")
+    property_name: str = Field(..., alias="propertyName")
+    property_value: str = Field(..., alias="propertyValue")
 
 
 class LayoutShiftLabwareParameters(_WireModel):

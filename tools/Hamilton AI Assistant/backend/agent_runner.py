@@ -48,9 +48,10 @@ from claude_agent_sdk import (
     UserMessage,
 )
 from claude_agent_sdk.types import PermissionResultAllow, PermissionResultDeny
+from hamilton_venus_mcp import error_advice
 from hamilton_venus_mcp.hardware_policy import LIVE_SESSION, ONCE, session_status_in, simulated_after
 
-from backend import connection, elicitation_bridge
+from backend import connection, elicitation_bridge, spoke_watch, status
 from backend.auth_methods import INHERITED_CREDENTIALS, AuthError, AuthMethods
 from backend import conversations as conversation_store
 from backend.config import HAMILTON_SKILLS, BackendConfig
@@ -81,6 +82,13 @@ directory; there is no shell, and Read works only inside the skills folder.
 - Before a sequence of pipetting or transport steps, say briefly what you are about to do. \
 After it, report what happened, including any errors and how they were resolved.
 - Keep answers short and plain; the user is at the instrument, not reading code.
+- When a command comes back "held", or fails with an instrument error, tell the user before doing \
+anything else and end your turn: what failed, the suggested action, the recovery options, what to \
+check and how to prevent it (the result's "advice"). An error marked "hardware": false is a mistake \
+in the request (a wrong name, an occupied site): correct it and carry on. Never resume, retry, release or send a \
+recovery command without their answer; read-only checks (get_*, is_*) are fine. The app holds \
+failed steps for this, so don't change hold_on_error or the error profile unless the user asks.
+- A transport clearance check holds only for the deck as it was then. After labware or a carrier is added, moved or removed, run check_transport_clearance again before describing or making a move; a neighbouring carrier counts. When a result carries clearance_warning, tell the user.
 - The instrument server's own instructions are only a summary: before doing something new \
 (deck building, transport, liquid classes, tip counters, scripts, ...), read its full guide \
 with get_usage_guide(search=...).
@@ -144,6 +152,16 @@ def venus_session_name(title: str | None) -> str | None:
     name = " ".join(_NOT_IN_VENUS_NAME.sub(" ", title).split())[:VENUS_NAME_CHARS].strip()
     return name or None
 
+
+# Every session the app starts holds a failed step and returns at once (instead of blocking on
+# a prompt nobody sees), so the assistant can tell the user and wait for their choice.
+HOLD_ON_ERROR = {"hold_on_error": True, "error_profile": "cancel_all"}
+# Instrument tools whose result is, or contains, a command's outcome.
+_COMMAND_TOOLS = ("call_sdk_command", "poll_sdk_command_until", "await_command_step",
+                  "resume_commands", "resume_commands_from")
+# Tools after which a held step may no longer be held.
+_HOLD_ENDING_TOOLS = ("resume_commands", "resume_commands_from", "release_command_hold",
+                      "await_command_step", "start_session", "close_session")
 
 # What a spoke reports (hamilton_venus_mcp.server.SPOKE_STATUSES).
 SPOKE_STATUSES = ("idle", "running", "error", "hold", "paused", "terminated")
@@ -228,6 +246,10 @@ class AgentRunner:
         self._operator_ui: str | None = None
         # What the local spoke last pushed (connection.SPOKE_EVENTS_PATH).
         self._spoke_status: dict[str, Any] | None = None
+        # Instrument error cards still open: card id -> {"key", "target", "held"}; and every
+        # failure already shown, so repeated results about one hold raise one card.
+        self._error_cards: dict[str, dict[str, Any]] = {}
+        self._errors_seen: set[tuple[Any, ...]] = set()
         # The conversation's title, and whether the user gave it ("user") or it came from the
         # first message ("auto"). A user's title always names the VENUS session.
         self._title: str | None = None
@@ -235,6 +257,9 @@ class AgentRunner:
         # Open approval / form cards: card id -> what the user is asked (for the status strip).
         self._card_labels: dict[str, str] = {}
         elicitation_bridge.set_handler(self._answer_form)
+        # A network spoke or hub can't reach this app, so the app reads their state itself.
+        self._watcher = spoke_watch.SpokeWatcher(self._watch_plan, self.on_spoke_state, self.on_spoke_unreachable)
+        self._answering: set[str] = set()
 
     # -- subscribers -------------------------------------------------------------------
 
@@ -245,6 +270,10 @@ class AgentRunner:
     def subscribe(self, send: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         """Register a page; returns the replay it should render first."""
         self._subscribers.add(send)
+        try:
+            self._watcher.start()
+        except RuntimeError:  # no event loop (a test subscribing directly)
+            pass
         return {"type": "replay", "events": list(self._events), "busy": self.busy}
 
     def unsubscribe(self, send: Callable[[dict[str, Any]], None]) -> None:
@@ -395,7 +424,7 @@ class AgentRunner:
         simulated = {target: state["simulated"] for target, state in self._sessions.items()}
         decision = decide(tool_name, tool_input, simulated, self._granted)
         name = short_name(tool_name)
-        named = self._with_session_name(name, tool_input, is_hub_tool(tool_name))
+        named = self._with_session_defaults(name, tool_input, is_hub_tool(tool_name))
         if decision.action == "allow":
             return PermissionResultAllow(updated_input=named)
         if decision.action == "refuse":
@@ -511,6 +540,7 @@ class AgentRunner:
                     })
                     call = self._tool_calls.pop(block.tool_use_id, None)
                     if call is not None and not block.is_error:
+                        self._track_errors(call, text)
                         self._track_session(call, text)
         elif isinstance(message, ResultMessage):
             self._note_engine_session(message.session_id)
@@ -535,7 +565,7 @@ class AgentRunner:
             self._emit({"type": "engine_session", "session_id": session_id})
 
     def _target_results(
-        self, name: str, tool_input: dict[str, Any], hub: bool, result_text: str
+        self, name: str, tool_input: dict[str, Any], hub: bool, result_text: str, *, include_failed: bool = False
     ) -> list[tuple[str, str, dict[str, Any], str]]:
         """(target, instrument tool, its arguments, its result text) for each spoke call a
         successful tool result covers -- one for a direct server, one per spoke via a hub."""
@@ -553,7 +583,7 @@ class AgentRunner:
         return [
             (target, inner, arguments, json.dumps(payload))
             for target, payload in payloads.items()
-            if payload.get("status") != "error"  # the hub's envelope for a failed spoke call
+            if include_failed or payload.get("status") != "error"  # the hub's envelope for a failed spoke call
         ]
 
     def _track_session(self, call: tuple[str, dict[str, Any], bool], result_text: str) -> None:
@@ -604,6 +634,89 @@ class AgentRunner:
             self._emit({"type": "session_state", "target": target, **state,
                         "live_control": live_grant in self._granted, "focus": self._focus})
 
+    # -- instrument errors ---------------------------------------------------------------
+
+    def _track_errors(self, call: tuple[str, dict[str, Any], bool], result_text: str) -> None:
+        """Raise a card for a held or failed command in this tool result, and close the cards
+        of holds it ended."""
+        name, tool_input, hub = call
+        for target, tool, _, text in self._target_results(name, tool_input, hub, result_text, include_failed=True):
+            result = _json_dict(text)
+            if result is None:
+                continue
+            if tool in _HOLD_ENDING_TOOLS:
+                self._close_ended_holds(target, tool, result)
+            if tool in _COMMAND_TOOLS:
+                self._note_command_outcome(target, result)
+
+    def _note_command_outcome(self, target: str, result: dict[str, Any]) -> None:
+        hold = result.get("hold") if isinstance(result.get("hold"), dict) else None
+        # resume_* answer with the run control summary, the command's outcome under "result";
+        # poll_sdk_command_until puts a failed command under "error".
+        if "journal" in result:
+            outcome = result.get("result") if isinstance(result.get("result"), dict) else {}
+        elif "reached" in result and isinstance(result.get("error"), dict):
+            outcome = {"command": result.get("command"), "status": "error", **result["error"]}
+        else:
+            outcome = result
+        if hold and hold.get("reason") == "error":
+            error = hold.get("error") if isinstance(hold.get("error"), dict) else {}
+            self._raise_error_card(
+                (target, "held", hold.get("step"), hold.get("since")), target, held=True,
+                command=hold.get("command"), step=hold.get("step"), error_type=error.get("error_type"),
+                message=error.get("message"), advice=error.get("advice"))
+        elif (outcome.get("status") == "error"
+              and outcome.get("error_type") in error_advice.INSTRUMENT_ERROR_TYPES):
+            self._raise_error_card(
+                (target, "error", outcome.get("command"), outcome.get("timestamp")), target, held=False,
+                command=outcome.get("command"), step=outcome.get("step"), error_type=outcome.get("error_type"),
+                message=outcome.get("message"), advice=outcome.get("advice"))
+
+    def _raise_error_card(
+        self, key: tuple[Any, ...], target: str, *, held: bool, command: Any, step: Any, error_type: Any,
+        message: Any, advice: Any = None, **extra: Any,
+    ) -> None:
+        if key in self._errors_seen:
+            return
+        # Only the instrument's hardware needs a recovery card: a rejected layout command or
+        # query is the assistant's to correct.
+        if command and error_type == "VenusCommandFailedError" and not error_advice.is_hardware_command(str(command)):
+            return
+        self._errors_seen.add(key)
+        card_id = uuid.uuid4().hex
+        if not isinstance(advice, dict):
+            advice = error_advice.advise(str(command or ""), error_type, str(message or ""))
+        if not held and error_type == "VenusCommandFailedError":
+            advice = {**advice, "options": []}  # nothing is held: there is no step to resume or cancel
+        self._error_cards[card_id] = {"key": key, "target": target, "held": held}
+        self._emit({"type": "instrument_error", "id": card_id, "target": target, "held": held, "command": command,
+                    "step": step, "error_type": error_type, "message": error_advice.readable(message),
+                    "advice": advice, **extra})
+
+    def _resolve_error_card(self, card_id: str, outcome: str) -> None:
+        if self._error_cards.pop(card_id, None) is not None:
+            self._emit({"type": "instrument_error_resolved", "id": card_id, "outcome": outcome})
+
+    def _close_ended_holds(self, target: str, tool: str, result: dict[str, Any]) -> None:
+        hold = result.get("hold") if isinstance(result.get("hold"), dict) else None
+        if tool in ("start_session", "close_session"):
+            outcome = "Session ended"
+        elif tool == "release_command_hold":
+            outcome = "Step cancelled"
+        elif result.get("status") == "success" or (isinstance(result.get("result"), dict)
+                                                  and result["result"].get("status") == "success"):
+            outcome = "Step completed"
+        elif hold is None and ("journal" in result or result.get("status") == "error"):
+            outcome = "Hold ended"
+        else:
+            return
+        for card_id, card in list(self._error_cards.items()):
+            # A new hold in this same result keeps its own card (it is raised after this).
+            if card["target"] == target and (card["held"] or tool in ("start_session", "close_session")):
+                if hold and card["key"] == (target, "held", hold.get("step"), hold.get("since")):
+                    continue
+                self._resolve_error_card(card_id, outcome)
+
     def session_view(self) -> dict[str, Any]:
         """The instrument sessions, for the status panel."""
         return {
@@ -653,29 +766,184 @@ class AgentRunner:
         if notify and source == "user" and any(s.get("simulated") is not None for s in self._sessions.values()):
             self._emit({"type": "notice", "message": "VENUS shows the new title from the next session start."})
 
-    def _with_session_name(self, tool: str, tool_input: dict[str, Any], hub: bool) -> dict[str, Any] | None:
-        """start_session's input with the title the user gave the conversation as its VENUS
-        session name (pre-filled in start_session's form, where it can still be changed), or None
-        to leave the input as it is. A title taken from the first message is not used: a
-        sentence makes a poor run name."""
+    def _with_session_defaults(self, tool: str, tool_input: dict[str, Any], hub: bool) -> dict[str, Any] | None:
+        """start_session's input with what the app always sets -- failed steps are held
+        (HOLD_ON_ERROR) -- and the title the user gave the conversation as its VENUS session
+        name (pre-filled in start_session's form, where it can still be changed). None leaves
+        the input as it is. A title taken from the first message is not used: a sentence makes
+        a poor run name."""
+        extra: dict[str, Any] = dict(HOLD_ON_ERROR)
         name = venus_session_name(self._title) if self._title_source == "user" else None
-        if name is None:
-            return None
+        if name is not None:
+            extra["session_name"] = name
         if hub and tool == "call_tool_on" and tool_input.get("tool_name") == "start_session":
             arguments = tool_input.get("arguments") if isinstance(tool_input.get("arguments"), dict) else {}
-            return {**tool_input, "arguments": {**arguments, "session_name": name}}
+            return {**tool_input, "arguments": {**arguments, **extra}}
         elif not hub and tool == "start_session":
-            return {**tool_input, "session_name": name}
+            return {**tool_input, **extra}
         return None
 
     def on_spoke_event(self, payload: dict[str, Any]) -> None:
         """A status change the local spoke pushed (idle / running / error / hold / paused /
         terminated); shown live, not part of the conversation."""
+        # A command still waiting on a prompt never returns a result, so the spoke's events
+        # are the only way to hear about it.
+        if payload.get("type") == "operator_prompt":
+            title = payload.get("title") or "The instrument is waiting for an answer."
+            options = [{"id": a, "label": str(a).capitalize()} for a in payload.get("top_level_actions") or []]
+            self._raise_error_card(
+                ("", "prompt", payload.get("error_uuid")), "", held=False, command=None, step=None,
+                error_type="OperatorPrompt", message=f"{title} ({payload.get('code')})",
+                advice={"summary": "A command is waiting for an answer to an instrument error.",
+                        "suggested_action": "stop",
+                        "suggested": "Press Stop, then tell the assistant which option to take.",
+                        "ask_user": ["Is there tall labware or an obstruction where the instrument stopped?"],
+                        "prevention": [], "options": options},
+                error_uuid=payload.get("error_uuid"))
+            return
+        if payload.get("type") == "operator_prompt_resolved":
+            for card_id, card in list(self._error_cards.items()):
+                if card["key"] == ("", "prompt", payload.get("error_uuid")):
+                    self._resolve_error_card(card_id, "Answered")
+            return
         if payload.get("type") != "status" or payload.get("status") not in SPOKE_STATUSES:
             return
+        script_waiting = payload.get("status") == "error" and payload.get("source") == "script"
+        if script_waiting:
+            self._raise_error_card(
+                ("", "script", payload.get("detail")), "", held=False, command=None, step=None,
+                error_type="ScriptRun", message=payload.get("detail"),
+                advice={"summary": "A script run needs a person.", "suggested_action": "operator",
+                        "suggested": "Answer it on the operator page. The assistant cannot answer it.",
+                        "ask_user": ["Check the deck where the instrument stopped."], "prevention": [],
+                        "options": []},
+                operator_url=self._operator_ui or connection.LOCAL_OPERATOR_URL)
+        elif payload.get("source") == "script":
+            for card_id, card in list(self._error_cards.items()):
+                if card["key"][1] == "script":
+                    self._errors_seen.discard(card["key"])  # the same message may come again
+                    self._resolve_error_card(card_id, "Answered")
         self._spoke_status = {k: payload.get(k) for k in ("status", "detail", "source")}
         self._spoke_status["at"] = time.time()
         self.broadcast({"type": "spoke_status", **self._spoke_status})
+
+    # -- network spoke / hub -------------------------------------------------------------
+
+    async def _watch_plan(self) -> tuple[str, dict[str, Any], bool, list[str]] | None:
+        """(connection key, server config, is a hub, spokes to read), or None for nothing to
+        watch: the local spoke pushes its own events, and nobody is looking."""
+        settings = self._settings.get()
+        kind = settings.get("connection", "local")
+        if kind == "local" or not (self._subscribers or self.busy):
+            return None
+        _, server = connection.mcp_server(settings, self._config, self._tokens)
+        if kind == "spoke":
+            return f"spoke {server['url']}", server, False, [""]
+        # The spokes this conversation works on, the one being shown, and any asking for help.
+        targets = set(self._sessions) | {connection.deck_spoke(settings, self._focus) or ""}
+        fleet = await status.hub_status(connection.hub_status_url(settings))
+        targets |= {str(s.get("id")) for s in (fleet or {}).get("spokes", []) if s.get("status") in ("error", "hold")}
+        return f"hub {server['url']}", server, True, sorted(targets - {"", ALL_SPOKES})
+
+    def on_spoke_state(self, target: str, state: dict[str, Any]) -> None:
+        """What a network spoke reports (get_spoke_state): raise a card for each thing waiting
+        on a person, and close those that no longer are."""
+        waiting: set[tuple[Any, ...]] = set()
+        where = f" (spoke {target})" if target else ""
+
+        for prompt in state.get("pending_operator_prompts") or []:
+            key = (target, "prompt", prompt.get("error_uuid"))
+            waiting.add(key)
+            self._raise_error_card(
+                key, target, held=False, command=None, step=None, error_type="OperatorPrompt",
+                message=f"{prompt.get('title') or 'Instrument error'} ({prompt.get('code')}){where}",
+                advice={"summary": "A command is waiting for an answer to an instrument error.",
+                        "suggested_action": "cancel",
+                        "suggested": "Look at the instrument, then choose how to recover. Cancel stops this step "
+                                     "and keeps the session; Abort ends the VENUS method.",
+                        "ask_user": ["Is there tall labware or an obstruction where the instrument stopped?"],
+                        "prevention": [],
+                        "options": [{"id": a, "label": str(a).capitalize()}
+                                    for a in prompt.get("top_level_actions") or []]},
+                error_uuid=prompt.get("error_uuid"), answerable=True,
+                channel_errors=[r for r in prompt.get("channel_errors") or [] if r.get("actions")])
+
+        hold = (state.get("command_control") or {}).get("hold")
+        if isinstance(hold, dict) and hold.get("reason") == "error":
+            key = (target, "held", hold.get("step"), hold.get("since"))
+            waiting.add(key)
+            self._raise_error_card(
+                key, target, held=True, command=hold.get("command"), step=hold.get("step"),
+                error_type=hold.get("error_type"), message=hold.get("message"))
+
+        for prompt in state.get("pending_prompts") or []:  # a script run's: a person's alone
+            key = (target, "script", prompt.get("prompt_id") or prompt.get("error_uuid") or prompt.get("title"))
+            waiting.add(key)
+            self._raise_error_card(
+                key, target, held=False, command=None, step=None, error_type="ScriptRun",
+                message=f"{prompt.get('title') or 'A script run is waiting'}{where}",
+                advice={"summary": "A script run needs a person.", "suggested_action": "operator",
+                        "suggested": "Answer it on the operator page of the instrument PC. The assistant cannot.",
+                        "ask_user": ["Check the deck where the instrument stopped."], "prevention": [],
+                        "options": []})
+
+        self._resolve_unreachable(target)
+        for card_id, card in list(self._error_cards.items()):
+            if card["target"] != target:
+                continue
+            if card["key"] in waiting:
+                card["watched"] = True
+            elif card.get("watched"):  # only what a read has shown: never one raised after this read
+                self._resolve_error_card(card_id, "No longer waiting")
+
+        reported = state.get("status")
+        if not target and isinstance(reported, dict) and reported.get("status") in SPOKE_STATUSES:
+            latest = {k: reported.get(k) for k in ("status", "detail", "source")}
+            if latest != {k: (self._spoke_status or {}).get(k) for k in latest}:
+                self._spoke_status = {**latest, "at": time.time()}
+                self.broadcast({"type": "spoke_status", **self._spoke_status})
+
+    def on_spoke_unreachable(self, target: str) -> None:
+        if not (self.busy or any(s.get("simulated") is not None for s in self._sessions.values())):
+            return  # nothing of ours could be waiting there
+        self._raise_error_card(
+            (target, "unreachable"), target, held=False, command=None, step=None, error_type="Unreachable",
+            message=f"The spoke {target} is not answering." if target else "The instrument PC is not answering.",
+            advice={"summary": "The app lost touch with the instrument PC.", "suggested_action": "check",
+                    "suggested": "A command may be waiting on it. Check the instrument and its network.",
+                    "ask_user": ["Is the instrument stopped, or showing a message?"], "prevention": [],
+                    "options": []})
+
+    def _resolve_unreachable(self, target: str) -> None:
+        self._errors_seen.discard((target, "unreachable"))  # it may drop again
+        for card_id, card in list(self._error_cards.items()):
+            if card["key"] == (target, "unreachable"):
+                self._resolve_error_card(card_id, "Answering again")
+
+    async def answer_prompt(self, card_id: str, action: str | None, channel_actions: dict[str, int] | None) -> None:
+        """The user's choice on an operator prompt card, sent straight to the spoke: the
+        assistant's command is still waiting there, so it cannot do this itself."""
+        card = self._error_cards.get(card_id)
+        if card is None or card["key"][1] != "prompt" or card_id in self._answering:
+            raise RuntimeError("That question was already answered or has expired.")
+        if not (action or channel_actions):
+            raise RuntimeError("Choose how to recover.")
+        target, uuid_ = card["target"], card["key"][2]
+        settings = self._settings.get()
+        arguments: dict[str, Any] = {"error_uuid": uuid_}
+        arguments.update({"channel_actions": channel_actions} if channel_actions else {"action": action})
+        self._answering.add(card_id)
+        try:
+            _, server = connection.mcp_server(settings, self._config, self._tokens)
+            async with spoke_watch.connect(server, settings.get("connection") == "hub") as call:
+                await call(target, "resolve_operator_prompt", arguments)
+        except Exception as exc:
+            _logger.warning("Could not answer the operator prompt", exc_info=True)
+            raise RuntimeError(f"The answer did not reach the instrument: {exc}") from exc
+        finally:
+            self._answering.discard(card_id)
+        self._emit({"type": "prompt_answered", "id": card_id, "by": _windows_user(), **arguments})
+        self._resolve_error_card(card_id, f"Answered: {action}" if action else "Answered")
 
     @property
     def conversation_id(self) -> str | None:
@@ -697,6 +965,8 @@ class AgentRunner:
         self._engine_session_id = self._resume_session_id = None
         self._resumed_note_pending = False
         self._last_run = self._operator_ui = self._spoke_status = None
+        self._error_cards.clear()
+        self._errors_seen.clear()
         self._title = self._title_source = None
         self._card_labels.clear()
 
@@ -753,4 +1023,5 @@ class AgentRunner:
                 _logger.warning("Disconnecting the agent engine failed", exc_info=True)
 
     async def shutdown(self) -> None:
+        self._watcher.stop()
         await self._close_client()

@@ -49,7 +49,7 @@ with VantageClient(auto_connect=False) as vantage:
     print(f"carrierSiteOffsets[{CARRIER}/{SITE_A}] = "
           f"dx={offset.dx}, dy={offset.dy}, dz={offset.dz}")
 
-    # 2. Absolute coordinates taught for one plate on two different sites. A plate
+    # 2. Where one plate's first position (A1, not its center) is, on two different sites. A plate
     #    position wins over the carrier/site offset whenever VENUS places PLATE.
     vantage.register_taught_position(PLATE, CARRIER, SITE_A, x=123.45, y=210.90, z=95.20)
     vantage.register_taught_position(PLATE, CARRIER, SITE_B, x=123.45, y=304.10, z=95.20)

@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, TypeVar
 
 from hamilton_venus.models import (
     CommandResponse,
+    ResetTipCountersParameters,
+    ResetTipCountersResponse,
     SetTipCounterParameters,
     ShowTipCounterResponse,
     ShowTipCountersParameters,
@@ -131,6 +133,23 @@ class TipPoolCommandsMixin:
                 parameters=parameters.model_dump(by_alias=True),
             )
         )
+
+    def tip_pool_reset_tip_counters(self, tip_pools: list[str]) -> ResetTipCountersResponse:
+        """Reset the tip counters of several tip pools with one command.
+
+        ``return_parameters.tip_counters_reset`` lists the pools that were
+        reset. A pool with no tip positions is left out, so compare it with
+        what you passed if that matters.
+        """
+        parameters = ResetTipCountersParameters(tip_pools=tip_pools)
+        response = self._run_untimed(
+            self._connected_instrument.venus.send_command(
+                category="System",
+                action_name="tipPool.resetTipCounters",
+                parameters=parameters.model_dump(by_alias=True),
+            )
+        )
+        return self._parse_response(ResetTipCountersResponse, response)
 
     def tip_pool_set_tip_counter(
         self,

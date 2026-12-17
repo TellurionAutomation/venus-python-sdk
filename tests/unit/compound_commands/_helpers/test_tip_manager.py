@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from hamilton_venus._internal._operator_prompts import TipReloadPromptContext
+from hamilton_venus._internal._operator_prompts import TipReloadPromptContext, TipReloadResult
 from hamilton_venus.compound_commands._helpers._tip_manager import (
     eject_tips,
     ensure_tips_available,
@@ -146,6 +146,34 @@ class TestEnsureTipsAvailable:
 
         assert attempts == [1, 2, 3, 4, 5]
         assert client.tip_pool_reset_tip_counter.call_count == 5
+
+    def test_counter_updated_skips_reset(self):
+        # The callback already edited the counter (tip_pool_show_tip_counter):
+        # resetting it would undo the operator's edits.
+        client = _client_with_available_tips(5, 40)
+        client.on_tip_reload_prompt = lambda ctx: TipReloadResult.COUNTER_UPDATED
+        ensure_tips_available(client, "Tips300", 10, command_name="add_reagent")
+
+        client.tip_pool_reset_tip_counter.assert_not_called()
+        assert client.tip_pool_get_available_tips.call_count == 2
+
+    def test_reloaded_result_resets(self):
+        client = _client_with_available_tips(5, 96)
+        client.on_tip_reload_prompt = lambda ctx: TipReloadResult.RELOADED
+        ensure_tips_available(client, "Tips300", 10, command_name="add_reagent")
+
+        client.tip_pool_reset_tip_counter.assert_called_once_with("Tips300")
+
+    def test_async_counter_updated_skips_reset(self):
+        client = _client_with_available_tips(5, 40)
+
+        async def cb(ctx: TipReloadPromptContext) -> TipReloadResult:
+            return TipReloadResult.COUNTER_UPDATED
+
+        client.on_tip_reload_prompt = cb
+        ensure_tips_available(client, "Tips300", 10, command_name="add_reagent")
+
+        client.tip_pool_reset_tip_counter.assert_not_called()
 
     def test_operator_cancels(self):
         client = _client_with_available_tips(2)

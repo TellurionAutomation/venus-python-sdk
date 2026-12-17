@@ -16,15 +16,23 @@ instance (or subclass) to redirect the file, e.g. for tests.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hamilton_venus import taught_locations
 from hamilton_venus.taught_locations import CarrierSiteOffset, LabwarePosition, TaughtLocationsFile
+
+if TYPE_CHECKING:
+    from hamilton_venus.models import LabwareCoordinatesResponse
 
 
 class TaughtLocationCommandsMixin:
     """Record operator taught locations into the Active Layout directory."""
 
     _taught_locations_path: str | Path | None = None
+
+    if TYPE_CHECKING:
+
+        def get_labware_coordinates(self, labware_name: str, well: str | None = None) -> LabwareCoordinatesResponse: ...
 
     def register_taught_offset(
         self,
@@ -49,6 +57,39 @@ class TaughtLocationCommandsMixin:
             path=self._taught_locations_path,
         )
 
+    def register_taught_labware_offset(
+        self,
+        labware: str,
+        carrier: str,
+        site: str | int,
+        *,
+        dx: float,
+        dy: float,
+        dz: float,
+        note: str | None = None,
+    ) -> LabwarePosition:
+        """Record a teach made at **any** well: apply its offset (taught minus expected) to A1.
+
+        Use this to register the result of :meth:`teach_well` (pass its ``offset`` as ``dx`` / ``dy`` /
+        ``dz``), or of any other teach of one labware. The labware's first position (A1) is looked up and
+        the offset added to it, which is the position VENUS needs. Needs a connected instrument and the
+        labware on the deck.
+        """
+        wells = self.get_labware_coordinates(labware).return_parameters.wells
+        if not wells:
+            raise ValueError(f"{labware}: no position coordinates returned; cannot register the taught offset")
+        first = wells[0]
+        return self.register_taught_position(
+            labware,
+            carrier,
+            site,
+            x=round(first.x + dx, 1),
+            y=round(first.y + dy, 1),
+            z=round(first.z + dz, 1),
+            angle=first.angle,
+            note=note,
+        )
+
     def register_taught_position(
         self,
         labware: str,
@@ -61,7 +102,12 @@ class TaughtLocationCommandsMixin:
         angle: float = 0.0,
         note: str | None = None,
     ) -> LabwarePosition:
-        """Record absolute coordinates for a labware item at a carrier/site, replacing any prior one."""
+        """Record absolute coordinates of a labware item's first position (A1) at a carrier/site.
+
+        ``x`` / ``y`` / ``z`` are A1's deck coordinates, not the labware's center or the well that was
+        taught. To register a teach, use :meth:`register_taught_labware_offset`, which applies the taught
+        offset to A1.
+        """
         return taught_locations.register_taught_position(
             labware,
             carrier,

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "hamilton-venus": {
+      "command": "{{VENV}}/Scripts/hamilton-venus-mcp.exe"
+    }
+  }
+}

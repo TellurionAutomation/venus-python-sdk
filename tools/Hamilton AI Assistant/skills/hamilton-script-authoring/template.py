@@ -25,44 +25,50 @@ dispense_settings = DispenseSettings(dispense_mode=DispenseMode.FROM_LIQUID_CLAS
 
 try:
     with StarClient(simulate=SIMULATE) as star:
+        # Each phase is a run log section: the Log Viewer shows it as a foldable card with its
+        # status, duration, commands and errors. Metadata keywords are recorded with it.
+
         # 1. Deck: carriers first, then the labware on them.
-        star.add_carrier(labware_definition=LABWARE.CARRIER.TIP_CAR_480BC, left_track=1, labware_id="TipCarrier")
-        star.add_carrier(labware_definition=LABWARE.CARRIER.RGT_CAR_5R60, left_track=7, labware_id="ReagentCarrier")
-        star.add_carrier(labware_definition=LABWARE.CARRIER.PLT_CAR_L5_MTP, left_track=8, labware_id="PlateCarrier")
-        for site in ("1", "2"):
-            star.add_tip_rack(labware_definition=LABWARE.TIP_RACK.TIP_RACK_300UL, carrier_id="TipCarrier",
-                              site=site, tip_pool=TIP_POOL)
-        star.add_reservoir(labware_definition=LABWARE.RESERVOIR.RGT_CONT_60ML, carrier_id="ReagentCarrier",
-                           site="5", labware_id="Buffer")
-        star.add_plate(labware_definition=LABWARE.PLATE.NUN_96_FL, carrier_id="PlateCarrier", site="1",
-                       plate_id="DestPlate")
+        with star.section("Deck layout"):
+            star.add_carrier(labware_definition=LABWARE.CARRIER.TIP_CAR_480BC, left_track=1, labware_id="TipCarrier")
+            star.add_carrier(labware_definition=LABWARE.CARRIER.RGT_CAR_5R60, left_track=7, labware_id="ReagentCarrier")
+            star.add_carrier(labware_definition=LABWARE.CARRIER.PLT_CAR_L5_MTP, left_track=8, labware_id="PlateCarrier")
+            for site in ("1", "2"):
+                star.add_tip_rack(labware_definition=LABWARE.TIP_RACK.TIP_RACK_300UL, carrier_id="TipCarrier",
+                                  site=site, tip_pool=TIP_POOL)
+            star.add_reservoir(labware_definition=LABWARE.RESERVOIR.RGT_CONT_60ML, carrier_id="ReagentCarrier",
+                               site="5", labware_id="Buffer")
+            star.add_plate(labware_definition=LABWARE.PLATE.NUN_96_FL, carrier_id="PlateCarrier", site="1",
+                           plate_id="DestPlate")
 
         # 2. Tip counters: reset in simulation; on the instrument let the operator mark the tips present.
-        if star.simulate:
-            star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
-        else:
-            shown = star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
-            if shown.return_parameters.cancel_selected:
-                raise SystemExit("Tip counter dialog cancelled - stopping before any tip pickup.")
+        with star.section("Tip counters", tip_pool=TIP_POOL):
+            if star.simulate:
+                star.tip_pool_reset_tip_counter(tip_pool=TIP_POOL)
+            else:
+                shown = star.tip_pool_show_tip_counters(tip_pools=[TIP_POOL])
+                if shown.return_parameters.cancel_selected:
+                    raise SystemExit("Tip counter dialog cancelled - stopping before any tip pickup.")
 
-        # 3. Liquid class for this device, tip and volume (best candidate first).
-        found = star.find_liquid_classes(LIQUID, dispense_mode="jet_empty", volume=VOLUME_UL, tip_pool=TIP_POOL)
-        liquid_class = found.candidates[0].name
-        print(f"Liquid class: {liquid_class} ({found.candidates[0].liquid_match} match)")
+        # 3. Liquid class for this device, tip and volume (best candidate first), and a tip reach check.
+        with star.section("Liquid class and tip reach", liquid=LIQUID):
+            found = star.find_liquid_classes(LIQUID, dispense_mode="jet_empty", volume=VOLUME_UL, tip_pool=TIP_POOL)
+            liquid_class = found.candidates[0].name
+            print(f"Liquid class: {liquid_class} ({found.candidates[0].liquid_match} match)")
+            reach = star.check_tip_reach("DestPlate", tip_pool=TIP_POOL, height_from_bottom=DISPENSE_HEIGHT_MM)
+            if not reach.ok:
+                print(f"WARNING: {reach.message}")
 
-        # 4. Tip long enough for the plate at the dispense height?
-        reach = star.check_tip_reach("DestPlate", tip_pool=TIP_POOL, height_from_bottom=DISPENSE_HEIGHT_MM)
-        if not reach.ok:
-            print(f"WARNING: {reach.message}")
-
-        # 5. Transfer, one column per tip pickup.
-        for column in range(1, 13):
-            star.tip_pickup(tip_pool=TIP_POOL)
-            star.aspirate(positions="Buffer", volumes=VOLUME_UL, liquid_class=liquid_class,
-                          settings=aspirate_settings)
-            star.dispense(positions=f"DestPlate@col:{column}", volumes=VOLUME_UL, settings=dispense_settings)
-            star.tip_eject()
-            print(f"Column {column} done")
+        # 4. Transfer, one column per tip pickup: a nested section per column.
+        with star.section("Add buffer", source="Buffer", target="DestPlate", volume_ul=VOLUME_UL):
+            for column in range(1, 13):
+                with star.section("Column", column=column):
+                    star.tip_pickup(tip_pool=TIP_POOL)
+                    star.aspirate(positions="Buffer", volumes=VOLUME_UL, liquid_class=liquid_class,
+                                  settings=aspirate_settings)
+                    star.dispense(positions=f"DestPlate@col:{column}", volumes=VOLUME_UL, settings=dispense_settings)
+                    star.tip_eject()
+                print(f"Column {column} done")
 except VenusError as e:
     print(f"SDK error: {e}")
     raise SystemExit(1) from e

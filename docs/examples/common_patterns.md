@@ -170,8 +170,8 @@ except VenusError as e:
 
 If a `with` block doesn't fit your structure (e.g. a long-running service or
 class-based wrapper), call `start()` and `stop()` directly. Use `try/finally`
-to ensure `stop()` is always called — this is exactly what the context manager
-does internally.
+to ensure `stop()` is always called. One difference: only a `with` block writes a
+run log (and applies `logging_level`).
 
 ```python
 from hamilton_venus import StarClient, VenusCommandFailedError, VenusError, VenusTimeoutError

@@ -5,7 +5,7 @@ import logging
 import sys
 from pathlib import Path
 
-from hamilton_venus.setup_tools import prerequisites, py32_runtime, structure
+from hamilton_venus.setup_tools import assets, prerequisites, py32_runtime, structure
 from hamilton_venus.setup_tools.version_checker import PrerequisiteVersionChecker, warn_if_outdated
 from hamilton_venus.tools import generate_catalog
 
@@ -92,7 +92,61 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Path to the prerequisite version manifest (defaults to prerequisites/manifest.json)",
     )
+    _add_asset_args(p)
     return p.parse_args(argv)
+
+
+def _add_asset_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--offline",
+        action="store_true",
+        help="Never download prerequisites/sdk_method_structure from GitHub; fail if they are not present locally",
+    )
+    p.add_argument(
+        "--assets-version",
+        default=None,
+        help="SDK release whose prerequisites/sdk_method_structure to download (defaults to the installed version, "
+        "or the latest release for dev builds)",
+    )
+
+
+def _resolve_asset(path: Path, default: Path, name: str, args: argparse.Namespace) -> Path:
+    """Return *path*, or a downloaded copy of asset *name* when the default folder is missing.
+
+    An explicitly passed path is never replaced, so a typo still fails loudly.
+    """
+    if path.exists() or path != default or args.offline:
+        return path
+    logger.info("%s not found at %s -- fetching it from the GitHub release.", name, path)
+    if getattr(args, "dry_run", False):
+        logger.info(
+            "[DRY-RUN] Downloading %s into the local cache anyway so the dry run can list its contents "
+            "(nothing is installed). Use --offline to skip.",
+            name,
+        )
+    return assets.ensure_asset(name, version=args.assets_version)
+
+
+def _resolve_assets(args: argparse.Namespace, *, need_prereqs: bool, need_structure: bool) -> int:
+    """Point *args* at downloaded asset folders where needed; return a non-zero exit code on failure."""
+    try:
+        if need_prereqs:
+            args.prereqs = _resolve_asset(
+                args.prereqs, prerequisites.default_prereqs_path(), assets.PREREQUISITES, args
+            )
+        if need_structure:
+            args.structure = _resolve_asset(
+                args.structure, structure.default_paths()["structure"], assets.SDK_METHOD_STRUCTURE, args
+            )
+    except assets.AssetDownloadError as exc:
+        logger.error(
+            "%s. Check your network connection, or download the release assets from "
+            "https://github.com/%s/releases and pass --prereqs/--structure.",
+            exc,
+            assets.GITHUB_REPO,
+        )
+        return 2
+    return 0
 
 
 def parse_check_versions_args(argv: list[str]) -> argparse.Namespace:
@@ -125,6 +179,7 @@ def parse_check_versions_args(argv: list[str]) -> argparse.Namespace:
         help="Also report where the manifest disagrees with the bundled installer filenames",
     )
     p.add_argument("--verbose", "-v", action="store_true", help="Include detection details")
+    _add_asset_args(p)
     return p.parse_args(argv)
 
 
@@ -132,6 +187,10 @@ def check_versions_main(argv: list[str]) -> int:
     """Run the 'check-versions' subcommand and return its exit code."""
     args = parse_check_versions_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s: %(message)s")
+
+    asset_exit = _resolve_assets(args, need_prereqs=True, need_structure=False)
+    if asset_exit != 0:
+        return asset_exit
 
     checker = PrerequisiteVersionChecker(args.prereqs, args.manifest)
     try:
@@ -216,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
             "Nothing to do. Remove one of --skip-prereqs/--skip-structure/--skip-catalog, or add --install-py32."
         )
         return 2
+
+    asset_exit = _resolve_assets(
+        args, need_prereqs=run_prereqs or not args.skip_version_check, need_structure=run_structure
+    )
+    if asset_exit != 0:
+        return asset_exit
 
     if args.prompt:
         logger.info("Plan:")

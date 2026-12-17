@@ -144,8 +144,20 @@ class DeckCommandsMixin:
 
         Pass ``deck_name`` to load by name, or set ``previous=True`` to reload
         the last deck (omitting ``deck_name``).
+
+        Raises
+        ------
+        ValueError
+            If there is no saved deck called *deck_name*.
         """
         parameters = DeckLoadParameters(deck=deck_name, previous=previous)
+        if deck_name and not previous:
+            # VENUS only opens the layout at instrument_connect(), so check the name now.
+            saved = self.deck_get_saved().return_parameters.saved_decks
+            if deck_name.casefold() not in {name.casefold() for name in saved}:
+                raise ValueError(
+                    f"No saved deck called {deck_name!r}. Saved decks: {', '.join(saved) or 'none'}"
+                )
         response = self._run(
             self._connected_instrument.venus.send_command(
                 category="Deck Layout",

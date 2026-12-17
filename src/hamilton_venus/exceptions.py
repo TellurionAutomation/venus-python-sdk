@@ -74,12 +74,31 @@ class VenusCommandFailedError(VenusError):
 
     def __init__(self, response: CommandResponse) -> None:
         op_name = response.action_name or "Command"
-        super().__init__(
+        message = (
             f"{op_name} failed: returnStatus={response.return_status!r}, "
             f"returnCode={response.return_code}, "
             f"returnParameters={response.return_parameters!r}"
         )
+        if "command is unknown" in message:
+            message += (
+                ". If the command is registered, its controller probably failed to compile or load; "
+                "the VENUS run trace (.trc) has the cause."
+            )
+        super().__init__(message)
         self.response = response
+
+
+class FirmwareError(VenusError):
+    """Raised when a firmware command sent by an SDK helper replies with an error.
+
+    ``firmware.command`` itself succeeds in that case; ``command`` and ``reply`` hold what
+    was sent and what the instrument answered.
+    """
+
+    def __init__(self, message: str, *, command: str = "", reply: str = "") -> None:
+        super().__init__(message)
+        self.command = command
+        self.reply = reply
 
 
 class DeckWatchNotConfiguredError(VenusError):

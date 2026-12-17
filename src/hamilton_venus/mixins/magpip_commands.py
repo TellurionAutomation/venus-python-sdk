@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import Coroutine
 
     from hamilton_venus._internal._async_instrument_client import _AsyncInstrumentClient
+    from hamilton_venus.models import DetectLiquidLevelResponse
     from hamilton_venus.models.position import LabwareLayoutSpec
 
 _MAGPIP_ACTION_PREFIX = "channels.MagPip"
@@ -156,7 +157,7 @@ class ChannelsMagPipCommandsMixin(_ChannelCommandsBase):
         capacitive_lld: CapacitiveLLD = CapacitiveLLD.MAX,
         pressure_lld: PressureLLD = PressureLLD.OFF,
         well_order: WellOrder = WellOrder.COL_ASC,
-    ) -> CommandResponse:
+    ) -> DetectLiquidLevelResponse:
         """Detect liquid level with the MagPip channels. See
         :meth:`ChannelCommandsMixin.detect_liquid_level
         <hamilton_venus.mixins.channel_commands.ChannelCommandsMixin.detect_liquid_level>`."""
@@ -294,6 +295,8 @@ class ChannelsMagPipCommandsMixin(_ChannelCommandsBase):
         with self._magpip_scope():
             self._validate_channel_count(channels)
         resolved_settings = settings or DispenseSettings()
+        if resolved_settings.minimize_z_move:
+            raise ValueError("minimize_z_move is not supported by the MagPip channels")
         channel_count = len(channels)
         parameters = MagPipDispenseParameters(
             channels=channels,

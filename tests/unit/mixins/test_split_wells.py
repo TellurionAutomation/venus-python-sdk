@@ -28,6 +28,7 @@ from hamilton_venus.models import (
     SplitWellFit,
     TiltWellPosition,
 )
+from hamilton_venus.models.command_types import SavedDecksResponse
 from hamilton_venus.models.position import LabwareLayoutSpec
 from hamilton_venus.split_well_geometry import DEFAULT_TIP_PROFILES, TipProfile, compute_split_well_plan
 from hamilton_venus.star_client import StarClient
@@ -445,6 +446,9 @@ class TestLifecycle:
 
     def test_deck_load_forgets_without_commands(self):
         client = self.split()
+        client.deck_get_saved = lambda: SavedDecksResponse(
+            return_status="Success", return_parameters={"savedDecks": ["Saved"]}
+        )
 
         client.deck_load("Saved")
 

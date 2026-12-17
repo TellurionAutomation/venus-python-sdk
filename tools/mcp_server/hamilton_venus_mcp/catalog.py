@@ -56,6 +56,9 @@ _EXCLUDED_METHODS = frozenset(
         "get_labware_spec",
         "register_labware_definition",
         "close",
+        # Returns a context manager / decorator that marks run log sections in the
+        # caller's own process; nothing a remote call could hold open.
+        "section",
     }
 )
 

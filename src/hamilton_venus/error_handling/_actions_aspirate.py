@@ -124,7 +124,9 @@ ACTIONS = {
     EasyAspirateError.WASH_LIQUID: {RecoveryAction.ABORT, RecoveryAction.REPEAT},
     EasyAspirateError.WRONG_CARRIER: {RecoveryAction.ABORT, RecoveryAction.REPEAT},
     # CO-RE 96 Head - Aspiration
+    Head96AspirateError.CLOT: {RecoveryAction.ABORT, RecoveryAction.REPEAT},
     Head96AspirateError.HARDWARE: {RecoveryAction.ABORT, RecoveryAction.EXCLUDE, RecoveryAction.REPEAT},
+    Head96AspirateError.IMPROPER: {RecoveryAction.ABORT, RecoveryAction.CONTINUE, RecoveryAction.REPEAT},
     Head96AspirateError.INSUFFICIENT: {
         RecoveryAction.ABORT,
         RecoveryAction.AIR,

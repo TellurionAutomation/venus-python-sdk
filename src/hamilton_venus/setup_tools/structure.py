@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import filecmp
+import fnmatch
+import json
 import logging
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -206,12 +210,43 @@ def set_folder_permissions(path: Path, *, dry_run: bool = False) -> None:
         logger.warning("Failed to set folder permissions on %s: %s", path, e)
 
 
+# Files the user owns once installed, so an update never replaces them. Paths are
+# relative to the structure root, matched case-insensitively.
+_KEPT_FILES = (
+    "config/venussettings.json",
+    "config/floatingoffset *.json",
+    "library/controllers/customcontroller.*",
+)
+# The user's custom commands are added to this file, so it is merged, not replaced.
+_MERGED_FILE = "config/custom.json"
+# Folders whose files users edit; a changed one is backed up before it is replaced.
+_BACKED_UP_FOLDERS = ("config", "labware", "layout")
+
+
+def _merge_json_objects(shipped: Path, installed: Path) -> bool:
+    """Add to *installed* the entries of *shipped* it lacks, keeping the user's own.
+
+    Returns False, leaving *installed* untouched, if either file is not a JSON object.
+    """
+    try:
+        new = json.loads(shipped.read_text(encoding="utf-8-sig"))
+        own = json.loads(installed.read_text(encoding="utf-8-sig"))
+        merged = {**new, **own}
+    except (ValueError, TypeError) as exc:
+        logger.warning("Could not merge %s; left as it is: %s", installed, exc)
+        return False
+    if merged != own:
+        installed.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
 def copy_tree(src: Path, dst: Path, *, dry_run: bool = False, overwrite: bool = False) -> int:
     src = src.resolve()
     dst = dst.resolve()
     if not src.exists():
         raise FileNotFoundError(f"Source not found: {src}")
     files_copied = 0
+    backup_dir = dst / "_backup" / time.strftime("%Y%m%d-%H%M%S")
     for root, _dirs, files in os.walk(src):
         rel = Path(root).relative_to(src)
         target_dir = dst.joinpath(rel)
@@ -223,6 +258,21 @@ def copy_tree(src: Path, dst: Path, *, dry_run: bool = False, overwrite: bool = 
             if t.exists() and not overwrite:
                 logger.debug("Skipping existing: %s", t)
                 continue
+            if t.exists():
+                name = (rel / f).as_posix().lower()
+                if any(fnmatch.fnmatchcase(name, pattern) for pattern in _KEPT_FILES):
+                    logger.info("Keeping your %s", t)
+                    continue
+                if name == _MERGED_FILE:
+                    logger.info("Merging %s -> %s", s, t)
+                    if not dry_run:
+                        _merge_json_objects(s, t)
+                    continue
+                if not dry_run and name.split("/")[0] in _BACKED_UP_FOLDERS and not filecmp.cmp(s, t, shallow=False):
+                    backup = backup_dir / rel / f
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(t, backup)
+                    logger.info("Backed up %s -> %s", t, backup)
             logger.info("Copying %s -> %s", s, t)
             if not dry_run:
                 shutil.copy2(s, t)

@@ -78,15 +78,60 @@ def _instrument_errors(log: dict[str, Any]) -> list[tuple[datetime | None, dict[
     ]
 
 
+def _command_sections(log: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """command_id -> the run log sections it was sent in, outermost first.
+
+    A command belongs to every section open when it was sent (log order, as
+    ``build_section_tree`` does). Each section is one shared dict, so its status and
+    duration, filled in at its ``section_end``, show on every command inside it.
+    """
+    sections: dict[str, dict[str, Any]] = {}
+    open_ids: list[str] = []
+    by_command: dict[str, list[dict[str, Any]]] = {}
+    for entry in log_entries(log):
+        kind = entry.get("type")
+        if kind not in ("section_start", "section_end", "command_request"):
+            continue
+        payload = payload_of(entry)
+        if kind == "command_request":
+            command_id = payload.get("command_id")
+            if isinstance(command_id, str) and open_ids:
+                by_command[command_id] = [sections[i] for i in open_ids]
+            continue
+        section_id = str(payload.get("section_id"))
+        if kind == "section_start":
+            sections[section_id] = {
+                "id": section_id,
+                "name": payload.get("name") or "(unnamed)",
+                "started_at": iso(entry_time(entry)),
+                "status": "incomplete",  # until its section_end
+                "duration_seconds": None,
+            }
+            open_ids.append(section_id)
+        elif section_id in open_ids:
+            sections[section_id].update(
+                status=payload.get("status") or "?", duration_seconds=payload.get("duration_seconds")
+            )
+            del open_ids[open_ids.index(section_id):]
+    return by_command
+
+
 def build_command_list(log: dict[str, Any], line_timeline: list[Any] | None = None) -> list[dict[str, Any]]:
-    """One row per SDK command, in the order they were sent."""
+    """One row per SDK command, in the order they were sent.
+
+    ``sections`` is the run log sections the command ran in, outermost first
+    (``id``, ``name``, ``started_at``, ``status``, ``duration_seconds``); empty outside any.
+    """
     errors = _instrument_errors(log)
     log_end = _log_end(log)
+    sections = _command_sections(log)
     rows = []
     for command in index_commands(log).commands:
         window = _window(command, log_end)
         count = sum(1 for moment, _ in errors if window and moment and window[0] <= moment <= window[1])
-        rows.append(_row(command, line_timeline, count))
+        row = _row(command, line_timeline, count)
+        row["sections"] = sections.get(command.command_id, [])
+        rows.append(row)
     return rows
 
 

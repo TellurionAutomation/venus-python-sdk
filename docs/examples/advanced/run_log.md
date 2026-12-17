@@ -4,6 +4,8 @@ The SDK can produce a structured JSON run log that captures every HTTP request/r
 
 ## Quick Start
 
+The run log is written only when the client is used as a `with` block; calling `start()` and `stop()` yourself writes none. Console capture records `print()` (stdout) and `input()`, not `logging` messages.
+
 `StarClient` and `VantageClient` write a run log by default, with VENUS's firmware COM trace embedded:
 
 ```python
@@ -152,6 +154,71 @@ with open("MyMethod_ec05242f790b4196ba3260c9d921cf47_SdkRunLog.json") as f:
 for entry in data["log"]:
     print(f"[{entry['sequence']}] {entry['source']}/{entry['type']}: {entry['timestamp']}")
 ```
+
+## Sections
+
+Long scripts are easier to follow in the log when they are split into named parts. `star.section(name)` (and `vantage.section(name)`) marks a part of the script; sections nest to any depth:
+
+```python
+from hamilton_venus import StarClient
+
+with StarClient() as star:
+    with star.section("Sample Preparation", plate_barcode="P0042"):
+        with star.section("Lysis & Homogenization"):
+            star.aspirate(...)
+            star.dispense(...)
+        with star.section("Magnetic Bead Binding"):
+            star.aspirate(...)
+            star.dispense(...)
+```
+
+Entering a section writes a `section_start` entry and leaving it writes a `section_end` entry. Every entry recorded in between (commands, HTTP, SignalR events, console output) belongs to that section. Keyword arguments are stored as the section's `metadata`.
+
+```json
+{ "type": "section_start", "payload": { "section_id": 1, "parent_id": null, "depth": 0, "name": "Sample Preparation", "metadata": { "plate_barcode": "P0042" } } }
+{ "type": "section_start", "payload": { "section_id": 2, "parent_id": 1, "depth": 1, "name": "Lysis & Homogenization" } }
+{ "type": "section_end",   "payload": { "section_id": 2, "parent_id": 1, "depth": 1, "name": "Lysis & Homogenization", "status": "completed", "duration_seconds": 12.84 } }
+```
+
+If an exception leaves a section, its `section_end` has `"status": "failed"` with `error_type`, `error_message` and `traceback` (a list of formatted frames, innermost last), and the exception carries on as usual. Each open section the exception passes through is marked `failed`.
+
+[`example_scripts/star/run_log_sections.py`](../../../example_scripts/star/run_log_sections.py) (and the [Vantage version](../../../example_scripts/vantage/run_log_sections.py)) splits a short transfer into sections, uses the decorator and prints the section tree of the finished run.
+
+A section also works as a decorator, recording each call as its own section:
+
+```python
+@star.section("Wash")
+def wash(plate: str) -> None:
+    ...
+```
+
+Notes:
+
+- The log stays a flat list, so tools that read older logs keep working, and sections survive [crash recovery](#crash-recovery). [`build_section_tree`](#section-tree) rebuilds the tree from `section_id` / `parent_id`.
+- Sections are tracked per thread, so a section opened in a worker thread does not nest under one opened in the main thread. Entries are assigned to sections by order, so a script that sends commands from several threads at once interleaves them.
+- The Log Viewer trace always shows sections, with no filter chip: a `▼ name` header (with its metadata, and its status and duration once it ends) and a `▲ name: completed, 12.84 s` end line, with every line in between indented under it. Click a header to collapse or expand its section. A failure also adds one line under **Error**, naming the innermost failed section. The Script Manager's live Terminal Trace shows the SDK's `Section started` / `Section completed` log lines as plain **Info** lines as they happen; open the finished run in the Log Viewer for the collapsible view.
+- The Log Viewer's **Commands** tab shows a run with sections as a timeline: a numbered milestone and card per top-level section (status, duration, command count), nested sections inside it, and a side panel with each section's share of the run time.
+- Decorated `async def` functions are timed until they finish, and generator functions until they are exhausted or closed (closing one early is not a failure). Async generator functions are not supported: use `with` inside the function.
+- Metadata values that are not JSON types are stored as text. When a section entry exceeds `max_payload_bytes`, its metadata, then its traceback and error message, are shortened, and the section itself is kept.
+- A traceback contains file paths and source lines, which are not redacted.
+- Without a run log, sections still nest and are logged to the `hamilton_venus` logger at INFO, but nothing is written.
+
+### Section tree
+
+`build_section_tree(log)` nests the sections, with the SDK commands sent in each, into one JSON-serializable tree:
+
+```python
+import json
+from pathlib import Path
+
+from hamilton_venus import build_section_tree
+
+log = json.loads(Path("my_run_SdkRunLog.json").read_text(encoding="utf-8"))
+tree = build_section_tree(log)
+Path("sections.json").write_text(json.dumps(tree, indent=2), encoding="utf-8")
+```
+
+Every section has `name`, `status`, `start_time`, `end_time` and `children`, plus `metadata` and `error` (`type`, `message`, `traceback`) when present. A section that was never closed has status `incomplete`.
 
 ## Crash Recovery
 
