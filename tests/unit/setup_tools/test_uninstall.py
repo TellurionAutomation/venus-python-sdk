@@ -585,3 +585,23 @@ def test_default_paths_matches_structure_defaults(monkeypatch) -> None:
     monkeypatch.setattr(structure, "default_paths", lambda: sentinel)
 
     assert uninstall.default_paths() == sentinel
+
+
+def test_default_uninstall_manifest_falls_back_to_download_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = tmp_path / "cache" / "v1.2.0" / "prerequisites"
+    monkeypatch.delenv("HAMILTON_VENUS_PREREQ_MANIFEST", raising=False)
+    monkeypatch.setattr(uninstall, "default_manifest_path", lambda: tmp_path / "missing" / "manifest.json")
+    monkeypatch.setattr(uninstall.assets, "find_cached_asset", lambda name: cached)
+
+    assert uninstall._default_uninstall_manifest() == cached / "manifest.json"
+
+
+def test_default_uninstall_manifest_keeps_bundled_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bundled = tmp_path / "manifest.json"
+    bundled.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(uninstall, "default_manifest_path", lambda: bundled)
+    monkeypatch.setattr(uninstall.assets, "find_cached_asset", lambda name: pytest.fail("should not look"))
+
+    assert uninstall._default_uninstall_manifest() == bundled

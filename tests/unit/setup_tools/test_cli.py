@@ -24,6 +24,7 @@ def _args(**overrides: object) -> argparse.Namespace:
         "manifest": None,
         "install_py32": False,
         "py32_from": None,
+        "install_tools": False,
         "offline": False,
         "assets_version": None,
     }

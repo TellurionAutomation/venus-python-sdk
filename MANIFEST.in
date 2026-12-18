@@ -1,2 +1,4 @@
 prune prerequisites
 prune sdk_method_structure
+prune tools
+exclude VenusPythonSdkInstaller.exe

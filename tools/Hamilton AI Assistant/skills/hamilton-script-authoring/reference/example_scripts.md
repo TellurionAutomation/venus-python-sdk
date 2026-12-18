@@ -45,6 +45,7 @@ Where the Vantage version differs from the STAR one beyond the client and the st
 | Script | Shows |
 |---|---|
 | `create_and_save_layout.py` | Build a deck and save it with `deck_save` |
+| `labware_properties.py` | Read and set the properties stored on a carrier or plate (`get_labware_properties`, `add_labware_property`) |
 | `load_saved_layout.py` | List saved layouts and load the one picked. **Dialogs** |
 | `deck_positions.py` | Load a saved layout and look up where its labware sits with `get_deck_positions()` / `get_deck_position(name)` (carrier, site, lid) |
 | `remote_venus.py` | Drive a VENUS on another PC with `base_url` (no spoke); optionally copy a saved layout there with `deck_get_saved_layout` / `deck_set_saved_layout` |

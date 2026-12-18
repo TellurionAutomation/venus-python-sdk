@@ -73,6 +73,12 @@ setup-venus-sdk --install-py32
 # Same, from a local folder with the pinned files instead of downloading (offline PC)
 setup-venus-sdk --install-py32 --py32-from D:\py32-offline
 
+# Also install the optional SDK tools for pip installs (several hundred MB): the desktop apps
+# (SDK Studio, Dialog Designer, Log Viewer, ...) are cached under %LOCALAPPDATA%\Hamilton\VenusSDK\assets
+# and their Python packages (MCP server, workflow framework, ...) are pip-installed. With --offline
+# a cached tools.zip is used, but third-party dependencies such as mcp must already be installed.
+setup-venus-sdk --install-tools
+
 # Preview what would happen without making any changes
 setup-venus-sdk --dry-run
 

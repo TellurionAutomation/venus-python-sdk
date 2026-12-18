@@ -35,6 +35,9 @@ _USER_AGENT = "hamilton-venus-sdk-setup"
 PREREQUISITES = "prerequisites"
 SDK_METHOD_STRUCTURE = "sdk_method_structure"
 ASSET_NAMES = (PREREQUISITES, SDK_METHOD_STRUCTURE)
+# Optional desktop apps and SDK-only Python wheels; only fetched by --install-tools.
+TOOLS = "tools"
+OPTIONAL_ASSET_NAMES = (TOOLS,)
 LATEST = "latest"
 
 _COMPLETE_MARKER = ".download-complete"
@@ -46,6 +49,10 @@ _latest_tag_cache: str | None = None
 
 class AssetDownloadError(Exception):
     """Raised when a setup asset cannot be downloaded, verified or extracted."""
+
+
+class AssetNotFoundError(AssetDownloadError):
+    """Raised when the release exists but does not have the requested asset (e.g. older releases)."""
 
 
 def installed_version() -> str:
@@ -150,6 +157,10 @@ def _download(url: str, dest: Path, *, timeout: float) -> Path:
                 if show_progress and done * 100 >= total * next_report:
                     logger.info("  %s: %d%% (%.1f / %.1f MB)", dest.name, next_report, done / _CHUNK, total / _CHUNK)
                     next_report += 10
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise AssetNotFoundError(f"{url} was not found (404)") from exc
+        raise AssetDownloadError(f"could not download {url}: {exc}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise AssetDownloadError(f"could not download {url}: {exc}") from exc
     return dest
@@ -193,14 +204,14 @@ def _is_cached(name: str, tag: str, cache_dir: Path) -> bool:
     return (cache_dir / tag / name).is_dir() and (cache_dir / tag / f"{name}{_COMPLETE_MARKER}").is_file()
 
 
-def _newest_cached_tag(cache_dir: Path) -> str | None:
-    """The highest-version cached release that has every asset, so they all come from one release."""
+def _newest_cached_tag(cache_dir: Path, names: tuple[str, ...] = ASSET_NAMES) -> str | None:
+    """The highest-version cached release that has every asset in *names*, so they come from one release."""
     if not cache_dir.is_dir():
         return None
     keyed = [
         (key, d.name)
         for d in cache_dir.iterdir()
-        if (key := _tag_sort_key(d.name)) is not None and all(_is_cached(n, d.name, cache_dir) for n in ASSET_NAMES)
+        if (key := _tag_sort_key(d.name)) is not None and all(_is_cached(n, d.name, cache_dir) for n in names)
     ]
     return max(keyed)[1] if keyed else None
 
@@ -222,6 +233,21 @@ def _resolve_latest_tag(cache_dir: Path) -> str:
     return _latest_tag_cache
 
 
+def find_cached_asset(name: str, *, version: str | None = None, cache_dir: Path | None = None) -> Path | None:
+    """Return the cached folder for asset *name* without touching the network, or None."""
+    cache = cache_dir or default_cache_dir()
+    tag: str | None = release_tag(version or installed_version())
+    if tag == LATEST:
+        if name in ASSET_NAMES:
+            tag = _newest_cached_tag(cache)
+        else:
+            # Prefer the release the required assets come from, so optional assets match them.
+            tag = _newest_cached_tag(cache, (*ASSET_NAMES, name)) or _newest_cached_tag(cache, (name,))
+    if tag is None or not _is_cached(name, tag, cache):
+        return None
+    return cached_asset_path(name, tag, cache)
+
+
 def ensure_asset(
     name: str,
     *,
@@ -230,8 +256,8 @@ def ensure_asset(
     timeout: float = 300,
 ) -> Path:
     """Return a local folder for asset *name*, downloading it from GitHub Releases if not cached."""
-    if name not in ASSET_NAMES:
-        raise ValueError(f"unknown asset {name!r}; expected one of {ASSET_NAMES}")
+    if name not in ASSET_NAMES + OPTIONAL_ASSET_NAMES:
+        raise ValueError(f"unknown asset {name!r}; expected one of {ASSET_NAMES + OPTIONAL_ASSET_NAMES}")
     tag = release_tag(version or installed_version())
     if tag == LATEST:
         tag = _resolve_latest_tag(cache_dir or default_cache_dir())
@@ -247,7 +273,7 @@ def ensure_asset(
         api_urls = _api_asset_urls(tag, timeout=timeout)
         missing = [n for n in (f"{name}.zip", f"{name}.zip.sha256") if n not in api_urls]
         if missing:
-            raise AssetDownloadError(f"release {tag} in {github_repo()} has no {', '.join(missing)}")
+            raise AssetNotFoundError(f"release {tag} in {github_repo()} has no {', '.join(missing)}")
         url, sha_url = api_urls[f"{name}.zip"], api_urls[f"{name}.zip.sha256"]
     logger.info("Downloading %s (%s) from %s ...", name, tag, url)
     dest.parent.mkdir(parents=True, exist_ok=True)

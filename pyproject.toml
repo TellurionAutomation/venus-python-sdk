@@ -66,10 +66,13 @@ Issues = "https://discourse.hamiltoncompany.com/c/our-software/python-sdk"
 requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools-scm]
+[tool.setuptools_scm]
 version_scheme = "guess-next-dev"
 local_scheme = "no-local-version"
 version_file = "src/hamilton_venus/_version.py"
+# Folders without git history (installer dev_release, downloaded release folders). A dev version so
+# setup-venus-sdk downloads assets from the latest release instead of a nonexistent v0.0.0.
+fallback_version = "0.0.0.dev0"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -105,7 +108,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["tomli", "zeep", "zeep.*"]
+module = ["tomli", "zeep", "zeep.*", "hamilton_venus._version"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

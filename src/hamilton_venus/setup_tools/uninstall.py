@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from hamilton_venus._internal._sdk_paths import REGISTRY_KEY_PATH
-from hamilton_venus.setup_tools import py32_runtime, structure
+from hamilton_venus.setup_tools import assets, py32_runtime, structure
 from hamilton_venus.setup_tools.prerequisite_manifest import (
+    MANIFEST_FILENAME,
+    MANIFEST_PATH_ENV_VAR,
     PrerequisiteManifest,
     default_manifest_path,
     load_manifest,
@@ -337,6 +339,15 @@ def confirm(prompt: str, default: bool = False) -> bool:
     return resp.strip().lower().startswith("y")
 
 
+def _default_uninstall_manifest() -> Path:
+    """The bundled manifest, or the one in the downloaded prerequisites (PyPI installs have no bundled copy)."""
+    path = default_manifest_path()
+    if path.exists() or os.environ.get(MANIFEST_PATH_ENV_VAR):
+        return path
+    cached = assets.find_cached_asset(assets.PREREQUISITES)
+    return cached / MANIFEST_FILENAME if cached is not None else path
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the uninstall workflow: remove SDK structure files, registry key, and default prereqs."""
     args = parse_args(argv)
@@ -381,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         py32_runtime.remove_py32_runtime(dry_run=args.dry_run)
 
     if not args.keep_prereqs:
-        manifest_path = args.manifest if args.manifest is not None else default_manifest_path()
+        manifest_path = args.manifest if args.manifest is not None else _default_uninstall_manifest()
         try:
             manifest = load_manifest(manifest_path)
         except (FileNotFoundError, ValueError) as e:

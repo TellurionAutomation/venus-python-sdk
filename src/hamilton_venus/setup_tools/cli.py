@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
-from hamilton_venus.setup_tools import assets, prerequisites, py32_runtime, structure
+from hamilton_venus.setup_tools import assets, prerequisites, py32_runtime, structure, tools
+from hamilton_venus.setup_tools.prerequisite_manifest import MANIFEST_FILENAME, MANIFEST_PATH_ENV_VAR
 from hamilton_venus.setup_tools.version_checker import PrerequisiteVersionChecker, warn_if_outdated
 from hamilton_venus.tools import generate_catalog
 
@@ -92,6 +94,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Path to the prerequisite version manifest (defaults to prerequisites/manifest.json)",
     )
+    p.add_argument(
+        "--install-tools",
+        action="store_true",
+        help="Also download the optional SDK tools (desktop apps and SDK-only Python packages, "
+        "several hundred MB) and pip-install their packages into this environment",
+    )
     _add_asset_args(p)
     return p.parse_args(argv)
 
@@ -100,7 +108,8 @@ def _add_asset_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--offline",
         action="store_true",
-        help="Never download prerequisites/sdk_method_structure from GitHub; fail if they are not present locally",
+        help="Never download prerequisites/sdk_method_structure from GitHub; use the local folders or the "
+        "download cache, and fail if neither has them",
     )
     p.add_argument(
         "--assets-version",
@@ -115,7 +124,13 @@ def _resolve_asset(path: Path, default: Path, name: str, args: argparse.Namespac
 
     An explicitly passed path is never replaced, so a typo still fails loudly.
     """
-    if path.exists() or path != default or args.offline:
+    if path.exists() or path != default:
+        return path
+    if args.offline:
+        cached = assets.find_cached_asset(name, version=args.assets_version)
+        if cached is not None:
+            logger.info("Using cached %s from %s (offline).", name, cached)
+            return cached
         return path
     logger.info("%s not found at %s -- fetching it from the GitHub release.", name, path)
     if getattr(args, "dry_run", False):
@@ -134,6 +149,8 @@ def _resolve_assets(args: argparse.Namespace, *, need_prereqs: bool, need_struct
             args.prereqs = _resolve_asset(
                 args.prereqs, prerequisites.default_prereqs_path(), assets.PREREQUISITES, args
             )
+            if args.manifest is None and not os.environ.get(MANIFEST_PATH_ENV_VAR):
+                args.manifest = args.prereqs / MANIFEST_FILENAME
         if need_structure:
             args.structure = _resolve_asset(
                 args.structure, structure.default_paths()["structure"], assets.SDK_METHOD_STRUCTURE, args
@@ -147,6 +164,29 @@ def _resolve_assets(args: argparse.Namespace, *, need_prereqs: bool, need_struct
         )
         return 2
     return 0
+
+
+def _resolve_tools_asset(args: argparse.Namespace) -> Path | None:
+    """Return the cached/downloaded tools folder, or None (after logging) when unavailable."""
+    if args.offline:
+        cached = assets.find_cached_asset(assets.TOOLS, version=args.assets_version)
+        if cached is None:
+            logger.error("--install-tools with --offline needs the tools asset in the download cache.")
+        else:
+            logger.info("Using cached tools from release %s at %s (offline).", cached.parent.name, cached)
+        return cached
+    try:
+        return assets.ensure_asset(assets.TOOLS, version=args.assets_version)
+    except assets.AssetNotFoundError as exc:
+        logger.error("%s. This release has no tools asset; pick a newer one with --assets-version.", exc)
+        return None
+    except assets.AssetDownloadError as exc:
+        logger.error(
+            "%s. Check your network connection or download tools.zip from https://github.com/%s/releases.",
+            exc,
+            assets.GITHUB_REPO,
+        )
+        return None
 
 
 def parse_check_versions_args(argv: list[str]) -> argparse.Namespace:
@@ -269,10 +309,12 @@ def main(argv: list[str] | None = None) -> int:
     run_structure = not args.skip_structure
     run_catalog = not args.skip_catalog
     run_py32 = args.install_py32 or args.py32_from is not None
+    run_tools = args.install_tools
 
-    if not run_prereqs and not run_structure and not run_py32 and not run_catalog:
+    if not run_prereqs and not run_structure and not run_py32 and not run_catalog and not run_tools:
         logger.error(
-            "Nothing to do. Remove one of --skip-prereqs/--skip-structure/--skip-catalog, or add --install-py32."
+            "Nothing to do. Remove one of --skip-prereqs/--skip-structure/--skip-catalog, "
+            "or add --install-py32/--install-tools."
         )
         return 2
 
@@ -296,9 +338,18 @@ def main(argv: list[str] | None = None) -> int:
                 logger.info("     Target install path override: %s", args.target)
         if run_catalog:
             logger.info("  4) Pull liquid classes from VENUS and generate static catalog")
+        if run_tools:
+            logger.info("  5) Download (if not cached) and install the optional SDK tools (several hundred MB)")
         if not confirm("Proceed with combined setup?", default=False):
             logger.info("Aborted by user")
             return 1
+
+    # Fetched only after confirmation (it is large) but before any step changes the PC.
+    tools_dir: Path | None = None
+    if run_tools:
+        tools_dir = _resolve_tools_asset(args)
+        if tools_dir is None:
+            return 2
 
     if not args.skip_version_check:
         warn_if_outdated(args.prereqs, args.manifest)
@@ -341,6 +392,12 @@ def main(argv: list[str] | None = None) -> int:
             if catalog_exit != 0:
                 logger.error("Catalog generation failed with exit code %d", catalog_exit)
                 return catalog_exit
+
+    if tools_dir is not None:
+        logger.info("Starting optional SDK tools installation step...")
+        tools_exit = tools.install_tools(tools_dir, offline=args.offline, dry_run=args.dry_run)
+        if tools_exit != 0:
+            return tools_exit
 
     logger.info("Setup completed successfully.")
     if run_prereqs:

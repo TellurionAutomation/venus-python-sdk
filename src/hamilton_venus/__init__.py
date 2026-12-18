@@ -1,7 +1,7 @@
 """Hamilton VENUS Python SDK."""
 
 try:
-    from hamilton_venus._version import __version__  # type: ignore[import-not-found]
+    from hamilton_venus._version import __version__
 except ModuleNotFoundError:
     from importlib.metadata import PackageNotFoundError, version
 

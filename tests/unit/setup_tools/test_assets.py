@@ -235,7 +235,7 @@ def test_ensure_asset_rejects_unknown_name(tmp_path: Path) -> None:
 
 def _asset_args(prereqs: Path, *, offline: bool = False) -> argparse.Namespace:
     return argparse.Namespace(
-        prereqs=prereqs, structure=prereqs, offline=offline, assets_version="1.2.0", dry_run=False
+        prereqs=prereqs, structure=prereqs, offline=offline, assets_version="1.2.0", dry_run=False, manifest=None
     )
 
 
@@ -258,10 +258,58 @@ def test_resolve_assets_keeps_explicit_or_offline_path(
     default = missing if offline else tmp_path / "default"
     monkeypatch.setattr(cli.prerequisites, "default_prereqs_path", lambda: default)
     monkeypatch.setattr(cli.assets, "ensure_asset", lambda *_a, **_k: pytest.fail("should not download"))
+    monkeypatch.setattr(cli.assets, "find_cached_asset", lambda *_a, **_k: None)
     args = _asset_args(missing, offline=offline)
 
     assert cli._resolve_assets(args, need_prereqs=True, need_structure=False) == 0
     assert args.prereqs == missing
+
+
+def test_resolve_assets_offline_uses_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = tmp_path / "prerequisites"
+    cache = tmp_path / "cache"
+    _cache_release(cache, "v1.2.0")
+    monkeypatch.setattr(cli.prerequisites, "default_prereqs_path", lambda: missing)
+    monkeypatch.setattr(assets, "default_cache_dir", lambda: cache)
+    monkeypatch.setattr(cli.assets, "ensure_asset", lambda *_a, **_k: pytest.fail("should not download"))
+    args = _asset_args(missing, offline=True)
+
+    assert cli._resolve_assets(args, need_prereqs=True, need_structure=False) == 0
+    assert args.prereqs == cache / "v1.2.0" / "prerequisites"
+
+
+def test_find_cached_asset_dev_build_uses_newest_complete_release(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    _cache_release(cache, "v1.2.0")
+    _cache_release(cache, "v1.3.0")
+
+    assert assets.find_cached_asset("prerequisites", version="1.3.1.dev2", cache_dir=cache) == (
+        cache / "v1.3.0" / "prerequisites"
+    )
+    assert assets.find_cached_asset("prerequisites", version="1.4.0", cache_dir=cache) is None
+
+
+def test_resolve_assets_reads_manifest_from_downloaded_prereqs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = tmp_path / "prerequisites"
+    downloaded = tmp_path / "cache" / "prerequisites"
+    monkeypatch.delenv("HAMILTON_VENUS_PREREQ_MANIFEST", raising=False)
+    monkeypatch.setattr(cli.prerequisites, "default_prereqs_path", lambda: missing)
+    monkeypatch.setattr(cli.assets, "ensure_asset", lambda name, version=None: downloaded)
+    args = _asset_args(missing)
+
+    assert cli._resolve_assets(args, need_prereqs=True, need_structure=False) == 0
+    assert args.manifest == downloaded / "manifest.json"
+
+
+def test_resolve_assets_keeps_manifest_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = tmp_path / "prerequisites"
+    monkeypatch.setenv("HAMILTON_VENUS_PREREQ_MANIFEST", str(tmp_path / "custom.json"))
+    monkeypatch.setattr(cli.prerequisites, "default_prereqs_path", lambda: missing)
+    monkeypatch.setattr(cli.assets, "ensure_asset", lambda name, version=None: tmp_path / "cache")
+    args = _asset_args(missing)
+
+    assert cli._resolve_assets(args, need_prereqs=True, need_structure=False) == 0
+    assert args.manifest is None
 
 
 def test_resolve_assets_reports_download_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
